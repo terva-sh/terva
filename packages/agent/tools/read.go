@@ -164,6 +164,9 @@ func (t *ReadTool) Execute(ctx context.Context, raw json.RawMessage, progress fu
 	if info.IsDir() {
 		return core.ToolResult{}, fmt.Errorf("%s is a directory", shown)
 	}
+	if err := notRegularError(shown, info); err != nil {
+		return core.ToolResult{}, err
+	}
 
 	// Image handling.
 	if mime := imageMIME(path); mime != "" {

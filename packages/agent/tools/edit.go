@@ -65,6 +65,9 @@ func (t *EditTool) Execute(ctx context.Context, raw json.RawMessage, progress fu
 		return core.ToolResult{}, err
 	}
 
+	if err := refuseNotRegular(path, t.Sandbox.DisplayPath(path, a.Path)); err != nil {
+		return core.ToolResult{}, err
+	}
 	orig, err := os.ReadFile(path)
 	if err != nil {
 		return core.ToolResult{}, notFoundError(t.CWD, a.Path, t.Sandbox.DisplayPath(path, a.Path), err)

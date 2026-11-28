@@ -70,6 +70,10 @@ func (t *WriteTool) Execute(ctx context.Context, raw json.RawMessage, progress f
 		perm = p
 	}
 
+	// A write to a pipe blocks until a reader opens it, the same wedge as a read.
+	if err := refuseNotRegular(path, t.Sandbox.DisplayPath(path, a.Path)); err != nil {
+		return core.ToolResult{}, err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return core.ToolResult{}, err
 	}

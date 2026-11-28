@@ -246,7 +246,14 @@ func clip(s string) string {
 // readTextFile reads a file up to the same hard cap as the read tool and
 // reports whether it is usable text (ok=false for read errors or binary
 // content). Binary detection reuses the read tool's NUL-byte heuristic.
+//
+// A path that is not a regular file is skipped before the open. The walk hands
+// over every non-directory entry, and a stale named pipe in the tree would
+// otherwise block the search forever (see notRegularError).
 func readTextFile(path string) (data []byte, ok bool) {
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return nil, false
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, false
