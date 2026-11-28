@@ -30,6 +30,7 @@ import (
 
 	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/core"
+	"terva.sh/terva/packages/core/transcriptcodec"
 	"terva.sh/terva/packages/i18n"
 	"terva.sh/terva/packages/provider"
 )
@@ -81,8 +82,10 @@ func (w *Workspace) SideChatOpen(ctx context.Context, sess string) (string, erro
 	// must not write that state on the session's behalf.
 	frame := ag.FramePreview()
 	snap := &sideChatSnapshot{
-		system:    frame.SystemText(),
-		msgs:      ag.Messages(), // Messages returns a copy; the freeze is real
+		system: frame.SystemText(),
+		// Messages returns a copy, so the freeze is real. The repair is a real
+		// turn's: the provider rejects a call that has no result.
+		msgs:      transcriptcodec.RepairToolUseResultPairs(ag.Messages()),
 		client:    cl,
 		model:     model,
 		ephemeral: frame.VolatileText(),

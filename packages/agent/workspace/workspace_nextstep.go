@@ -37,6 +37,7 @@ import (
 	"unicode/utf8"
 
 	"terva.sh/terva/packages/agent/ctrlproto"
+	"terva.sh/terva/packages/core/transcriptcodec"
 	"terva.sh/terva/packages/i18n"
 	"terva.sh/terva/packages/provider"
 )
@@ -156,7 +157,11 @@ func (w *Workspace) SuggestNextStep(ctx context.Context, sess string, p ctrlprot
 	// rate. Truncating would diverge from that prefix at the cut, and every
 	// message still sent would then bill at the full rate. The saving this call
 	// exists to make comes from sending MORE, not less.
-	msgs := ag.Messages()
+	//
+	// Repaired the way a real turn repairs it: a call with no result is
+	// rejected by the provider ("No tool output found for function call"). A
+	// real turn sent these same repaired bytes, so this keeps the prefix.
+	msgs := transcriptcodec.RepairToolUseResultPairs(ag.Messages())
 	if len(msgs) == 0 {
 		// Nothing has been said, so there is no next step to name. Returning
 		// before the client is the point: an empty session must not cost a
