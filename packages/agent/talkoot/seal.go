@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"terva.sh/terva/packages/privfs"
 )
 
 // The room is sealed. Every line carries an HMAC-SHA256 over its own bytes
@@ -162,6 +164,10 @@ func (k roomKey) headMAC(h head) string {
 // removed first, and the file is created exclusively, so a planted symlink is
 // never followed. A planted directory that is not empty fails the write, and
 // with it the append. That only denies service, which a shell can do anyway.
+//
+// 🚨 Windows refuses the rename while a reader holds the old head open, and a
+// refused head write fails the append it seals. privfs.Replace waits for the
+// reader, as privfs.WriteFile does for every other record.
 func writeHead(dir string, k roomKey, count int, last string) error {
 	h := head{Count: count, Last: last, Kid: k.id}
 	h.MAC = k.headMAC(h)
@@ -182,7 +188,7 @@ func writeHead(dir string, k roomKey, count int, last string) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp, filepath.Join(dir, HeadFile))
+		err = privfs.Replace(tmp, filepath.Join(dir, HeadFile))
 	}
 	if err != nil {
 		_ = os.Remove(tmp)

@@ -20,6 +20,13 @@ func replace(tmp, path string) error {
 	return replaceWith(os.Rename, replaceBusy, replaceWait, tmp, path)
 }
 
+// Replace renames tmp over path with the same waits as WriteFile, for a caller
+// that writes its own temporary file. The talkoot room head is one: its
+// temporary name is fixed, so the sandbox deny list can name it.
+func Replace(tmp, path string) error {
+	return replace(tmp, path)
+}
+
 // replaceWith is replace over a rename and a test of its error that the
 // caller names. It returns the last error of rename once wait is over.
 func replaceWith(rename func(from, to string) error, busy func(error) bool, wait time.Duration, tmp, path string) error {
