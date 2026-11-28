@@ -395,7 +395,7 @@ func SystemPromptAddendum(skills []*Skill) string {
 	var sb strings.Builder
 	sb.WriteString("Available skills (call the `skill` tool with a name from this list to load its full instructions):\n")
 	for _, s := range listed {
-		desc := strings.TrimSpace(s.Description)
+		desc := oneLine(s.Description)
 		if desc == "" {
 			desc = "(no description)"
 		}
@@ -403,6 +403,21 @@ func SystemPromptAddendum(skills []*Skill) string {
 		fmt.Fprintf(&sb, "- %s [%s]: %s\n", s.Name, pointer, desc)
 	}
 	return sb.String()
+}
+
+// oneLine joins a description's lines with single spaces, so a literal block
+// scalar (`description: |`) still makes one entry in the skills list. Spacing
+// inside a line stays as written, which keeps a one-line description's bytes,
+// and the prompt cache, unchanged. The skill tool's load header prints the
+// description whole.
+func oneLine(desc string) string {
+	var parts []string
+	for _, l := range strings.FieldsFunc(desc, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if l = strings.TrimSpace(l); l != "" {
+			parts = append(parts, l)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // skillSourcePointer returns a short tag describing where a skill

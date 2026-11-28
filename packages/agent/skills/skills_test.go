@@ -3,6 +3,7 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"terva.sh/terva/packages/testsupport"
@@ -276,6 +277,22 @@ func TestSystemPromptAddendum(t *testing.T) {
 	}
 	if !contains(out, "- user-b [/tmp/skills/user-b/SKILL.md]: Do B.\n") {
 		t.Errorf("user entry missing path pointer:\n%s", out)
+	}
+}
+
+// A literal block scalar keeps its newlines through the YAML parse. The skills
+// list in the system prompt is one entry per line, so the entry must still be
+// one line, while the skill tool's load header keeps the author's text whole.
+func TestSystemPromptAddendumFlattensLiteralBlockDescription(t *testing.T) {
+	s := &Skill{Path: "/tmp/skills/deep/SKILL.md"}
+	parseFrontmatter("name: deep\ndescription: |\n  First line.\n  Second line.\n\n  After a blank.\n", s)
+	if want := "First line.\nSecond line.\n\nAfter a blank.\n"; s.Description != want {
+		t.Fatalf("parse should keep the literal block whole, description = %q, want %q", s.Description, want)
+	}
+	out := SystemPromptAddendum([]*Skill{s, {Name: "next", Description: "Do next.", Builtin: true}})
+	want := "- deep [/tmp/skills/deep/SKILL.md]: First line. Second line. After a blank.\n- next [builtin]: Do next.\n"
+	if !strings.HasSuffix(out, want) {
+		t.Errorf("each skill should be one list line, got:\n%s", out)
 	}
 }
 
