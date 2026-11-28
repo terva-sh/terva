@@ -1,9 +1,14 @@
 package tools
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"terva.sh/terva/packages/testsupport"
 )
 
 func TestBareCarriageReturnsCounting(t *testing.T) {
@@ -170,5 +175,41 @@ func TestEditEqualsNewTextPlainStaysPlain(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "after line-ending normalization") {
 		t.Errorf("identical strings must not blame normalization:\n%s", err)
+	}
+}
+
+// The diff the model and the person read must describe the edit, not the line
+// endings. The original side once kept its \r\n while the new side was
+// normalized, so a one-line edit on a CRLF file showed every line removed and
+// added. The LF file is the control: both must report the same one-line change.
+func TestEditDiffOnCRLFFileShowsOnlyTheChangedLine(t *testing.T) {
+	for _, nl := range []string{"\n", "\r\n"} {
+		content := strings.Join([]string{"one", "two", "three", "four", "five"}, nl) + nl
+		dir := testsupport.TempDir(t)
+		p := filepath.Join(dir, "f.txt")
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err := (&EditTool{CWD: dir}).Execute(context.Background(), mustJSON(t, map[string]any{
+			"path":  "f.txt",
+			"edits": []map[string]any{{"oldText": "three", "newText": "THREE"}},
+		}), nil)
+		if err != nil {
+			t.Fatalf("nl=%q: %v", nl, err)
+		}
+		diff, _ := res.Details.(map[string]any)["diff"].(string)
+		if res.LinesAdded != 1 || res.LinesRemoved != 1 {
+			t.Errorf("nl=%q: diff counts +%d -%d, want +1 -1\n%s", nl, res.LinesAdded, res.LinesRemoved, diff)
+		}
+		if strings.Contains(diff, "\r") {
+			t.Errorf("nl=%q: diff carries carriage returns:\n%q", nl, diff)
+		}
+		got, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := strings.Replace(content, "three", "THREE", 1); string(got) != want {
+			t.Errorf("nl=%q: written %q, want %q", nl, got, want)
+		}
 	}
 }

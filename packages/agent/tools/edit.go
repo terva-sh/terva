@@ -174,7 +174,9 @@ func (t *EditTool) Execute(ctx context.Context, raw json.RawMessage, progress fu
 	// The model now knows this file exactly — it just produced it.
 	t.Files.Record(path, final, "edit")
 
-	diff := unifiedDiff(a.Path, string(orig), strings.ReplaceAll(newBody, "\r\n", "\n"))
+	// 🔑 Both sides are \n-normalized. The raw orig keeps a CRLF file's \r,
+	// and against the normalized new body every line then reads as changed.
+	diff := unifiedDiff(a.Path, body, strings.ReplaceAll(newBody, "\r\n", "\n"))
 	// The tool-call header renders the path above the result, so the
 	// result body is just the context diff — no "applied N edit(s)"
 	// prose prefix. The Details map carries the edit count for
