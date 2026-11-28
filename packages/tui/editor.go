@@ -258,9 +258,12 @@ func (e *Editor) Clear() { e.SetValue("") }
 //
 // Stored plain and flattened to a single line: it is drawn on one row, and
 // accepting it must insert exactly what was shown.
+//
+// 🔑 The offer is model text drawn raw on the cursor row, so escape sequences
+// and bidi overrides go here, on the stored value. Sanitizing only the render
+// would let Tab insert bytes the user never saw.
 func (e *Editor) SetGhost(text string) {
-	text = strings.TrimSpace(strings.ReplaceAll(normalizeEditorText(text), "\n", " "))
-	e.ghost = text
+	e.ghost = SanitizeLabel(normalizeEditorText(text))
 }
 
 // Ghost returns the offered line, or "" when there is none. It reports what is

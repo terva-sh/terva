@@ -313,3 +313,30 @@ func TestTheOfferOnTheRenderedPane(t *testing.T) {
 			"not after the offered text", x, want)
 	}
 }
+
+// The offer is model text, and the editor appends it to the drawn cursor row,
+// so whatever it carries reaches the terminal. An OSC retitles the window, a
+// CSI clears the screen, and a bidi override reorders what the user reads.
+// None of them may reach Render. The sanitized line is also what Tab inserts,
+// so the user accepts exactly what they saw.
+func TestAnOfferCarriesNoControlSequences(t *testing.T) {
+	ed := ghostEditor(t, "run \x1b]0;pwned\x07the \x1b[2Jtests‮ now\x9b")
+
+	row := renderedFirstRow(t, ed, 60)
+	for _, bad := range []string{"\x1b", "\x07", "‮", "\x9b", "pwned"} {
+		if strings.Contains(row, bad) {
+			t.Errorf("rendered row carries %q: %q", bad, row)
+		}
+	}
+	const want = "run the tests now"
+	if got := ed.Ghost(); got != want {
+		t.Fatalf("stored offer = %q, want %q", got, want)
+	}
+	if !strings.Contains(row, want) {
+		t.Fatalf("rendered row %q does not show %q", row, want)
+	}
+	ed.HandleKey(tui.Key{Kind: tui.KeyTab})
+	if ed.Value() != want {
+		t.Fatalf("Tab inserted %q, but the row showed %q", ed.Value(), want)
+	}
+}
