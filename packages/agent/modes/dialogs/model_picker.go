@@ -43,6 +43,10 @@ type modelPicker struct {
 	// toggle needs a row to act on.
 	hidden map[string]bool
 
+	// blurred drops the cursor highlight while the owning dialog's own row
+	// holds the cursor (the rescue picker's retry row).
+	blurred bool
+
 	// Column widths are computed once in setCatalog across the entire
 	// catalog so the layout stays stable while the user scrolls or
 	// filters. Recomputing per visible window would make the columns
@@ -325,7 +329,7 @@ func (p *modelPicker) renderRows(th tui.Theme, width int) []string {
 			padRight(m.Provider, p.provW),
 			padRight(pickerLead(m), p.idW),
 			reason, vision, tag, pickerTrail(m))
-		if i == p.cursor {
+		if i == p.cursor && !p.blurred {
 			lines = append(lines, th.PadHighlight(plain, width))
 		} else {
 			lines = append(lines, th.FG256(th.Muted, plain))

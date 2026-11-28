@@ -202,11 +202,11 @@ under-reports or misreports its limits.
 
 When a turn fails because of a recoverable provider error (an expired token `401`, permission denied `403`, rate limit `429`, provider outage `502`/`503`/`504`, or a transient network failure), terva opens a **rescue** picker over the chat instead of just painting a red banner.
 
-The picker is the same vertical list / fuzzy filter UI as `/model`, but it only shows models from providers you're currently logged in to (env vars, `auth.json`, Kimi CLI fallback, ollama). The failed model is excluded. Press `↑`/`↓` to choose, `enter` to retry the **same prompt** on the new model, `esc` to dismiss.
+The picker is the same vertical list / fuzzy filter UI as `/model`, but it only shows models from providers you're currently logged in to (env vars, `auth.json`, Kimi CLI fallback, ollama). The first row, `↻ retry on provider/model`, is selected when the picker opens. It sends the **same prompt** again on the model that failed, which is the quickest fix for a rate limit or a short outage. The rows below it list the other models. Press `↑`/`↓` to choose, `enter` to retry the **same prompt** on the selected model, `esc` to dismiss. A filter hides the retry row and searches the other models.
 
 Before the actual provider request fires, the OpenAI / Anthropic / Kimi / DeepSeek / Google / OpenAI-Codex clients also do up to two silent retries with short backoff (250ms, 750ms) on `502`/`503`/`504` and connection-reset / EOF-before-headers errors. Most edge-proxy blips disappear without you ever seeing the rescue picker.
 
-A rescue retry always **drops launch-time `--api-key` and `--base-url`** before rebuilding the agent. Those overrides are usually the reason the rescue triggered (bad key, typo'd base URL, corporate gateway only valid for the originally-picked provider), so the retry re-resolves credentials from env vars / `auth.json` / provider defaults instead. Use `/model` if you want overrides to stick.
+A rescue retry on another model always **drops launch-time `--api-key` and `--base-url`** before rebuilding the agent. Those overrides are usually the reason the rescue triggered (bad key, typo'd base URL, corporate gateway only valid for the originally-picked provider), so the retry re-resolves credentials from env vars / `auth.json` / provider defaults instead. Use `/model` if you want overrides to stick.
 
 No configuration is required: the candidate list is built dynamically from your active credentials. Bad-request / context-length / serialization errors are NOT routed to the rescue picker, because switching models won't fix them; those still surface as a normal error.
 

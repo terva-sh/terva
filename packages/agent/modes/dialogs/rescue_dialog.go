@@ -16,12 +16,20 @@ import (
 // and the selection carries the prompt to retry. The candidate list
 // is built dynamically from the providers the user is currently
 // logged in to — no static fallback config.
+//
+// The failed pair gets its own row above the list instead. A rate limit or
+// an outage often clears in seconds, and then the same model is the one to
+// retry on.
 type RescueDialog struct {
 	active   bool
 	p        modelPicker
 	failedAt string // failed provider/model pair, e.g. "kimi/kimi-for-coding"
 	reason   string // short human-readable reason ("token expired", "rate limited", ...)
 	prompt   string // the user prompt that should be retried on Select
+
+	failedProvider, failedModel string
+	// onRetry is true while the cursor sits on the retry row.
+	onRetry bool
 }
 
 type rescueDialogAction struct {
@@ -29,7 +37,10 @@ type rescueDialogAction struct {
 	Provider string
 	Model    string
 	Prompt   string
-	Close    bool
+	// Retry marks a selection of the retry row: Provider/Model are the pair
+	// that failed, and the session keeps it.
+	Retry bool
+	Close bool
 }
 
 func NewRescueDialog() *RescueDialog { return &RescueDialog{} }
@@ -42,6 +53,7 @@ func (d *RescueDialog) Open(current string, loggedInProviders []string, failedPr
 	d.reason = reason
 	d.prompt = prompt
 	d.failedAt = strings.TrimSpace(failedProvider + "/" + failedModel)
+	d.failedProvider, d.failedModel = failedProvider, failedModel
 
 	provSet := map[string]bool{}
 	for _, p := range loggedInProviders {
@@ -52,8 +64,7 @@ func (d *RescueDialog) Open(current string, loggedInProviders []string, failedPr
 		if !provSet[m.Provider] {
 			continue
 		}
-		// Drop the exact failed pair so users can't retry on the
-		// model that just failed.
+		// The exact failed pair has the retry row.
 		if m.Provider == failedProvider && m.ID == failedModel {
 			continue
 		}
@@ -68,6 +79,18 @@ func (d *RescueDialog) Open(current string, loggedInProviders []string, failedPr
 	// current is "" here on purpose: the active model is excluded
 	// from the list, so a you-are-here marker would never match.
 	d.p.setCatalog(filtered, "", 12)
+	d.setOnRetry(d.hasRetry())
+}
+
+// hasRetry reports whether the dialog offers the retry row. A filter hides
+// it, because the filter searches the other models.
+func (d *RescueDialog) hasRetry() bool {
+	return d.failedModel != "" && d.p.query.Value() == ""
+}
+
+func (d *RescueDialog) setOnRetry(on bool) {
+	d.onRetry = on
+	d.p.blurred = on
 }
 
 func (d *RescueDialog) Close()       { d.active = false }
@@ -90,8 +113,17 @@ func (d *RescueDialog) Render(th tui.Theme, width int) []string {
 		lines = append(lines, th.FG256(th.Warning, "  "+d.reason))
 	}
 
-	hint := d.p.hintLine("retry this turn with another model (↑/↓, enter, esc to cancel) - type to filter")
+	hint := d.p.hintLine(i18n.T("retry this turn on the same model or another (↑/↓, enter, esc to cancel) - type to filter"))
 	lines = append(lines, th.FG256(th.Muted, hint))
+
+	if d.hasRetry() {
+		row := " ↻ " + i18n.T("retry on %s", d.failedAt)
+		if d.onRetry {
+			lines = append(lines, th.PadHighlight(row, width))
+		} else {
+			lines = append(lines, th.FG256(th.Muted, row))
+		}
+	}
 
 	if len(d.p.view) == 0 {
 		if len(d.p.all) == 0 {
@@ -114,16 +146,37 @@ func (d *RescueDialog) HandleKey(k tui.Key) rescueDialogAction {
 		d.Close()
 		return rescueDialogAction{Close: true}
 	case tui.KeyEnter:
-		m, ok := d.p.selected()
 		prompt := d.prompt
+		if d.onRetry {
+			d.Close()
+			return rescueDialogAction{Select: true, Retry: true, Provider: d.failedProvider, Model: d.failedModel, Prompt: prompt}
+		}
+		m, ok := d.p.selected()
 		d.Close()
 		if !ok {
 			return rescueDialogAction{Close: true}
 		}
 		return rescueDialogAction{Select: true, Provider: m.Provider, Model: m.ID, Prompt: prompt}
+	case tui.KeyUp, tui.KeyPageUp:
+		if d.onRetry {
+			return rescueDialogAction{}
+		}
+		if d.hasRetry() && d.p.cursor == 0 {
+			d.setOnRetry(true)
+			return rescueDialogAction{}
+		}
+	case tui.KeyDown, tui.KeyPageDown:
+		if d.onRetry && len(d.p.view) > 0 {
+			d.setOnRetry(false)
+			return rescueDialogAction{}
+		}
 	}
 	// The picker takes what this dialog did not claim, the same order the model
 	// dialog uses: an explicit binding beats the filter's readline chords.
 	d.p.handleNavKey(k)
+	// A filter hides the retry row, so the cursor moves to the matches.
+	if d.onRetry && !d.hasRetry() {
+		d.setOnRetry(false)
+	}
 	return rescueDialogAction{}
 }

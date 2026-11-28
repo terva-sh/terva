@@ -1543,3 +1543,33 @@ func TestQuestionSetShiftTabDoesNotCycleApprovalMode(t *testing.T) {
 		t.Fatalf("shift+tab with no dialog = %+v, want the settings action", act)
 	}
 }
+
+// TestCarrierRescueRetryKeepsTheFailedModel: the rescue picker's retry row
+// sends the failed turn again on the pair that failed. The session already
+// runs on that pair, so no SwitchModel goes out.
+func TestCarrierRescueRetryKeepsTheFailedModel(t *testing.T) {
+	i := newCtrlprotoTestInteractive()
+	fc := newFakeCarrier()
+	i.cfg.Carrier = fc
+	i.cfg.Provider, i.cfg.Model = "anthropic", "claude-x"
+	i.setReady(true)
+
+	i.startTurnCarrier(context.Background(), "do the thing", nil)
+	recv(t, fc.prompts, "dispatch")
+	i.handleCarrierEvent(conv(core.WireEvent{Type: "error", Error: "anthropic: http 429: rate limited"}))
+	i.handleCarrierEvent(conv(core.WireEvent{Type: "done"}))
+	act := i.rescueDialog.HandleKey(tui.Key{Kind: tui.KeyEnter})
+	if !act.Retry || act.Provider != "anthropic" || act.Model != "claude-x" {
+		t.Fatalf("first rescue row = %+v, want a retry of anthropic/claude-x", act)
+	}
+
+	i.applyRescueSelection(act.Provider, act.Model, act.Prompt, act.Retry)
+	if got := recv(t, fc.prompts, "retry dispatch"); got != "do the thing" {
+		t.Fatalf("retry sent %q, want the failed prompt", got)
+	}
+	select {
+	case got := <-fc.switches:
+		t.Fatalf("a retry on the failed pair must not switch models, got %v", got)
+	default:
+	}
+}

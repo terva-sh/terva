@@ -346,7 +346,7 @@ func (i *Interactive) buildOverlays() []overlayEntry {
 			handleKey: func(k tui.Key) bool {
 				act := i.rescueDialog.HandleKey(k)
 				if act.Select {
-					i.applyRescueSelection(act.Provider, act.Model, act.Prompt)
+					i.applyRescueSelection(act.Provider, act.Model, act.Prompt, act.Retry)
 				}
 				return false
 			},

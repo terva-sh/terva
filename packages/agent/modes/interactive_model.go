@@ -122,11 +122,18 @@ func (i *Interactive) openRescueDialog(activeProvider, failedProvider, failedMod
 // re-runs the same prompt+images that just failed. Mirrors
 // applyModelSelection's transcript-carry logic so the user keeps full
 // session continuity across the swap.
-func (i *Interactive) applyRescueSelection(prov, model, prompt string) {
+//
+// retry is the picker's retry row: prov/model are the pair that failed, and
+// the session still runs on it, so the turn goes again with no swap.
+func (i *Interactive) applyRescueSelection(prov, model, prompt string, retry bool) {
 	if model == "" {
 		return
 	}
-	i.applyRescueModelSelection(prov, model)
+	if retry {
+		i.setStatusOK(i18n.T("rescue retry: same model %s / %s", prov, model))
+	} else {
+		i.applyRescueModelSelection(prov, model)
+	}
 	i.mu.Lock()
 	images := i.pendingRescueImages
 	if prompt == "" {
