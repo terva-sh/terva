@@ -1063,6 +1063,13 @@ func (c *geminiClient) runStream(ctx context.Context, resp *http.Response, req R
 						TokenCount int    `json:"tokenCount"`
 					} `json:"candidatesTokensDetails"`
 				} `json:"usageMetadata"`
+				// PromptFeedback is how Gemini refuses the prompt itself.
+				// A block comes with no candidate, so no finishReason ever
+				// arrives to end the turn.
+				PromptFeedback *struct {
+					BlockReason        string `json:"blockReason"`
+					BlockReasonMessage string `json:"blockReasonMessage"`
+				} `json:"promptFeedback"`
 				Error *struct {
 					Code    int    `json:"code"`
 					Message string `json:"message"`
@@ -1226,6 +1233,21 @@ func (c *geminiClient) runStream(ctx context.Context, resp *http.Response, req R
 					}
 				}
 				usage.ImageOutputTokens = imageTokens
+			}
+			if fb := chunk.PromptFeedback; fb != nil && fb.BlockReason != "" && fb.BlockReason != "BLOCK_REASON_UNSPECIFIED" {
+				// 🔑 Permanent: the same prompt is blocked again on every
+				// attempt. Without this arm the stream ended as a death,
+				// which is transient, and the turn loop retried a refusal
+				// that cannot succeed. Read after usageMetadata, because
+				// the blocked prompt is still billed.
+				msg := "prompt blocked (" + fb.BlockReason + ")"
+				if m := strings.TrimSpace(fb.BlockReasonMessage); m != "" {
+					msg += ": " + m
+				}
+				stop = StopError
+				finalErr = NewAPIError("google", msg, false)
+				sendDone()
+				return
 			}
 			// Promote ToolUse stop when tool calls are present and
 			// the candidate finished cleanly.
