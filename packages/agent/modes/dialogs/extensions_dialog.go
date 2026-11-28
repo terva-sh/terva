@@ -173,10 +173,24 @@ func (d *ExtensionsDialog) Render(th tui.Theme, width int) []string {
 	d.vp.Fit(len(d.items), maxRows)
 	d.vp.Center(d.cursor)
 	start, end := d.vp.Window()
+	stateW := 0
+	for i := start; i < end; i++ {
+		stateW = max(stateW, runewidth.StringWidth(stateLabel(d.items[i])))
+	}
 	for i := start; i < end; i++ {
 		it := d.items[i]
+		// 🔑 Name, version and description come from a third-party manifest,
+		// and on `terva attach` from a daemon this client does not control.
 		plain := fmt.Sprintf("  %-8s %-22s %-8s %s",
-			it.Scope, padRight(it.Name, 22), padRight(verLang(it), 8), stateLabel(it))
+			it.Scope, padRight(tui.SanitizeLabel(it.Name), 22),
+			padRight(tui.SanitizeLabel(verLang(it)), 8), padRight(stateLabel(it), stateW))
+		if desc := tui.SanitizeLabel(it.Description); desc != "" {
+			// Below this many cells a cut description says nothing, so drop it.
+			const minDescCells = 8
+			if avail := width - runewidth.StringWidth(plain) - 2; avail >= minDescCells {
+				plain += "  " + truncate(desc, avail)
+			}
+		}
 		if i == d.cursor {
 			lines = append(lines, th.PadHighlight(plain, width))
 		} else {
@@ -199,19 +213,19 @@ func (d *ExtensionsDialog) Render(th tui.Theme, width int) []string {
 			parts = append(parts, i18n.T("%d cmds · %d tools", it.Commands, it.Tools))
 		}
 		detail := strings.Join(parts, " · ")
-		if it.Description != "" {
+		if desc := tui.SanitizeLabel(it.Description); desc != "" {
 			if detail != "" {
 				detail += " — "
 			}
-			detail += it.Description
+			detail += desc
 		}
 		if detail != "" {
 			lines = append(lines, th.FG256(th.Muted, "  "+truncate(detail, width-4)))
 		}
 		// When the extension is off, surface the last log line as the reason,
 		// and point at the full log ('l').
-		if it.LastLog != "" {
-			lines = append(lines, th.FG256(th.Warning, "  "+truncate(i18n.T("%s  (l for log)", it.LastLog), width-4)))
+		if reason := tui.SanitizeLabel(it.LastLog); reason != "" {
+			lines = append(lines, th.FG256(th.Warning, "  "+truncate(i18n.T("%s  (l for log)", reason), width-4)))
 		}
 	}
 	if d.status != "" {

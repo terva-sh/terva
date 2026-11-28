@@ -33,6 +33,7 @@ func onOff(v bool) string {
 
 func (i *Interactive) openSettingsDialog() {
 	groups, items := i.settingsContent()
+	i.settingsDialog.Version = i.cfg.Version
 	i.settingsDialog.Open(groups, items)
 }
 

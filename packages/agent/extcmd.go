@@ -10,9 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/mattn/go-runewidth"
+
 	"terva.sh/terva/packages/agent/config"
 	"terva.sh/terva/packages/i18n"
 	"terva.sh/terva/packages/ignore"
+	"terva.sh/terva/packages/tui"
 
 	"terva.sh/terva/packages/privfs"
 )
@@ -82,19 +85,43 @@ extensions live under:
   ./.terva/extensions/<name>/extension.json      (project-local)`))
 }
 
+// extRow is one installed extension as `terva ext list` prints it.
+type extRow struct {
+	Scope       string
+	Name        string
+	Version     string
+	Enabled     string
+	Language    string
+	Description string
+	Dir         string
+}
+
+// extListDescCells caps the description column, so the dir column after it
+// stays on the row in an ordinary terminal.
+const extListDescCells = 40
+
 // extList walks both the global and project-local extension dirs and
 // prints a one-row-per-extension table.
 func extList() error {
-	type row struct {
-		Scope    string
-		Name     string
-		Version  string
-		Enabled  string
-		Language string
-		Dir      string
+	rows := collectExtRows()
+	if len(rows) == 0 {
+		fmt.Fprintln(os.Stderr, "no extensions installed")
+		fmt.Fprintln(os.Stderr, "see docs/extensions.md to write your own, or `terva ext install <path|url>`")
+		return nil
 	}
-	var rows []row
-	for scope, dir := range extensionDirs() {
+	return writeExtList(os.Stdout, rows)
+}
+
+// collectExtRows reads every installed manifest, global scope first and then
+// project, each in directory order.
+func collectExtRows() []extRow {
+	var rows []extRow
+	dirs := extensionDirs()
+	for _, scope := range []string{"global", "project"} {
+		dir, ok := dirs[scope]
+		if !ok {
+			continue
+		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -110,10 +137,11 @@ func extList() error {
 				continue
 			}
 			var m struct {
-				Name     string `json:"name"`
-				Version  string `json:"version"`
-				Language string `json:"language"`
-				Enabled  *bool  `json:"enabled"`
+				Name        string `json:"name"`
+				Version     string `json:"version"`
+				Language    string `json:"language"`
+				Description string `json:"description"`
+				Enabled     *bool  `json:"enabled"`
 			}
 			if err := json.Unmarshal(raw, &m); err != nil {
 				continue
@@ -122,22 +150,35 @@ func extList() error {
 			if m.Enabled != nil && !*m.Enabled {
 				enabled = "no"
 			}
-			rows = append(rows, row{
-				Scope: scope, Name: m.Name, Version: m.Version,
-				Enabled: enabled, Language: m.Language, Dir: extDir,
+			// 🔑 A manifest is third-party text bound for the terminal, so
+			// every string loses its control sequences and newlines here.
+			rows = append(rows, extRow{
+				Scope: scope, Name: tui.SanitizeLabel(m.Name), Version: tui.SanitizeLabel(m.Version),
+				Enabled: enabled, Language: tui.SanitizeLabel(m.Language),
+				Description: tui.SanitizeLabel(m.Description), Dir: extDir,
 			})
 		}
 	}
-	if len(rows) == 0 {
-		fmt.Fprintln(os.Stderr, "no extensions installed")
-		fmt.Fprintln(os.Stderr, "see docs/extensions.md to write your own, or `terva ext install <path|url>`")
-		return nil
+	return rows
+}
+
+// writeExtList prints rows as the `terva ext list` table.
+func writeExtList(w io.Writer, rows []extRow) error {
+	// fmt pads by rune count, which miscounts a wide rune and the ellipsis,
+	// so the description column pads by painted cells instead.
+	descCol := func(s string) string {
+		return runewidth.FillRight(runewidth.Truncate(dashIfEmpty(s), extListDescCells, "…"), extListDescCells)
 	}
-	fmt.Printf("%-12s  %-20s  %-10s  %-8s  %-10s  %s\n", "scope", "name", "version", "enabled", "language", "dir")
+	if _, err := fmt.Fprintf(w, "%-12s  %-20s  %-10s  %-8s  %-10s  %s  %s\n",
+		"scope", "name", "version", "enabled", "language", descCol("description"), "dir"); err != nil {
+		return err
+	}
 	for _, r := range rows {
-		fmt.Printf("%-12s  %-20s  %-10s  %-8s  %-10s  %s\n",
+		if _, err := fmt.Fprintf(w, "%-12s  %-20s  %-10s  %-8s  %-10s  %s  %s\n",
 			r.Scope, r.Name, dashIfEmpty(r.Version),
-			r.Enabled, dashIfEmpty(r.Language), r.Dir)
+			r.Enabled, dashIfEmpty(r.Language), descCol(r.Description), r.Dir); err != nil {
+			return err
+		}
 	}
 	return nil
 }

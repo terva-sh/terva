@@ -53,6 +53,11 @@ type SettingsDialog struct {
 	// optVP windows the option list. It had none, and the theme picker's
 	// options already outrun a short terminal.
 	optVP Viewport
+
+	// Version is the running binary's version, shown read-only above the
+	// closing rule. A person who files a bug or tests a release reads it
+	// here without a trip out of the TUI.
+	Version string
 }
 
 // SettingGroup names one category. The daemon declares the order; see
@@ -98,9 +103,20 @@ type SettingsAction struct {
 }
 
 // ChromeRows is the non-body rows Render emits at their worst case: header,
-// hint line, BOTH scroll indicators and the closing rule. A fixture showing only
-// one indicator measures 4, which is exactly the trap this must not fall into.
-func (d *SettingsDialog) ChromeRows() int { return 5 }
+// hint line, BOTH scroll indicators, the version row and the closing rule. A
+// fixture showing only one indicator measures 5, which is exactly the trap this
+// must not fall into.
+func (d *SettingsDialog) ChromeRows() int { return 6 }
+
+// versionRow is the read-only version line. An unset Version is an unstamped
+// build, and 0.0.0 is the sentinel the binary itself uses for one.
+func (d *SettingsDialog) versionRow(th tui.Theme, width int) string {
+	v := d.Version
+	if v == "" {
+		v = "0.0.0"
+	}
+	return th.FG256(th.Muted, truncate("  "+i18n.T("version: %s", v), width))
+}
 
 func NewSettingsDialog() *SettingsDialog { return &SettingsDialog{} }
 
@@ -462,6 +478,7 @@ func (d *SettingsDialog) renderGroups(th tui.Theme, width int) []string {
 	lines := []string{FrameHeader(th, i18n.T("settings"), width)}
 	lines = append(lines, th.FG256(th.Muted, i18n.T("open with enter, esc to close:")))
 	lines = append(lines, d.vp.Rows(th, body)...)
+	lines = append(lines, d.versionRow(th, width))
 	lines = append(lines, FrameRule(th, width))
 	return lines
 }
@@ -568,6 +585,7 @@ func (d *SettingsDialog) renderItems(th tui.Theme, width int) []string {
 	lines := []string{FrameHeader(th, title, width)}
 	lines = append(lines, th.FG256(th.Muted, hint))
 	lines = append(lines, d.vp.Rows(th, body)...)
+	lines = append(lines, d.versionRow(th, width))
 	lines = append(lines, FrameRule(th, width))
 	return lines
 }

@@ -272,7 +272,7 @@ manifest tells terva how to launch it:
 | `exec` | required. path to the executable (relative to the manifest). |
 | `args` | optional. extra argv passed to `exec`. |
 | `language` | optional. informational only (`go`, `python`, `typescript`, ...). |
-| `description` | optional. shown in `terva ext list`. |
+| `description` | optional. shown in `terva ext list` and on the extension's row in `/extensions`. terva strips control characters, joins lines, and cuts a long description to fit. |
 | `enabled` | optional, defaults to `true`. set to `false` to disable without removing. |
 | `permissions` | optional **bundle contribution**: suggested permission rules (see below). |
 | `config` | optional. a schema of settings the user fills in via `/extensions` (see below). |

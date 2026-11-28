@@ -722,6 +722,7 @@
   "user declined": "user declined",
   "values: %s": "values: %s",
   "version": "version",
+  "version: %s": "version: %s",
   "wait for the current reply to finish — it is the next step": "wait for the current reply to finish — it is the next step",
   "waiting for you to approve it - esc cancels": "waiting for you to approve it - esc cancels",
   "window %s tokens; no turn has completed yet": "window %s tokens; no turn has completed yet",

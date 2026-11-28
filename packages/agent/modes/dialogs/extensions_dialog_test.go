@@ -1,7 +1,10 @@
 package dialogs
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/mattn/go-runewidth"
 
 	"terva.sh/terva/packages/tui"
 )
@@ -93,5 +96,78 @@ func TestExtensionsDialogLogKey(t *testing.T) {
 	d.HandleKey(kind(tui.KeyDown))
 	if act := d.HandleKey(rn('l')); act.OpenLog {
 		t.Error("l on a row without a log should not open the viewer")
+	}
+}
+
+// Every row shows its extension's description, not only the row under the
+// cursor. The manifest is third-party text, so a control sequence in it must
+// not reach the terminal, and a newline must not split the row.
+func TestExtensionsDialogRowsShowSanitizedDescription(t *testing.T) {
+	const width = 100
+	d := NewExtensionsDialog()
+	d.Open([]ExtInfo{
+		{Name: "memory", Scope: "global", GlobalEnabled: true, Running: true},
+		{Name: "index", Scope: "global", GlobalEnabled: true, Running: true,
+			Description: "indexes\x1b]0;pwned\x07 the\nrepo\x1b[2J"},
+	})
+	lines := d.Render(tui.Dark, width)
+
+	// With the cursor on index, the detail line carries the description too.
+	d.HandleKey(kind(tui.KeyDown))
+	raw := strings.Join(append(lines, d.Render(tui.Dark, width)...), "\n")
+	for _, bad := range []string{"\x07", "\x1b]", "\x1b[2J", "pwned"} {
+		if strings.Contains(raw, bad) {
+			t.Errorf("rendered dialog carries %q from the manifest description:\n%q", bad, raw)
+		}
+	}
+
+	var memoryRow, indexRow string
+	for _, l := range lines {
+		plain := stripANSI(l)
+		if w := runewidth.StringWidth(plain); w > width {
+			t.Errorf("row exceeds width %d (visible=%d): %q", width, w, plain)
+		}
+		switch {
+		case strings.Contains(plain, " memory "):
+			memoryRow = plain
+		case strings.Contains(plain, " index "):
+			indexRow = plain
+		}
+	}
+	// index is not the cursor row, so the detail line does not carry it.
+	if !strings.Contains(indexRow, "indexes the repo") {
+		t.Errorf("non-cursor row should show its one-line description, got %q", indexRow)
+	}
+	if memoryRow == "" || strings.TrimRight(memoryRow, " ") != strings.TrimRight(memoryRow, " —-") {
+		t.Errorf("a row without a description should end at its state, got %q", memoryRow)
+	}
+}
+
+// A long description is cut to the row, with an ellipsis, rather than running
+// off the right edge or wrapping.
+func TestExtensionsDialogTruncatesLongDescription(t *testing.T) {
+	const width = 60
+	d := NewExtensionsDialog()
+	d.Open([]ExtInfo{
+		{Name: "a", Scope: "global", GlobalEnabled: true, Running: true},
+		{Name: "b", Scope: "global", GlobalEnabled: true, Running: true,
+			Description: strings.Repeat("long description ", 20)},
+	})
+	found := false
+	for _, l := range d.Render(tui.Dark, width) {
+		plain := stripANSI(l)
+		if !strings.Contains(plain, " b ") || !strings.Contains(plain, "long desc") {
+			continue
+		}
+		found = true
+		if w := runewidth.StringWidth(plain); w > width {
+			t.Errorf("row exceeds width %d (visible=%d): %q", width, w, plain)
+		}
+		if !strings.Contains(plain, "…") {
+			t.Errorf("a cut description should end in an ellipsis, got %q", plain)
+		}
+	}
+	if !found {
+		t.Error("row b should show the start of its description")
 	}
 }
