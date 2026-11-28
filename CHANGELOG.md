@@ -11,6 +11,31 @@ its changes are listed here and nowhere else.
 Versions before v0.104.0 predate this release flow and are not
 itemised; v0.104.0 is the first curated release.
 
+## [v0.142.1](https://github.com/terva-sh/terva/releases/tag/v0.142.1) — 2026-11-19
+
+### Breaking changes
+
+- core: a queued message names what wrote it
+
+### Features
+
+- permissions: work that no person began never merges, and its review requests count
+- provider: GPT-6.2, and a model catalog without the retired models
+- talkoot: a member can check back later with a wake
+- talkoot: reach a team from a chat connector
+- talkoot: routines, work on a schedule that you approve
+- tui: a share card shows where the file is, and o opens it under WSL
+- tui: send a queued message now, ahead of the running turn
+- workspace: a restart reports the sub-agents that it stopped
+
+### Fixes
+
+- extensions: a replacement process hears the session that is active
+- provider: keep a model listing with one bad hint, and a tool call's final arguments
+- tools: refuse a bash command past the bounds of the shell parser
+- tui: keep a paste literal in a shell command, and report a clipboard failure
+- windows: a write of terva's state waits for a reader of the old file
+
 ## [v0.141.7](https://github.com/terva-sh/terva/releases/tag/v0.141.7) — 2026-11-03
 
 ### Fixes
