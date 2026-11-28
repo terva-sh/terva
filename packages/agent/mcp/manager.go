@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -79,6 +80,16 @@ type Manager struct {
 	// unexpectedly and its routes are withdrawn, so the host can rebuild the
 	// live tool registry. Mirrors the extension manager's SetOnReload.
 	onToolsChanged func()
+
+	// closed is set by StopAll. A StartOne that finishes after StopAll stops
+	// its own server, because StopAll could not see that server to stop it.
+	closed bool
+	// life ends at StopAll and aborts a StartOne still in its handshake. It
+	// is the manager's own: StartAll's context can be a request's, and a
+	// later StartOne must not fail because that request ended.
+	life       context.Context
+	endLife    context.CancelFunc
+	inProgress sync.WaitGroup // counts the StartOne calls StopAll waits for
 }
 
 type route struct {
@@ -93,6 +104,7 @@ type route struct {
 // supplies a log sink per server (nil means discard).
 func StartAll(ctx context.Context, cfg *Config, cwd string, stderrFor func(server string) io.Writer) *Manager {
 	m := &Manager{clients: map[string]*Client{}, routes: map[string]route{}, cwd: cwd}
+	m.life, m.endLife = context.WithCancel(context.Background())
 	if cfg == nil || len(cfg.Servers) == 0 {
 		return m
 	}
@@ -222,18 +234,43 @@ func (m *Manager) clearServerWarnsLocked(name string) {
 // caller (the /mcp dialog) can surface "failed to start" while the
 // session carries on. stderr supplies the per-server log sink (nil means
 // discard). Intended for single-threaded callers (the TUI loop).
+//
+// A StartOne that StopAll overtakes returns an error and leaves no server.
+// StopAll ends the start in progress, and a start that finished anyway stops
+// its server here.
 func (m *Manager) StartOne(ctx context.Context, name string, sc ServerConfig, stderr io.Writer) error {
 	if m == nil {
 		return fmt.Errorf("mcp manager is nil")
 	}
 	m.mu.Lock()
 	_, running := m.clients[name]
+	closed := m.closed
+	if !running && !closed {
+		// 🔑 Add under the lock, before StopAll can set closed and Wait.
+		m.inProgress.Add(1)
+	}
 	m.mu.Unlock()
+	if closed {
+		return errManagerStopped
+	}
 	if running {
 		return nil
 	}
+	defer m.inProgress.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(m.life, cancel)()
 	cl, err := Start(ctx, name, sc, m.cwd, stderr)
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		// 🚨 Start can win its race with the cancel, so this check is what
+		// keeps a server from outliving the manager.
+		if cl != nil {
+			cl.Stop()
+		}
+		return errManagerStopped
+	}
 	defer m.mu.Unlock()
 	m.clearServerWarnsLocked(name)
 	if err != nil {
@@ -245,6 +282,9 @@ func (m *Manager) StartOne(ctx context.Context, name string, sc ServerConfig, st
 	go m.watch(name, cl)
 	return nil
 }
+
+// errManagerStopped is the StartOne error after StopAll.
+var errManagerStopped = errors.New("mcp manager is stopped")
 
 // SetOnToolsChanged registers a callback invoked (off-lock) after the set of
 // available tools changes because a server died unexpectedly and its tools
@@ -397,19 +437,37 @@ const stopAllDeadline = stdioCloseGrace + stdioTerminateGrace + 2*time.Second
 // StopAll shuts every server down at once and returns within stopAllDeadline.
 // A server that is still stopping then is abandoned to finish in the
 // background. The watcher does not report the stop as a crash, because the
-// clients leave the map before any of them stops.
+// clients leave the map before any of them stops. StopAll also ends each
+// StartOne in progress and waits for it under the same deadline. A StartOne
+// after StopAll fails.
 func (m *Manager) StopAll() {
 	if m == nil {
 		return
 	}
+	deadline := time.Now().Add(stopAllDeadline)
 	m.mu.Lock()
+	m.closed = true
 	clients := make([]*Client, 0, len(m.clients))
 	for _, c := range m.clients {
 		clients = append(clients, c)
 	}
 	m.clients = map[string]*Client{}
 	m.mu.Unlock()
+	if m.endLife != nil {
+		m.endLife()
+	}
 	stopConcurrently(clients, stopAllDeadline)
+	starts := make(chan struct{})
+	go func() {
+		m.inProgress.Wait()
+		close(starts)
+	}()
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case <-starts:
+	case <-timer.C:
+	}
 }
 
 // stopConcurrently stops every client at once. It reports whether all of them
