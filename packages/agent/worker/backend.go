@@ -185,6 +185,14 @@ type Backend struct {
 	// the posture. --tools restricts the built-in set.
 	Tools func(names []string) ([]string, error)
 
+	// CheckModel refuses model, a terva model id, when the backend cannot
+	// run it, and its error names the ids the backend takes. Nil means the
+	// backend passes every id through, as the terva backends do. A spawn
+	// still hands a refused id over, and the backend falls back to its own
+	// default. A model change refuses it (see the CheckModel function),
+	// because the user asked for that model by name.
+	CheckModel func(model string) error
+
 	// Installed reports whether this machine can run the backend now, such as
 	// whether its binary is on PATH. Nil means always, as for the terva
 	// backends, which run this binary. The Talkoot recruiter offers only an
@@ -388,4 +396,19 @@ func AllowSpawn(name string) error {
 		return err
 	}
 	return nil
+}
+
+// CheckModel refuses a model change that the backend name cannot carry out.
+// A spawn lets a backend drop an id it cannot map and run its default. A
+// model change must not, because the agent would then restart on a model
+// nobody picked while the status line reports the one the user named.
+func CheckModel(name, model string) error {
+	b, err := Lookup(name)
+	if err != nil {
+		return err
+	}
+	if b.CheckModel == nil {
+		return nil
+	}
+	return b.CheckModel(model)
 }

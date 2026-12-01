@@ -22,6 +22,7 @@ import (
 //	n          spawn a new agent (inline task prompt)
 //	p          send a follow-up prompt to the selected agent
 //	R          resume (restart) a detached / finished agent
+//	m          move the selected agent to another model (model picker)
 //	↑/↓        move cursor
 //	enter      show transcript tail for the selected agent
 //	k          kill (Stop) the selected running agent
@@ -66,6 +67,9 @@ type SwarmDialog struct {
 	// session. Wired by Open(); when nil the inline 'R' shortcut is
 	// disabled.
 	resume func(id string) error
+	// remodel restarts an agent on another model. Installed by SetRemodel,
+	// for SetArchive's reason. Nil means the 'm' key is not offered.
+	remodel func(id, model, provider string) error
 
 	rows    []swarm.AgentSnapshot
 	cursor  int
@@ -113,6 +117,11 @@ type SwarmDialog struct {
 	// task text just because they wanted to switch models. Restored
 	// when the picker closes (whether by select or Esc).
 	spawnDraft string
+
+	// remodelTargetID is the agent the model picker chooses for, captured
+	// when the user pressed 'm'. Empty means the picker serves the spawn
+	// editor. The id is pinned for promptTargetID's reason.
+	remodelTargetID string
 
 	// prompting toggles the inline "send prompt to selected agent"
 	// editor. Distinct from `spawning` so we don't accidentally
@@ -197,6 +206,7 @@ func (d *SwarmDialog) Open(
 	// here would undo that.
 	d.pickingModel = false
 	d.modelPicker = nil
+	d.remodelTargetID = ""
 	d.spawnDraft = ""
 	d.transcriptSpin = nil
 	d.cwd = cwd
@@ -214,6 +224,28 @@ func (d *SwarmDialog) SetSweep(fn func() error) { d.sweep = fn }
 // without one does not offer the key at all, rather than offering it and
 // failing.
 func (d *SwarmDialog) SetArchive(fn func(id string) error) { d.archive = fn }
+
+// SetRemodel installs the callback behind the 'm' key, which moves the
+// selected agent to another model. Nil hides the key. The callback may
+// return before the restart ends and report the outcome itself.
+func (d *SwarmDialog) SetRemodel(fn func(id, model, provider string) error) { d.remodel = fn }
+
+// PickModelFor opens the model picker for agent id, as the 'm' key does. It
+// reports false when no row matches id or no remodel callback is installed.
+func (d *SwarmDialog) PickModelFor(id string) bool {
+	if d.remodel == nil {
+		return false
+	}
+	d.refresh()
+	for i, r := range d.rows {
+		if r.ID == id {
+			d.cursor = i
+			d.openRemodelPicker(r)
+			return true
+		}
+	}
+	return false
+}
 
 // CursorPos returns the row/col for the terminal cursor while an
 // inline editor (spawn or prompt) is active so the caret blinks in
@@ -455,6 +487,11 @@ func isResumable(s swarm.Status) bool {
 // status so the hint points at the right next step: resume for the
 // states Swarm.Resume accepts; nothing useful otherwise.
 func promptDisabledHint(s swarm.Status) string {
+	// A failed agent often failed on its model, such as a rate limit, so
+	// the hint offers the model change beside the plain resume.
+	if s == swarm.StatusFailed {
+		return i18n.T("prompt: agent failed; press R to resume, or m to resume on another model")
+	}
 	if isResumable(s) {
 		return i18n.T("prompt: agent is %s; press R to resume first", string(s))
 	}
@@ -587,6 +624,10 @@ func (d *SwarmDialog) HandleKey(k tui.Key) (closed bool, msg, errMsg string) {
 					return false, "", i18n.T("resume: %s", err)
 				}
 				return false, i18n.T("resumed %s", a.ID), ""
+			}
+		case 'm':
+			if a := d.selected(); a != nil && d.remodel != nil {
+				d.openRemodelPicker(*a)
 			}
 		case 'k':
 			if a := d.selected(); a != nil && d.stop != nil {
@@ -722,6 +763,16 @@ func (d *SwarmDialog) openModelPicker() {
 	d.modelPicker.Open(d.pendingModel, d.modelPickerLoggedIn, nil, d.modelPickerHidden)
 }
 
+// openRemodelPicker shows the model picker for agent a. A selection restarts
+// a on the chosen model. The picker opens on the provider list rather than
+// on a's provider, because a rate limit usually sends the user elsewhere.
+func (d *SwarmDialog) openRemodelPicker(a swarm.AgentSnapshot) {
+	d.remodelTargetID = a.ID
+	d.pickingModel = true
+	d.modelPicker = NewModelDialog()
+	d.modelPicker.Open(a.Model, d.modelPickerLoggedIn, nil, d.modelPickerHidden)
+}
+
 // handleModelPickerKey forwards one keystroke to the embedded model
 // picker and, on select or close, reopens the spawn editor so the
 // user can continue composing the task. A selection captures the new
@@ -733,6 +784,23 @@ func (d *SwarmDialog) handleModelPickerKey(k tui.Key) (closed bool, msg, errMsg 
 		d.openModelPicker()
 	}
 	act := d.modelPicker.HandleKey(k)
+	if id := d.remodelTargetID; id != "" {
+		// The picker serves a model change, so it returns to the list, not
+		// to the spawn editor.
+		if !act.Select && !act.Close {
+			return false, "", ""
+		}
+		d.pickingModel = false
+		d.modelPicker = nil
+		d.remodelTargetID = ""
+		if act.Close {
+			return false, "", ""
+		}
+		if err := d.remodel(id, act.Model, act.Provider); err != nil {
+			return false, "", i18n.T("model: %s", err)
+		}
+		return false, i18n.T("restarting %s on %s", id, act.Model), ""
+	}
 	switch {
 	case act.Select:
 		d.pendingModel = act.Model
@@ -1054,7 +1122,7 @@ func (d *SwarmDialog) Render(th tui.Theme, width int) []string {
 		return d.renderTranscript(th, width)
 	}
 
-	out := []string{FrameHeader(th, i18n.T("swarm (n new, p prompt, R resume, ↑/↓ move, enter view, k kill, a archive, s sweep, r remove, esc close)"), width)}
+	out := []string{FrameHeader(th, i18n.T("swarm (n new, p prompt, R resume, m model, ↑/↓ move, enter view, k kill, a archive, s sweep, r remove, esc close)"), width)}
 	if d.prompting {
 		return d.renderPromptEditor(th, width, out)
 	}
@@ -1066,7 +1134,11 @@ func (d *SwarmDialog) Render(th tui.Theme, width int) []string {
 			d.openModelPicker()
 		}
 		out = d.modelPicker.Render(th, width)
-		out = append(out, "  "+th.FG256(th.Muted, i18n.T("select model for next spawn, esc to cancel")))
+		hint := i18n.T("select model for next spawn, esc to cancel")
+		if d.remodelTargetID != "" {
+			hint = i18n.T("select a model for %s (it restarts on its session), esc to cancel", d.remodelTargetID)
+		}
+		out = append(out, "  "+th.FG256(th.Muted, hint))
 		return out
 	}
 	if d.spawning {

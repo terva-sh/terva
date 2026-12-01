@@ -2,6 +2,7 @@ package modes
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"terva.sh/terva/packages/agent/modes/dialogs"
@@ -61,6 +62,9 @@ func TestRunSwarmSubcommandsDoNotPanic(t *testing.T) {
 		{"send", "nonexistent-id", "hello", "there"},
 		{"resume"},
 		{"resume", "nonexistent-id"},
+		{"model"},
+		{"model", "nonexistent-id"},
+		{"model", "nonexistent-id", "gpt-5", "--reasoning", "banana"},
 		{"nonsense-subcommand"},
 	} {
 		func() {
@@ -149,5 +153,35 @@ func TestRunSwarmWithoutSwarmIsNoop(t *testing.T) {
 	}
 	if iv.statusErr == "" {
 		t.Fatal("expected a status error when swarm is nil")
+	}
+}
+
+func TestParseModelArgs(t *testing.T) {
+	cases := []struct {
+		in      string
+		id      string
+		want    spawnFlags
+		wantErr string
+	}{
+		{"a1 gpt-5", "a1", spawnFlags{Model: "gpt-5"}, ""},
+		{"a1", "a1", spawnFlags{}, ""},
+		{"a1 gpt-5 --provider openai", "a1", spawnFlags{Model: "gpt-5", Provider: "openai"}, ""},
+		{"a1 --provider=openai --reasoning HIGH gpt-5", "a1", spawnFlags{Model: "gpt-5", Provider: "openai", Reasoning: "high"}, ""},
+		{"a1 --model gpt-5", "a1", spawnFlags{Model: "gpt-5"}, ""},
+		{"", "", spawnFlags{}, "missing id"},
+		{"a1 gpt-5 claude-opus-5-5", "", spawnFlags{}, "one model only"},
+		{"a1 gpt-5 --persona x", "", spawnFlags{}, "unknown flag --persona"},
+	}
+	for _, c := range cases {
+		id, got, errMsg := parseModelArgs(c.in)
+		if c.wantErr != "" {
+			if !strings.Contains(errMsg, c.wantErr) {
+				t.Errorf("parseModelArgs(%q) err = %q; want %q", c.in, errMsg, c.wantErr)
+			}
+			continue
+		}
+		if errMsg != "" || id != c.id || got != c.want {
+			t.Errorf("parseModelArgs(%q) = %q %+v %q; want %q %+v", c.in, id, got, errMsg, c.id, c.want)
+		}
 	}
 }

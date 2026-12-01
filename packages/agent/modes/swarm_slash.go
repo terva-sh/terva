@@ -27,6 +27,9 @@ import (
 //	/swarm logs <id>             -> open the scrollable transcript view
 //	/swarm send <id> <text...>   -> send a follow-up user turn to <id>
 //	/swarm resume [id]           -> resume an agent (omit id to pick from a list)
+//	/swarm model <id> [model] [--provider P] [--reasoning E]
+//	                             -> restart an agent on another model (omit the
+//	                                model to pick it from the model picker)
 //	/swarm attach <id>           -> (planned) drop into the agent's TUI
 //
 // When neither backend is available the command tells the user the
@@ -46,6 +49,7 @@ func (i *Interactive) runSwarm(ctx context.Context, args []string) {
 		spawnFn    func(f spawnFlags) (string, error)
 		sendFn     func(id, text string) error
 		resumeFn   func(id string) (string, error)
+		remodelFn  func(id string, f spawnFlags) error
 	)
 	switch {
 	case i.cfg.Carrier != nil && i.cfg.CarrierTasks:
@@ -65,6 +69,11 @@ func (i *Interactive) runSwarm(ctx context.Context, args []string) {
 		}
 		resumeFn = func(id string) (string, error) {
 			return id, i.carrierTaskAction("resume", map[string]string{"id": id})
+		}
+		remodelFn = func(id string, f spawnFlags) error {
+			return i.carrierTaskAction("model", map[string]string{
+				"id": id, "model": f.Model, "provider": f.Provider, "reasoning": f.Reasoning,
+			})
 		}
 		// Open with a fresh snapshot even if no change signal arrived since
 		// the last fetch (the poller's signature can lag a just-issued verb).
@@ -109,6 +118,22 @@ func (i *Interactive) runSwarm(ctx context.Context, args []string) {
 		_, err := resumeFn(id)
 		return err
 	}
+	// A model change waits for the agent's graceful stop, which can take the
+	// whole stop grace, so it runs off the UI goroutine and reports in the
+	// status bar when it ends.
+	remodelAsync := func(id string, f spawnFlags) {
+		go func() {
+			if err := remodelFn(id, f); err != nil {
+				i.swarmStatus("", i18n.T("model: %s", err.Error()))
+				return
+			}
+			i.swarmStatus(i18n.T("restarted %s on %s", id, f.Model), "")
+		}()
+	}
+	i.swarmDialog.SetRemodel(func(id, model, provider string) error {
+		remodelAsync(id, spawnFlags{Model: model, Provider: provider})
+		return nil
+	})
 
 	// Pin every fresh spawn to whatever the host's /model selection
 	// is right now. This is captured at /swarm time — if the user
@@ -277,6 +302,30 @@ func (i *Interactive) runSwarm(ctx context.Context, args []string) {
 			return
 		}
 		i.swarmStatus(i18n.T("resumed %s", id), "")
+	case "model", "remodel":
+		id, flags, perr := parseModelArgs(rest)
+		if perr != "" {
+			i.swarmStatus("", perr)
+			return
+		}
+		if !provider.ValidReasoningLevel(flags.Reasoning) {
+			i.swarmStatus("", i18n.T("/swarm model: --reasoning must be %s", provider.ReasoningLadder()))
+			return
+		}
+		if flags.Model == "" {
+			// No model named: open the dashboard on the picker for this
+			// agent, as its 'm' key does.
+			i.swarmDialog.SetArchive(archiveFn)
+			i.swarmDialog.SetSweep(sweepFn)
+			i.swarmDialog.Open(snapshotFn, stopFn, removeFn, spawnAdapter, sendFn, resumeAdapter, i.cfg.CWD)
+			if !i.swarmDialog.PickModelFor(id) {
+				i.swarmDialog.Close()
+				i.swarmStatus("", i18n.T("/swarm model: no agent matching %s", id))
+			}
+			return
+		}
+		i.swarmStatus(i18n.T("restarting %s on %s", id, flags.Model), "")
+		remodelAsync(id, flags)
 	case "send", "prompt", "msg":
 		// /swarm send <id> <text...> is the non-interactive
 		// counterpart of pressing 'p' in the dashboard. We split the
@@ -306,7 +355,7 @@ func (i *Interactive) runSwarm(ctx context.Context, args []string) {
 		// feature. Point the user at /swarm logs in the meantime.
 		i.swarmStatus("", i18n.T("/swarm attach: not implemented yet (needs PTY reparenting). Use /swarm logs %s to watch its transcript.", firstWord(rest)))
 	default:
-		i.swarmStatus("", i18n.T("/swarm: unknown subcommand %s (try list / new / kill / remove / logs / send / resume)", sub))
+		i.swarmStatus("", i18n.T("/swarm: unknown subcommand %s (try list / new / kill / remove / logs / send / resume / model)", sub))
 	}
 }
 
@@ -368,6 +417,48 @@ func parseSpawnFlags(s string) spawnFlags {
 	}
 	out.Task = strings.TrimSpace(strings.Join(fields[i:], " "))
 	return out
+}
+
+// parseModelArgs reads `<id> [model] [--provider P] [--reasoning E]`. The
+// flags may come before or after the model, and `--model M` names the model
+// as well. It returns a status-bar error when the id is missing or a second
+// model appears.
+func parseModelArgs(s string) (id string, out spawnFlags, errMsg string) {
+	fields := strings.Fields(s)
+	if len(fields) == 0 {
+		return "", out, i18n.T("/swarm model <id> [model]: missing id")
+	}
+	id = fields[0]
+	into := map[string]*string{
+		"--model":     &out.Model,
+		"--provider":  &out.Provider,
+		"--reasoning": &out.Reasoning,
+	}
+	for k := 1; k < len(fields); k++ {
+		f := fields[k]
+		if dst, ok := into[f]; ok {
+			if k+1 < len(fields) {
+				k++
+				*dst = fields[k]
+			}
+			continue
+		}
+		if name, value, ok := strings.Cut(f, "="); ok {
+			if dst, known := into[name]; known {
+				*dst = value
+				continue
+			}
+		}
+		if strings.HasPrefix(f, "--") {
+			return "", out, i18n.T("/swarm model: unknown flag %s", f)
+		}
+		if out.Model != "" {
+			return "", out, i18n.T("/swarm model: one model only, got %s and %s", out.Model, f)
+		}
+		out.Model = f
+	}
+	out.Reasoning = strings.ToLower(out.Reasoning)
+	return id, out, ""
 }
 
 // splitIDAndRest splits "<id> <text...>" into (id, text). The text

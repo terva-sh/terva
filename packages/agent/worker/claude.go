@@ -53,6 +53,7 @@ func claudeBackend() Backend {
 		// turn fold into one, so TurnPerText stays false.
 		ReportsReads: true,
 		Tools:        claudeTools,
+		CheckModel:   claudeCheckModel,
 		Installed:    claudeInstalled,
 		Cursor:       claudeCursor,
 		// The identity is already on --append-system-prompt (see claudeCommand),
@@ -277,6 +278,16 @@ func claudeModel(tervaModel string) string {
 	}
 	// A non-Anthropic model. Say nothing and let the worker use its default.
 	return ""
+}
+
+// claudeCheckModel refuses an id claudeModel would drop. Only a family alias
+// crosses, so a model change to any other id would restart the worker on
+// Claude's default.
+func claudeCheckModel(model string) error {
+	if claudeModel(model) != "" {
+		return nil
+	}
+	return fmt.Errorf("a claude worker runs only an opus, sonnet or haiku model, and %q is none of them", model)
 }
 
 // claudeEffort maps terva's reasoning level. The two vocabularies happen to
