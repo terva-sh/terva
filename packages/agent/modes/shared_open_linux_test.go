@@ -14,9 +14,12 @@ package modes
 // not compile into the other platforms' switch arms.
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -135,13 +138,21 @@ func TestOpenUnderWSLWithoutExplorerFallsBackToXdgOpen(t *testing.T) {
 // Before the opener tried the Windows route instead of choosing it, this case
 // returned the exec error and never reached xdg-open. PR #1738's first review
 // found it.
+//
+// 🚨 The stand-in must not start with "MZ". With interop on, WSL registers a
+// binfmt_misc handler for that magic, the kernel runs the file through it,
+// and the fallback never happens. The test then failed on a WSL host with
+// interop on and passed everywhere else (TKT-01M8PR7E2). The precondition
+// below skips on a host whose handlers still claim the file, such as one that
+// matches on the .exe extension.
 func TestOpenUnderWSLWithExplorerThatCannotRunFallsBackToXdgOpen(t *testing.T) {
 	dir, record := openerSandbox(t, "wslpath", "xdg-open")
-	// The first bytes of a Windows executable, and no shebang: exec refuses it.
+	// No shebang and no magic that a binfmt handler matches: exec refuses it.
 	notRunnable := filepath.Join(dir, "explorer.exe")
-	if err := os.WriteFile(notRunnable, []byte("MZ\x90\x00 a Windows program, which this kernel cannot run\n"), 0o755); err != nil {
+	if err := os.WriteFile(notRunnable, []byte("this stand-in is not a program and has no interpreter line\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	requireExecFormatError(t, notRunnable)
 	swapWSL(t, true)
 
 	if err := openInSystemViewer(openedPath); err != nil {
@@ -150,6 +161,23 @@ func TestOpenUnderWSLWithExplorerThatCannotRunFallsBackToXdgOpen(t *testing.T) {
 
 	if got, want := waitForRecord(t, record), "xdg-open "+openedPath; got != want {
 		t.Errorf("opener ran as %q, want %q", got, want)
+	}
+}
+
+// requireExecFormatError proves the stand-in is the state the test needs: a
+// file exec refuses. A binfmt_misc handler that claims it (WSL interop, or a
+// handler keyed on the .exe extension) makes it runnable, and the test would
+// then measure the host and not the opener. Skip there, and name the cause.
+func requireExecFormatError(t *testing.T, path string) {
+	t.Helper()
+	cmd := exec.Command(path)
+	err := cmd.Start()
+	if err == nil {
+		_ = cmd.Wait()
+		t.Skipf("a binfmt_misc handler on this host runs %s (WSL interop or an .exe handler), so it cannot stand in for a program that fails to run", filepath.Base(path))
+	}
+	if !errors.Is(err, syscall.ENOEXEC) {
+		t.Fatalf("stand-in failed to start for a reason other than an exec format error: %v", err)
 	}
 }
 

@@ -99,8 +99,31 @@ func TestNativeClipboardOutputBounds(t *testing.T) {
 		t.Setenv("CLIPBOARD_CAT", cat)
 		t.Setenv("CLIPBOARD_IMAGE", path)
 		fakeNativeClipboard(t, "xclip", `exec "$CLIPBOARD_CAT" "$CLIPBOARD_IMAGE"`)
-		if data, ok, err := runClipboardImageCmd("xclip"); err == nil || !strings.Contains(err.Error(), "exceeds") || ok || len(data) != 0 {
+		// 🔑 The test owns the context, and it has no deadline. The 3 s deadline
+		// in runClipboardImageCmd measures the runner: piping 32 MiB under
+		// -race on a loaded CI runner took longer, and the error named the
+		// deadline instead of the size limit (TKT-01M8NHPHPR). The deadline
+		// has its own test, TestNativeClipboardDeadline.
+		if data, ok, err := runClipboardImageCmdContext(t.Context(), "xclip"); err == nil || !strings.Contains(err.Error(), "exceeds") || ok || len(data) != 0 {
 			t.Fatalf("data=%d bytes ok=%v err=%v, want size limit", len(data), ok, err)
+		}
+	})
+	t.Run("capture", func(t *testing.T) {
+		// The limit itself, with no process and no clock. The capture keeps
+		// the first limit bytes, drains the rest, and marks the overflow.
+		c := clipboardCapture{limit: 4}
+		for _, chunk := range []string{"ab", "cdef", "gh"} {
+			if n, err := c.Write([]byte(chunk)); n != len(chunk) || err != nil {
+				t.Fatalf("Write(%q) = %d, %v; want %d, nil so the child never blocks", chunk, n, err, len(chunk))
+			}
+		}
+		if got := c.buf.String(); got != "abcd" || !c.overflow {
+			t.Fatalf("kept %q overflow=%v, want \"abcd\" and true", got, c.overflow)
+		}
+		exact := clipboardCapture{limit: 4}
+		_, _ = exact.Write([]byte("abcd"))
+		if exact.overflow {
+			t.Fatal("output of exactly the limit must not count as an overflow")
 		}
 	})
 	t.Run("diagnostics", func(t *testing.T) {

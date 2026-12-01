@@ -19,13 +19,19 @@ func (w *fakeWindow) Show(origin, token string) error { return w.show(origin, to
 func (w *fakeWindow) Wait() error                     { <-w.closed; return nil }
 func (w *fakeWindow) Quit()                           { w.once.Do(func() { close(w.closed) }) }
 
+// When the window closes, Run cancels the server and waits for it to drain
+// before it returns.
+//
+// 🔑 The proof reads the listener itself, and never dials its port again. An
+// earlier version dialed the freed port and failed if the dial connected. On a
+// host with a narrow ephemeral range another process takes that port within a
+// second, so the dial reached a stranger's socket and the test failed for a
+// reason outside desktop.Run (TKT-01M4YVD0RRE).
 func TestOwnedListenerClosesWithWindow(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var address string
 	w := &fakeWindow{closed: make(chan struct{})}
 	w.show = func(origin, token string) error {
-		address = origin
 		if token != "process-token" {
 			t.Fatal("lost bootstrap token")
 		}
@@ -37,22 +43,38 @@ func TestOwnedListenerClosesWithWindow(t *testing.T) {
 		w.Quit()
 		return nil
 	}
+	var ln *net.TCPListener
+	drained := make(chan struct{})
 	err := Run(ctx, w, "process-token", func(ctx context.Context, ready func(string)) error {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			return err
 		}
-		defer ln.Close()
-		ready(ln.Addr().String())
+		ln = l.(*net.TCPListener)
+		// Deferred in this order, so the listener closes before drained does.
+		defer close(drained)
+		defer l.Close()
+		ready(l.Addr().String())
 		<-ctx.Done()
+		// A real server takes time to drain. Without this pause, a Run that
+		// forgot to wait could still pass, because the server raced it home.
+		time.Sleep(50 * time.Millisecond)
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if conn, err := net.DialTimeout("tcp", address, time.Second); err == nil {
-		conn.Close()
-		t.Fatal("listener survived window closure")
+	select {
+	case <-drained:
+	default:
+		t.Fatal("Run returned before the server drained")
+	}
+	// The listener's own Accept proves it closed. It reads no port, so another
+	// process that took the freed port cannot answer for it. The deadline makes
+	// a listener that is still open fail at once, where Accept would block.
+	_ = ln.SetDeadline(time.Now().Add(100 * time.Millisecond))
+	if _, err := ln.Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("listener survived window closure: Accept returned %v, want net.ErrClosed", err)
 	}
 }
 
