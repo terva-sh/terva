@@ -11,6 +11,24 @@ its changes are listed here and nowhere else.
 Versions before v0.104.0 predate this release flow and are not
 itemised; v0.104.0 is the first curated release.
 
+## [v0.142.3](https://github.com/terva-sh/terva/releases/tag/v0.142.3) — 2026-11-28
+
+### Features
+
+- tui: the rescue picker can retry the model that failed
+- extension descriptions in the list, and the running version in settings
+
+### Fixes
+
+- mcp: a server that starts during shutdown no longer outlives terva
+- provider: a Gemini prompt block ends the turn instead of retrying
+- skills: a multi-line skill description stays on one line in the prompt
+- talkoot: a team's room keeps working on Windows while something reads it
+- tools: an edit to a file with CRLF line endings shows only the changed lines
+- tools: read, edit, write and grep no longer hang on a named pipe
+- tui: a suggested next step cannot draw terminal control sequences
+- a next step or a side chat works after a tool call that never finished
+
 ## [v0.142.1](https://github.com/terva-sh/terva/releases/tag/v0.142.1) — 2026-11-19
 
 ### Breaking changes
