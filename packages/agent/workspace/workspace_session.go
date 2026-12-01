@@ -198,6 +198,13 @@ type wsSession struct {
 	// transcript. The state file keeps their sub-agents until then
 	// (workspace_swarm_record.go). Guarded by swarmWatchMu.
 	swarmRecaps []swarmRecapWait
+	// swarmStallLoop says that the stall check runs for this session
+	// (workspace_swarm_stall.go). Guarded by swarmWatchMu. swarmClock and
+	// swarmStallAfter are test seams for its clock and its deadline, and both
+	// are nil in production.
+	swarmStallLoop  bool
+	swarmClock      func() time.Time
+	swarmStallAfter func() time.Duration
 
 	// sidechat holds this session's open /btw snapshots — frozen system + msgs
 	// + client, keyed by an id minted at open. Guarded by its own mutex, and
@@ -580,8 +587,8 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 	ag.AddContinuationGate(core.ContinuationGate{
 		Cause: "swarm-hold",
 		Fire: func(provider.StopReason) (string, bool) {
-			if s.swarmGuardHold() {
-				return swarmWaitGateMessage(), true
+			if open, hold := s.swarmGuardHoldOpen(); hold {
+				return swarmHoldMessage(open, s.swarmNow()), true
 			}
 			return "", false
 		},
@@ -840,6 +847,11 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 	//
 	// Not gated on AutoSwarmEnabled: agents dispatched manually through /swarm
 	// spend real money too, and a nil swarm reports nothing anyway.
+	// A read of a watcher's output or an outside event's file comes back
+	// inside the mark of outside data, in every session (TKT-01M7N389B).
+	if rt, ok := r.ToolRegistry["read"].(*tools.ReadTool); ok {
+		rt.OutsideData = outsideDataFile
+	}
 	if w.swarm != nil {
 		if st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool); ok {
 			st.Swarm = w.swarm

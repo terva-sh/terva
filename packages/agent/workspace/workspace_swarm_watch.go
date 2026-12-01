@@ -3,6 +3,7 @@ package workspace
 import (
 	"sort"
 	"strings"
+	"time"
 
 	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/swarm"
@@ -63,12 +64,49 @@ func swarmWaitGateMessage() string {
 	return swarmHoldTag + " " + i18n.P("gate.swarm_hold", swarmHoldBody)
 }
 
+// swarmHoldMessage is the nudge with the open entries listed after it. The
+// body stays first and unchanged, so the prohibition still opens the turn
+// (TestSwarmHoldNudgeLeadsWithTheProhibition). The list answers the question
+// that brokkr's coordinator could not: which sub-agent holds the batch, and
+// how long it has been quiet.
+func swarmHoldMessage(open []*swarmWatchEntry, now time.Time) string {
+	msg := swarmWaitGateMessage()
+	if block := swarmHoldWaitBlock(open, now); block != "" {
+		msg += "\n\n" + block
+	}
+	return msg
+}
+
+// swarmHoldWaitBlock names each open entry: its id, the age of its last event,
+// and its activity when it has one.
+func swarmHoldWaitBlock(open []*swarmWatchEntry, now time.Time) string {
+	var lines []string
+	for _, e := range open {
+		if e == nil || e.agent == nil {
+			continue
+		}
+		age := fmtSilence(now.Sub(e.lastHeard()))
+		if act := truncateForSummary(e.agent.Activity(), 80); act != "" {
+			lines = append(lines, i18n.P("swarm.hold.wait_line_activity", "- agent %s: last event %s ago. Activity: %s", e.agent.ID, age, act))
+		} else {
+			lines = append(lines, i18n.P("swarm.hold.wait_line", "- agent %s: last event %s ago", e.agent.ID, age))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return i18n.P("swarm.hold.wait_header", "The hold waits for these sub-agents:") + "\n" + strings.Join(lines, "\n")
+}
+
 // swarmWatchEntry is one tracked sub-agent (daemon side).
 type swarmWatchEntry struct {
 	agent *swarm.Agent
 	task  string
 	done  bool
 	err   string
+	// reportedAt is the last event time that a stall report covered. A report
+	// names an open entry once per silence (workspace_swarm_stall.go).
+	reportedAt time.Time
 }
 
 // trackSwarmAgent registers a freshly-spawned sub-agent so its completion feeds
@@ -99,6 +137,7 @@ func (s *wsSession) trackSwarmAgentEntry(a *swarm.Agent, task string) *swarmWatc
 	s.swarmWatchMu.Lock()
 	s.swarmWatch = append(s.swarmWatch, entry)
 	s.swarmGuardNudged = false // a new spawn re-arms the finalize guard
+	s.startSwarmStallLoopLocked()
 	s.swarmWatchMu.Unlock()
 
 	a.SetOnTurnEnd(func(_ int, errMsg string) { s.finalizeSwarmEntry(entry, errMsg) })
@@ -129,18 +168,29 @@ func (s *wsSession) stopSwarmWatch() {
 // (it consumes the nudge). After the single hold the coordinator idles and the
 // queued [auto-swarm update] recap re-engages it, so it never spins waiting.
 func (s *wsSession) swarmGuardHold() bool {
+	_, hold := s.swarmGuardHoldOpen()
+	return hold
+}
+
+// swarmGuardHoldOpen is swarmGuardHold that also returns the entries the hold
+// waits for, read under the same lock, so the list matches the decision.
+func (s *wsSession) swarmGuardHoldOpen() ([]*swarmWatchEntry, bool) {
 	s.swarmWatchMu.Lock()
 	defer s.swarmWatchMu.Unlock()
 	if s.swarmGuardNudged {
-		return false
+		return nil, false
 	}
+	var open []*swarmWatchEntry
 	for _, e := range s.swarmWatch {
 		if !e.done {
-			s.swarmGuardNudged = true
-			return true
+			open = append(open, e)
 		}
 	}
-	return false
+	if len(open) == 0 {
+		return nil, false
+	}
+	s.swarmGuardNudged = true
+	return open, true
 }
 
 // finalizeSwarmEntry marks one entry done and, when that completes the batch,
@@ -247,23 +297,39 @@ func (s *wsSession) flushSwarmSummary(batch []*swarmWatchEntry) {
 	if len(batch) == 0 {
 		return
 	}
-	rows := make([]swarmRecapRow, len(batch))
-	ids := make([]string, len(batch))
-	for i, e := range batch {
+	s.queueSwarmReport(
+		i18n.P("swarm.summary.header", "[auto-swarm update] %d sub-agent(s) finished:", len(batch)),
+		batch, "",
+		i18n.P("swarm.summary.instruction", "This note reports the state of sub-agents you started. It is not a new user request. Summarize the collective outcome for the user in brief, and reference the agents by id. If any failed, suggest a follow-up. Otherwise confirm completion. Do not start new sub-agents unless the user asks."),
+	)
+}
+
+// queueSwarmReport writes one report and queues it. done holds the finished
+// entries, which the report closes and books. openBlock names entries that
+// stay open, and it goes before the instruction. A stall notice has no done
+// entries, so it closes nothing and books nothing.
+func (s *wsSession) queueSwarmReport(header string, done []*swarmWatchEntry, openBlock, instruction string) {
+	rows := make([]swarmRecapRow, len(done))
+	ids := make([]string, len(done))
+	for i, e := range done {
 		rows[i] = swarmRecapRow{id: e.agent.ID, snap: e.agent.Snapshot(), task: e.task, turnErr: e.err}
 		ids[i] = e.agent.ID
 	}
-	text, spent := swarmRecapText(
-		i18n.P("swarm.summary.header", "[auto-swarm update] %d sub-agent(s) finished:", len(batch)),
-		rows,
-		i18n.P("swarm.summary.instruction", "This note reports the state of sub-agents you started. It is not a new user request. Summarize the collective outcome for the user in brief, and reference the agents by id. If any failed, suggest a follow-up. Otherwise confirm completion. Do not start new sub-agents unless the user asks."),
-	)
+	text, spent := swarmRecapText(header, rows, openBlock+instruction)
 	// 🔑 The batch ended here, so its spend is booked here, once. A recap can
 	// wait in the queue for a long time, and a daemon that stops while it
 	// waits must not lose what the batch cost.
 	if s.agent != nil {
 		for _, u := range spent {
 			s.agent.RecordDelegatedUsage(u)
+		}
+		// The child keeps running after its recap, and in-flight spend reads
+		// its usage. Marking the booked figure keeps it out of both totals.
+		// rows[i] is done[i], because the loop above builds one from the
+		// other. The mark stays inside this block, so nothing is marked
+		// booked when no session booked it.
+		for i, e := range done {
+			e.agent.MarkBooked(rows[i].snap.Usage)
 		}
 	}
 	// 🔑 The wait is recorded before the text is queued. An idle session takes

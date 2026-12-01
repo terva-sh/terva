@@ -197,6 +197,8 @@ Background subagents that run alongside your main session. Each one is a separat
 /swarm send <id> <text>           # send a follow-up without opening the dashboard
 /swarm resume                     # pick a stopped agent to bring back
 /swarm resume <id>                # bring a specific agent back
+/swarm model <id> <model>         # restart an agent on another model
+/swarm model <id>                 # pick the new model from the model picker
 /swarm kill <id>                  # stop a running agent (its state stays)
 /swarm remove <id>                # delete the agent's session and state
 /swarm list                       # alias for opening the dashboard
@@ -211,11 +213,21 @@ Background subagents that run alongside your main session. Each one is a separat
 | `n` | Spawn a new agent (opens an inline task editor; inherits the host's current model). |
 | `p` | One-off prompt editor for the selected row (without entering the transcript). |
 | `R` | Resume a stopped agent in place. |
+| `m` | Move the selected agent to another model. The model picker opens, and the agent restarts on the model you select. |
 | `k` | Kill the selected running agent. Its session and state stay so you can resume it later. |
 | `a` | Archive the selected agent: compress its record under `$TERVA_HOME/swarm/archive/` and drop it from the list. One-way, and terva cannot read it back. |
 | `r` | Remove the selected agent entirely (session + meta gone). |
 | `s` | Sweep now: archive every finished agent past the retention age (see below). |
 | `esc` | Close the dashboard. |
+
+**Changing an agent's model.** A sub-agent keeps the model it started on until you change it. When that model hits a rate limit or fails, press `m` on the agent's row, or run `/swarm model <id> <model>`. Add `--provider P` when the model belongs to another provider. Add `--reasoning E` to change how hard it thinks as well. Without them, the agent keeps its provider and its thinking level.
+
+The change is a restart. terva stops a running agent gracefully and saves the new model. It then resumes the agent on the same session, inbox and worktree, so the conversation continues. The resumed agent waits for your next message, which you send with `p` or `/swarm send`. It does not repeat the turn that was in progress.
+
+Two kinds of agent refuse the change:
+
+- A worker on another backend refuses a model it cannot run. A `claude` worker runs only models of the opus, sonnet and haiku families.
+- A talkoot member refuses it. The talkoot roster sets a member's model, so change the model there.
 
 **Retention.** Finished agents do not pile up forever. On startup, and whenever you press `s`, terva archives every sub-agent that reached a terminal state (`done`, `failed`, `killed`, or `detached`) longer than `swarm_retention_days` ago. The default is 7 days; set the key to `0` to switch the sweep off.
 
@@ -226,6 +238,10 @@ Three things bound it, and they are the whole safety story:
 - **An 8-hour floor outranks the setting.** Whatever `swarm_retention_days` says, nothing that went quiet in the last 8 hours is swept. A small value cannot reach an agent that finished this morning.
 
 Why it exists: `Reload` reads the tail of every agent's event log at every launch, so a directory that only grows makes every start slower.
+
+**Stall report.** The `[auto-swarm update]` recap normally waits until every sub-agent in a batch finishes. When every open sub-agent has sent no event for `swarm_stall_minutes` (default 30), the session reports anyway. If some sub-agents finished, their findings go out in a partial recap, and the open ones carry over and report when they end. If none finished, a stall notice names the silent ones. If one sub-agent goes silent while another is still at work, a stall notice names the silent one at once, and the finished findings wait for the working one as before. Each open sub-agent is named with how long it has been silent and the tool call it is inside, if one is open. The report never stops a sub-agent: silence cannot tell a wedged tool from a long build, so stopping one is your decision. Set the key to `0` to turn the report off. `/settings` has the same control under agents.
+
+**Idle reaper.** A sub-agent whose task ended keeps its process, and its extension processes, while it waits on its inbox for a follow-up. Set `swarm_idle_reap_minutes` in your user configuration to stop such a sub-agent once its task ended that many minutes ago and it has taken no turn since. The key is off by default, and a project's `.terva/config.json` cannot set it. terva checks once a minute. The stop is the same graceful stop as the `k` key: the inbox shutdown first, then a cancel after the grace period. The sub-agent ends as killed and keeps its record, so you can resume it. A sub-agent in the middle of a task is never stopped, however long it has been quiet, and a talkoot worker is never stopped. `/settings` has the same control under agents.
 
 **Inside an agent's transcript** is a chat overlay with an always-on inline composer at the bottom. The conversation flows above it; type and `enter` to send a follow-up. The view auto-follows streaming output and shows an inline spinner with the agent's current activity (`thinking`, `tool: edit_file`, etc.) while it's busy. `esc` returns to the dashboard.
 

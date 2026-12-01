@@ -1674,6 +1674,7 @@ TaskInfo
 	turns	int	omitempty
 	tool_calls	int	omitempty
 	last_event	string	omitempty
+	idle	bool	omitempty
 	model	string	omitempty
 	provider	string	omitempty
 	reasoning	string	omitempty

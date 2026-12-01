@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -446,6 +447,59 @@ func TestConfigSwarmRetentionDaysRoundTrip(t *testing.T) {
 	}
 	if c.SwarmRetentionDays == nil || *c.SwarmRetentionDays != 14 {
 		t.Fatalf("parsed SwarmRetentionDays = %v; want 14", c.SwarmRetentionDays)
+	}
+}
+
+// swarm_idle_reap_minutes stops processes, so it ships off and only the user
+// layer can turn it on. An unset key, zero, a negative value and an
+// unreadable config all read as off.
+func TestConfigSwarmIdleReapIsUserLayerAndOffByDefault(t *testing.T) {
+	home := testsupport.TempDir(t)
+	t.Setenv("TERVA_HOME", home)
+
+	if err := SaveConfig(Config{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := SwarmIdleReapAfter(); got != 0 {
+		t.Fatalf("SwarmIdleReapAfter() with no key = %v, want 0 (off)", got)
+	}
+
+	forty := 45
+	if err := SaveConfig(Config{SwarmIdleReapMinutes: &forty}); err != nil {
+		t.Fatal(err)
+	}
+	if got := SwarmIdleReapAfter(); got != 45*time.Minute {
+		t.Fatalf("SwarmIdleReapAfter() at 45 = %v, want 45m", got)
+	}
+
+	for _, off := range []int{0, -5} {
+		if err := SaveConfig(Config{SwarmIdleReapMinutes: &off}); err != nil {
+			t.Fatal(err)
+		}
+		if got := SwarmIdleReapAfter(); got != 0 {
+			t.Fatalf("SwarmIdleReapAfter() at %d = %v, want 0 (off)", off, got)
+		}
+	}
+
+	// A config that does not parse is not a request to stop processes.
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"swarm_idle_reap_minutes": 5,`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := SwarmIdleReapAfter(); got != 0 {
+		t.Fatalf("SwarmIdleReapAfter() on a broken config = %v, want 0 (off)", got)
+	}
+
+	// The project layer has no field for it, so a cloned repository's
+	// .terva/config.json cannot turn it on.
+	if _, ok := reflect.TypeOf(ProjectConfig{}).FieldByName("SwarmIdleReapMinutes"); ok {
+		t.Fatal("ProjectConfig carries SwarmIdleReapMinutes, so a project could stop sub-agents")
+	}
+	var c Config
+	if err := json.Unmarshal([]byte(`{"swarm_idle_reap_minutes":20}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.SwarmIdleReapMinutes == nil || *c.SwarmIdleReapMinutes != 20 {
+		t.Fatalf("parsed SwarmIdleReapMinutes = %v; want 20", c.SwarmIdleReapMinutes)
 	}
 }
 

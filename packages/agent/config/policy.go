@@ -398,6 +398,39 @@ func SwarmRetentionAge() time.Duration {
 	return time.Duration(days) * 24 * time.Hour
 }
 
+// DefaultSwarmStallMinutes is the stall deadline when swarm_stall_minutes is
+// not set. Half an hour is longer than a full CI run on this project's runner,
+// and short enough that a wedged sub-agent does not hold a batch for a day.
+const DefaultSwarmStallMinutes = 30
+
+// SwarmStallDeadline is how long every open sub-agent of a batch must be
+// silent before the session reports the batch anyway. Zero means the report
+// is off. Read live per call, like SwarmRetentionAge, and an unreadable config
+// returns the default rather than zero.
+func SwarmStallDeadline() time.Duration {
+	mins := DefaultSwarmStallMinutes
+	if cfg, err := LoadConfig(); err == nil && cfg.SwarmStallMinutes != nil {
+		mins = *cfg.SwarmStallMinutes
+	}
+	if mins <= 0 {
+		return 0
+	}
+	return time.Duration(mins) * time.Minute
+}
+
+// SwarmIdleReapAfter is how long a sub-agent may stay idle after its task
+// ended before terva stops it. Zero means off, which is the default: an
+// unset key, a zero or negative value, and an unreadable config all return
+// zero. This differs from SwarmStallDeadline on purpose, because this setting
+// stops processes, and a broken config file is not a request to stop any.
+func SwarmIdleReapAfter() time.Duration {
+	cfg, err := LoadConfig()
+	if err != nil || cfg.SwarmIdleReapMinutes == nil || *cfg.SwarmIdleReapMinutes <= 0 {
+		return 0
+	}
+	return time.Duration(*cfg.SwarmIdleReapMinutes) * time.Minute
+}
+
 // AutoSwarmNudgeEnabled reports whether the proactive-delegation nudge (the
 // swarm system addendum) should be injected. Independent of AutoSwarmEnabled
 // and defaults ON (nil = true), so enabling auto-swarm keeps today's behavior;

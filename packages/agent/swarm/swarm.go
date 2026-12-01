@@ -749,7 +749,24 @@ func (f *Swarm) SendInput(id, msg string) error {
 	if a.inbox == nil {
 		return fmt.Errorf("agent %s has no inbox", a.ID)
 	}
-	return a.inbox.SendInput(msg)
+	kind, _ := ParseInboxLine(msg)
+	return deliver(a, kind == "user", func() error { return a.inbox.SendInput(msg) })
+}
+
+// deliver runs send. For a user turn it marks the agent busy first, so the
+// idle reaper cannot stop a child that has a turn on its way, and it puts
+// the old state back when the send fails.
+func deliver(a *Agent, user bool, send func() error) error {
+	if !user {
+		return send()
+	}
+	finish, err := a.beginDelivery()
+	if err != nil {
+		return err
+	}
+	err = send()
+	finish(err == nil)
+	return err
 }
 
 // SendMsg delivers a typed control message to the agent's inbox as a
@@ -762,7 +779,7 @@ func (f *Swarm) SendMsg(id string, m InboxMsg) error {
 	if a.inbox == nil {
 		return fmt.Errorf("agent %s has no inbox", a.ID)
 	}
-	return a.inbox.Send(m)
+	return deliver(a, m.Kind == "user", func() error { return a.inbox.Send(m) })
 }
 
 // SendUserTurn sends text as the agent's next user turn. The body is
@@ -861,14 +878,27 @@ func (f *Swarm) Stop(id string) error {
 	if a == nil {
 		return fmt.Errorf("no such agent %q", id)
 	}
+	f.stopIf(a, "stopping", nil)
+	return nil
+}
+
+// stopIf is Stop for one agent, with a condition that it checks under the
+// agent's lock. A nil ok always holds. It reports whether it stopped the
+// agent. The check and the status change share one lock, so no event can
+// make the agent busy between them.
+func (f *Swarm) stopIf(a *Agent, activity string, ok func() bool) bool {
 	a.mu.Lock()
 	switch a.status {
 	case StatusDone, StatusFailed, StatusKilled, StatusDetached:
 		a.mu.Unlock()
-		return nil
+		return false
+	}
+	if ok != nil && !ok() {
+		a.mu.Unlock()
+		return false
 	}
 	a.status = StatusKilled
-	a.activity = "stopping"
+	a.activity = activity
 	done := a.done
 	cancel := a.cancel
 	inbox := a.inbox
@@ -908,7 +938,7 @@ func (f *Swarm) Stop(id string) error {
 		// the runner goroutine doesn't reach its terminal switch.
 		a.finish()
 	}()
-	return nil
+	return true
 }
 
 // StopAll requests a graceful stop of every running agent and returns
@@ -1035,6 +1065,20 @@ type AgentSnapshot struct {
 	Turns     int
 	ToolCalls int
 	LastEvent time.Time
+
+	// OpenTools lists the tool calls that started and have no result yet,
+	// oldest first. A silent agent with one here is inside that tool.
+	OpenTools []OpenToolCall
+
+	// Working says that a task runs now: the process is up, and its last
+	// task has not ended. A daemon child that finished its task keeps Status
+	// running while it waits on its inbox, and Working is false then. A
+	// dashboard reads it to show idle apart from working.
+	Working bool
+
+	// Unbooked is the part of Usage that no recap has booked yet. It equals
+	// Usage until a recap books the child (Agent.MarkBooked).
+	Unbooked provider.Usage
 
 	Started  time.Time
 	Finished time.Time
@@ -1195,7 +1239,10 @@ func (a *Agent) Snapshot() AgentSnapshot {
 		ID: a.ID, Task: a.Task, Dir: a.Dir, Leased: a.Leased, Origin: a.Origin,
 		Status: a.status, Activity: a.activity,
 		Turns: a.turns, ToolCalls: a.toolCalls, LastEvent: a.lastEvent,
-		Started: a.Started, Finished: a.finished,
+		OpenTools: a.openToolsLocked(),
+		Working:   (a.status == StatusPending || a.status == StatusRunning) && !a.idle,
+		Unbooked:  usagePast(a.usage, a.booked),
+		Started:   a.Started, Finished: a.finished,
 		Err: errStr, Tail: tail, Lines: lines,
 		LastAssistant:     a.lastAssistant,
 		PreGuardAssistant: a.preGuardAssistant,
@@ -1265,20 +1312,30 @@ func (f *Swarm) SnapshotFor(sessionID string) []AgentSnapshot {
 // Deliberately IN-FLIGHT only, and the boundary matters. Spend by a finished
 // child is booked against the parent by the recap (RecordDelegatedUsage), so it
 // is already in Agent.DelegatedCost; counting it here too would double it in the
-// mind of anyone reading both numbers. The cost of that choice is a brief
-// undercount for a child that has finished but whose recap has not yet flushed —
-// preferable to a figure that is sometimes double, and it is stated wherever
-// this is rendered.
+// mind of anyone reading both numbers. A live child that a recap booked adds
+// only the spend past its booked mark (AgentSnapshot.Unbooked). A live child
+// that is idle still adds its unbooked spend, so the end of a task does not
+// drop money that no recap has booked yet. agents counts only the children
+// whose task runs (AgentSnapshot.Working). A child in a terminal state is the
+// recap's to book, so it adds nothing here.
 func (f *Swarm) InFlightSpend() (usage provider.Usage, agents int) {
 	if f == nil {
 		return provider.Usage{}, 0
 	}
 	for _, s := range f.SnapshotAll() {
-		if s.Status != StatusPending && s.Status != StatusRunning {
-			continue
+		// 🔑 The count reads Working, not Status. A child that finished its
+		// task waits on its inbox with Status running, and brokkr reported
+		// eight such idle children "at work" on 2026-11-28.
+		if s.Working {
+			agents++
 		}
-		agents++
-		usage = usage.Add(s.Usage)
+		// 🔑 The spend reads every live agent, not only a working one. An idle
+		// child that no recap has booked yet still owes its spend, and the
+		// recap may never come for a child that this session does not watch.
+		// Unbooked, not Usage, so a booked child adds only its new spend.
+		if s.Status == StatusPending || s.Status == StatusRunning {
+			usage = usage.Add(s.Unbooked)
+		}
 	}
 	return usage, agents
 }

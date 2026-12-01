@@ -1360,6 +1360,11 @@ type TaskInfo struct {
 	Turns     int    `json:"turns,omitempty"`
 	ToolCalls int    `json:"tool_calls,omitempty"`
 	LastEvent string `json:"last_event,omitempty"`
+	// Idle says that the process runs but its last task ended: a daemon child
+	// that waits on its inbox. Status still reads running then. omitempty, so
+	// an old daemon sends nothing and a client reads the agent as at work, the
+	// same as before this field existed.
+	Idle      bool   `json:"idle,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Provider  string `json:"provider,omitempty"`
 	Reasoning string `json:"reasoning,omitempty"`

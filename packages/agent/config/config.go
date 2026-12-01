@@ -283,6 +283,25 @@ type Config struct {
 	// worth more than a precision nobody uses.
 	SwarmRetentionDays *int `json:"swarm_retention_days,omitempty"`
 
+	// SwarmStallMinutes is how long every open sub-agent of a batch must send
+	// no event before the session reports the batch anyway. nil/missing means
+	// DefaultSwarmStallMinutes. Zero or negative turns the report off, and a
+	// batch then waits for every entry, as it did before the key existed.
+	//
+	// The report never stops a sub-agent. Silence cannot tell a wedged tool
+	// from a long build, so stopping one stays a person's decision.
+	SwarmStallMinutes *int `json:"swarm_stall_minutes,omitempty"`
+
+	// SwarmIdleReapMinutes is how long a sub-agent may wait on its inbox after
+	// its task ended before terva stops it. nil/missing, zero or negative
+	// leaves it off, which is the default. The stop goes through the inbox
+	// shutdown and keeps the record, so a person can resume the agent. An
+	// agent in the middle of a task is never stopped, however quiet.
+	//
+	// User layer only. ProjectConfig does not carry it, because it stops
+	// processes and a cloned repository must not decide that.
+	SwarmIdleReapMinutes *int `json:"swarm_idle_reap_minutes,omitempty"`
+
 	// RecursiveFileSuggest controls the @-mention file picker. nil/missing
 	// or true fuzzy-searches the whole project tree below the working
 	// directory — the default, matching the web composer's @-stage; false

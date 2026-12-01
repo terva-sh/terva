@@ -41,4 +41,29 @@ func TestTaskInfoSnapshotCarriesWorkerFields(t *testing.T) {
 	if snap.Reasoning != "medium" {
 		t.Errorf("Reasoning = %q, want %q (an attached dialog would lose the worker's thinking level)", snap.Reasoning, "medium")
 	}
+	if !snap.Working {
+		t.Error("a running row with no idle flag must read as at work, the way an old daemon's row does")
+	}
+}
+
+// An idle row is a daemon child that waits on its inbox. Its status still
+// reads running, and only the idle flag tells an attached dialog that no task
+// runs. A terminal row is never at work, whatever the flag says.
+func TestTaskInfoSnapshotCarriesTheTaskState(t *testing.T) {
+	cases := []struct {
+		status string
+		idle   bool
+		want   bool
+	}{
+		{"running", false, true},
+		{"running", true, false},
+		{"pending", false, true},
+		{"done", false, false},
+	}
+	for _, c := range cases {
+		snap := taskInfoSnapshot(ctrlproto.TaskInfo{ID: "a", Task: "x", Status: c.status, Idle: c.idle})
+		if snap.Working != c.want {
+			t.Errorf("status %q idle %v: Working = %v, want %v", c.status, c.idle, snap.Working, c.want)
+		}
+	}
 }

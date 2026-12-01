@@ -3,11 +3,14 @@ package swarm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/provider"
 )
 
@@ -188,6 +191,52 @@ type Agent struct {
 	turns     int
 	toolCalls int
 	lastEvent time.Time
+
+	// openTools holds each tool call that has started and has no result yet,
+	// keyed by the call id. A silent agent with an entry here is inside that
+	// tool, which is what the stall report names. Guarded by mu.
+	openTools map[string]OpenToolCall
+
+	// idle says that the agent's last task ended and no new one started. A
+	// child is a daemon: after task_end it waits on its inbox with its status
+	// still running, so the status cannot say whether it works. A fresh agent
+	// is not idle, because its first task starts with the process. Guarded by
+	// mu.
+	idle bool
+
+	// idleSince is when idle last turned true, from the event that ended the
+	// task. The idle reaper (Swarm.ReapIdle) reads it. Zero while the agent
+	// works. Guarded by mu.
+	idleSince time.Time
+
+	// eventGen counts the changes to idle that the child's events make. A
+	// delivery never bumps it. Guarded by mu.
+	eventGen uint64
+
+	// deliveries counts the user turns on their way to the inbox. preIdle,
+	// preSince and preGen hold the state from before the first of them, and
+	// delivered says that one of them reached the inbox. When the last one
+	// finishes, a batch with no success and no event in between puts the
+	// old state back. Guarded by mu.
+	deliveries int
+	delivered  bool
+	preIdle    bool
+	preSince   time.Time
+	preGen     uint64
+
+	// pendingTurn says that a user turn reached the inbox and the child has
+	// not reported it yet with turn_start or user_message. busyGen counts
+	// those reports. Both protect a follow-up from the idle reaper apart
+	// from idle, because a late task_end of the previous task sets idle
+	// again while the follow-up is on its way. Guarded by mu.
+	pendingTurn bool
+	busyGen     uint64
+
+	// booked is the cumulative usage that a recap already booked against the
+	// parent (MarkBooked). In-flight spend is the usage past it, so a child
+	// that takes a follow-up turn never counts its booked spend twice.
+	// Guarded by mu.
+	booked provider.Usage
 
 	// lastAssistant is the text of the most recent assistant_message
 	// the child emitted — i.e. the sub-agent's latest answer, which for
@@ -375,12 +424,217 @@ func (a *Agent) noteProgress(ev Event) {
 	if !ev.Time.IsZero() && ev.Time.After(a.lastEvent) {
 		a.lastEvent = ev.Time
 	}
+	if _, _, end := taskLevelTurnEnd(ev); end {
+		a.markIdleLocked(ev.Time)
+	}
 	switch ev.Type {
 	case "turn_start":
 		a.turns++
+		a.markBusyLocked()
+	case "user_message":
+		a.markBusyLocked()
 	case "tool_call":
 		a.toolCalls++
+		if id, _ := ev.Data["id"].(string); id != "" {
+			if a.openTools == nil {
+				a.openTools = map[string]OpenToolCall{}
+			}
+			name, _ := ev.Data["name"].(string)
+			a.openTools[id] = OpenToolCall{ID: id, Name: name, Started: ev.Time}
+		}
+	case "tool_result":
+		if id, _ := ev.Data["id"].(string); id != "" {
+			delete(a.openTools, id)
+		}
+	case "task_end", "agent_stopped":
+		// 🔑 A cancelled turn can end with calls that never got a result.
+		// The task is over, so no tool of it still runs.
+		a.openTools = nil
+		a.markIdleLocked(ev.Time)
 	}
+}
+
+// markIdleLocked records that the task ended at t. A repeat end keeps the
+// first time, so an agent_stopped after a task_end does not restart the
+// clock. The caller holds a.mu.
+func (a *Agent) markIdleLocked(t time.Time) {
+	if a.idle {
+		return
+	}
+	if t.IsZero() {
+		t = time.Now()
+	}
+	a.idle = true
+	a.idleSince = t
+	a.eventGen++
+}
+
+// markBusyLocked records that a task runs or waits to run. The caller holds
+// a.mu.
+func (a *Agent) markBusyLocked() {
+	a.idle = false
+	a.idleSince = time.Time{}
+	a.eventGen++
+	a.busyGen++
+	a.pendingTurn = false
+}
+
+// reapableLocked reports whether the idle reaper may stop the agent at now.
+// A delivery in flight or a delivered turn that the child has not reported
+// blocks it, whatever idle says. The caller holds a.mu.
+func (a *Agent) reapableLocked(now time.Time, after time.Duration) bool {
+	if a.deliveries > 0 || a.pendingTurn {
+		return false
+	}
+	return a.idle && !a.idleSince.IsZero() && now.Sub(a.idleSince) >= after
+}
+
+// ErrAgentStopped refuses a user turn for an agent that a stop already
+// claimed. The child is shutting down, so the turn would be lost.
+var ErrAgentStopped = errors.New("swarm: agent is stopping")
+
+// beginDelivery marks the agent busy before a user turn goes to its inbox.
+// The idle reaper checks idle under the same lock, so it either stops the
+// agent first, and this refuses the turn, or it finds the agent busy.
+//
+// The caller calls finish once, with whether the send reached the inbox.
+// Deliveries can overlap, so the state goes back only when the last one
+// finishes, none of them reached the inbox, and no event changed the state
+// since the first one began.
+func (a *Agent) beginDelivery() (finish func(sent bool), err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.status == StatusKilled {
+		return nil, fmt.Errorf("%w: %s", ErrAgentStopped, a.ID)
+	}
+	if a.deliveries == 0 {
+		a.preIdle, a.preSince, a.preGen = a.idle, a.idleSince, a.eventGen
+		a.delivered = false
+	}
+	a.deliveries++
+	a.idle, a.idleSince = false, time.Time{}
+	busyAt := a.busyGen
+	return func(sent bool) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.deliveries--
+		if sent {
+			a.delivered = true
+			// The child may already have reported the turn while the send
+			// returned. Then nothing is pending, and a flag set now would
+			// keep the reaper away for good.
+			if a.busyGen == busyAt {
+				a.pendingTurn = true
+			}
+		}
+		if a.deliveries == 0 && !a.delivered && a.eventGen == a.preGen {
+			a.idle, a.idleSince = a.preIdle, a.preSince
+		}
+	}, nil
+}
+
+// bookedEvent is the event type that records a booked mark in the agent's
+// event log. Replay reads it back (replayEventsIntoAgent).
+const bookedEvent = "recap_booked"
+
+// MarkBooked records the cumulative usage that a recap booked against the
+// parent. InFlightSpend reports only the usage past it.
+//
+// 🔑 The mark also goes to the agent's event log. The parent session keeps
+// what it booked across a daemon restart, and the child's cumulative carries
+// on from its session file. Without the mark on disk, a resumed child's first
+// usage event counted the booked spend in flight a second time. The write is
+// best effort: a lost mark costs a double count on the display, not a booking.
+func (a *Agent) MarkBooked(u provider.Usage) {
+	a.mu.Lock()
+	same := a.booked == u
+	a.booked = u
+	a.mu.Unlock()
+	if same || u == (provider.Usage{}) || a.EventLogPath == "" {
+		return
+	}
+	log, err := OpenEventLog(a.EventLogPath)
+	if err != nil {
+		return
+	}
+	defer log.Close()
+	_ = log.Append(NewEvent(bookedEvent, map[string]any{"booked": core.UsageToWire(u)}))
+}
+
+// bookedFromEvent reads the mark out of a recap_booked event.
+func bookedFromEvent(ev Event) (provider.Usage, bool) {
+	if ev.Type != bookedEvent {
+		return provider.Usage{}, false
+	}
+	m, ok := ev.Data["booked"].(map[string]any)
+	if !ok {
+		return provider.Usage{}, false
+	}
+	u := usageFromMap(m)
+	return u, u != (provider.Usage{})
+}
+
+// usagePast returns u minus booked, field by field, and never below zero. A
+// child's usage is cumulative, so the part past the booked figure is what it
+// spent since the recap.
+func usagePast(u, booked provider.Usage) provider.Usage {
+	sub := func(x, y int) int {
+		if x < y {
+			return 0
+		}
+		return x - y
+	}
+	subf := func(x, y float64) float64 {
+		if x < y {
+			return 0
+		}
+		return x - y
+	}
+	return provider.Usage{
+		InputTokens:          sub(u.InputTokens, booked.InputTokens),
+		OutputTokens:         sub(u.OutputTokens, booked.OutputTokens),
+		CacheReadTokens:      sub(u.CacheReadTokens, booked.CacheReadTokens),
+		CacheWriteTokens:     sub(u.CacheWriteTokens, booked.CacheWriteTokens),
+		CostUSD:              subf(u.CostUSD, booked.CostUSD),
+		CacheSavedUSD:        u.CacheSavedUSD - booked.CacheSavedUSD,
+		ReasoningTokens:      sub(u.ReasoningTokens, booked.ReasoningTokens),
+		ReasoningTokensKnown: u.ReasoningTokensKnown,
+		ImageOutputTokens:    sub(u.ImageOutputTokens, booked.ImageOutputTokens),
+	}
+}
+
+// OpenToolCall is one tool call that started and has no result yet.
+type OpenToolCall struct {
+	ID      string
+	Name    string
+	Started time.Time
+}
+
+// OpenTools returns the tool calls that started and have no result yet,
+// oldest first.
+func (a *Agent) OpenTools() []OpenToolCall {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.openToolsLocked()
+}
+
+// openToolsLocked returns the open tool calls, oldest first. The caller holds
+// a.mu.
+func (a *Agent) openToolsLocked() []OpenToolCall {
+	if len(a.openTools) == 0 {
+		return nil
+	}
+	out := make([]OpenToolCall, 0, len(a.openTools))
+	for _, c := range a.openTools {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Started.Equal(out[j].Started) {
+			return out[i].Started.Before(out[j].Started)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
 }
 
 // Progress returns the agent's monotonic counters and the timestamp of its

@@ -1359,6 +1359,7 @@ func taskInfoSnapshot(t ctrlproto.TaskInfo) swarm.AgentSnapshot {
 		Turns:     t.Turns,
 		ToolCalls: t.ToolCalls,
 		LastEvent: lastEvent,
+		Working:   (t.Status == string(swarm.StatusPending) || t.Status == string(swarm.StatusRunning)) && !t.Idle,
 		Started:   started,
 		Finished:  finished,
 		Err:       t.Err,

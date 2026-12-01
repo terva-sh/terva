@@ -313,6 +313,17 @@ func replayEventsIntoAgent(a *Agent, evs []Event) {
 		// of zero. Each event carries its own timestamp, so the recovered
 		// lastEvent is when the agent really went quiet.
 		a.noteProgress(ev)
+		// The spend comes back too, the same way a live runner reads it, and
+		// with it the mark a recap booked. Both are cumulative, so the last
+		// one in the log wins.
+		if u, ok := costFromEvent(ev); ok {
+			a.setUsage(u)
+		}
+		if u, ok := bookedFromEvent(ev); ok {
+			a.mu.Lock()
+			a.booked = u
+			a.mu.Unlock()
+		}
 		switch ev.Type {
 		case "assistant_message":
 			var parts []string
@@ -441,6 +452,14 @@ type Hooks struct {
 // worktree, so a revival there would run that posture in the operator's live
 // checkout.
 func (f *Swarm) ResumeIn(ctx context.Context, id, dir string, hooks Hooks) (*Agent, error) {
+	return f.resume(id, dir, hooks, nil, nil)
+}
+
+// resume is ResumeIn with two additions for Remodel. A non-nil change
+// replaces the model before the meta record is rewritten. A non-nil release
+// becomes the revived agent's worktree release, so a lease the previous
+// runner held stays held across the restart.
+func (f *Swarm) resume(id, dir string, hooks Hooks, change *ModelChange, release func()) (*Agent, error) {
 	existing := f.Get(id)
 	if existing == nil {
 		return nil, fmt.Errorf("swarm: no such agent %q", id)
@@ -493,6 +512,9 @@ func (f *Swarm) ResumeIn(ctx context.Context, id, dir string, hooks Hooks) (*Age
 	if dir != "" {
 		m.Dir, m.Leased = dir, true
 	}
+	if change != nil {
+		change.applyTo(&m)
+	}
 
 	a := &Agent{
 		ID:           m.ID,
@@ -519,13 +541,27 @@ func (f *Swarm) ResumeIn(ctx context.Context, id, dir string, hooks Hooks) (*Age
 		EventLogPath: m.EventLogPath,
 		SessionPath:  m.SessionPath,
 		Resuming:     true,
-		inbox:        NewInbox(m.InboxPath),
-		status:       StatusPending,
-		activity:     "resuming",
-		done:         make(chan struct{}),
-		OnTurnEnd:    hooks.OnTurnEnd,
-		OnEvent:      hooks.OnEvent,
+		// A resumed child gets no task (defaultChildArgs drops it) and waits
+		// on its inbox, so it is idle from the moment it starts. Without
+		// this it read as at work forever and the idle reaper never saw it.
+		idle:      true,
+		idleSince: f.cfg.Now(),
+		inbox:     NewInbox(m.InboxPath),
+		status:    StatusPending,
+		activity:  "resuming",
+		done:      make(chan struct{}),
+		OnTurnEnd: hooks.OnTurnEnd,
+		OnEvent:   hooks.OnEvent,
+		// Set before f.run starts, so a runner that ends at once still
+		// releases the lease it inherited.
+		releaseWorktree: release,
 	}
+	// The spend and the booked mark carry over. The resumed child continues
+	// its session's cumulative, so its next usage event is measured against
+	// the mark a recap already booked.
+	existing.mu.Lock()
+	a.usage, a.costUSD, a.booked = existing.usage, existing.costUSD, existing.booked
+	existing.mu.Unlock()
 	// Carry the previous transcript forward so the dashboard doesn't
 	// flash empty between resume and the first new event.
 	prev := existing.Transcript()

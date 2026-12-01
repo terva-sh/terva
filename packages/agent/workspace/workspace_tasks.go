@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,11 @@ import (
 
 const taskPollInterval = 800 * time.Millisecond
 
+// idleReapInterval is how often the poller asks the swarm to stop idle
+// sub-agents. The setting counts in minutes, and each check reads the config
+// file, so once a minute is enough.
+const idleReapInterval = time.Minute
+
 // pollTasks watches the swarm for changes and pushes surface updates to every
 // live session. Runs for the workspace lifetime (stops when w.ctx is cancelled).
 func (w *Workspace) pollTasks() {
@@ -28,12 +34,18 @@ func (w *Workspace) pollTasks() {
 	}
 	t := time.NewTicker(taskPollInterval)
 	defer t.Stop()
+	reap := time.NewTicker(idleReapInterval)
+	defer reap.Stop()
 	var lastSig string
 	var lastIDs string
 	for {
 		select {
 		case <-w.ctx.Done():
 			return
+		case <-reap.C:
+			// Off unless the user set swarm_idle_reap_minutes. A reaped agent
+			// changes status, so the next poll tick broadcasts it.
+			w.swarm.ReapIdle(config.SwarmIdleReapAfter())
 		case <-t.C:
 			// Unscoped on purpose: this is a CHANGE SIGNAL, not data. Each
 			// session re-fetches and gets its own scoped list, so the poller
@@ -80,6 +92,8 @@ func taskSignature(snaps []swarm.AgentSnapshot) string {
 		b.WriteString(string(s.Status))
 		b.WriteByte(':')
 		b.WriteString(s.Activity)
+		b.WriteByte(':')
+		b.WriteString(strconv.FormatBool(s.Working))
 		b.WriteByte(':')
 		b.WriteString(strconv.Itoa(len(s.Tail)))
 		b.WriteByte('|')
@@ -138,6 +152,7 @@ func taskInfo(s swarm.AgentSnapshot) ctrlproto.TaskInfo {
 		Turns:            s.Turns,
 		ToolCalls:        s.ToolCalls,
 		LastEvent:        ctrlTimeString(s.LastEvent),
+		Idle:             taskIdle(s),
 		Model:            s.Model,
 		Provider:         s.Provider,
 		Reasoning:        s.Reasoning,
@@ -153,6 +168,13 @@ func taskInfo(s swarm.AgentSnapshot) ctrlproto.TaskInfo {
 		Tail:             s.Tail,
 		Lines:            s.Lines,
 	}
+}
+
+// taskIdle says that the agent's process runs but no task does. A terminal
+// agent is not idle, because its Status already says that it stopped.
+func taskIdle(s swarm.AgentSnapshot) bool {
+	live := s.Status == swarm.StatusPending || s.Status == swarm.StatusRunning
+	return live && !s.Working
 }
 
 // hasTasks reports whether the tasks pane should be offered to this session:
@@ -207,6 +229,33 @@ func (w *Workspace) taskAction(sessionID, action string, args map[string]string)
 		_, err = w.swarm.Resume(w.ctx, id)
 	case "send":
 		err = w.swarm.SendUserTurn(id, args["text"])
+	case "model":
+		// A model change restarts the agent on its session (swarm.Remodel).
+		// The checks that can refuse it run first, so a refused change
+		// leaves a running agent running.
+		model := strings.TrimSpace(args["model"])
+		if model == "" {
+			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("model: missing model"))
+		}
+		reasoning := strings.ToLower(strings.TrimSpace(args["reasoning"]))
+		if !provider.ValidReasoningLevel(reasoning) {
+			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("model: reasoning must be %s", provider.ReasoningLadder()))
+		}
+		a := w.swarm.Get(id)
+		if a == nil {
+			return ctrlproto.Errorf(ctrlproto.CodeNotFound, "%s", i18n.T("no such agent %q", id))
+		}
+		// A foreign worker that cannot run the model is refused rather than
+		// restarted on its own default, which the user did not pick.
+		if a.Backend != "" {
+			if cerr := worker.CheckModel(a.Backend, model); cerr != nil {
+				return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%v", cerr)
+			}
+		}
+		_, err = w.swarm.Remodel(id, swarm.ModelChange{Model: model, Provider: args["provider"], Reasoning: reasoning})
+		if errors.Is(err, swarm.ErrOwnerSetsModel) {
+			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%v", err)
+		}
 	case "spawn":
 		// Actions carry no result payload, so the new agent's id doesn't ride
 		// back — the caller sees it appear on the next tasks fetch instead.

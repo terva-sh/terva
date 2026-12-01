@@ -881,6 +881,10 @@ export interface TaskInfo {
   turns?: number
   tool_calls?: number
   last_event?: string
+  // idle: the process runs but its last task ended (a daemon child waiting on
+  // its inbox), so status still reads running. Absent from an old daemon,
+  // which reads as at work, the same as before the field existed.
+  idle?: boolean
   model?: string
   provider?: string
   reasoning?: string

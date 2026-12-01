@@ -81,6 +81,22 @@ var temperatureOptions = []ctrlproto.SettingOption{
 	{Value: "1", Label: i18n.M("1.0 — most varied")},
 }
 
+var swarmStallOptions = []ctrlproto.SettingOption{
+	{Value: "15", Label: i18n.M("15 minutes")},
+	{Value: "30", Label: i18n.M("30 minutes (default)")},
+	{Value: "60", Label: i18n.M("60 minutes")},
+	{Value: "120", Label: i18n.M("2 hours")},
+	{Value: "0", Label: i18n.M("off: wait for every sub-agent")},
+}
+
+var swarmIdleReapOptions = []ctrlproto.SettingOption{
+	{Value: "0", Label: i18n.M("off (default): a sub-agent waits until a person stops it")},
+	{Value: "30", Label: i18n.M("30 minutes")},
+	{Value: "60", Label: i18n.M("60 minutes")},
+	{Value: "240", Label: i18n.M("4 hours")},
+	{Value: "1440", Label: i18n.M("1 day")},
+}
+
 // The labels name what goes on the wire, because that is the whole of what
 // this setting changes. Neither option is presented as the better one: the
 // default is terva, and the measurement behind it is in openai_codex.go.
@@ -388,6 +404,20 @@ func (s *wsSession) settingsView() ctrlproto.SettingsView {
 			Note:        i18n.T("applies to new sessions"),
 		},
 		{
+			Key: "swarm_stall_minutes", Group: "agents", Label: i18n.T("Sub-agent stall report"), Type: "enum",
+			Value:       swarmStallValue(cfg),
+			Options:     localizeOptions(optionsWithCurrent(swarmStallOptions, swarmStallValue(cfg))),
+			Description: i18n.T("When every open sub-agent of a batch has sent no event for this long, report the batch anyway: the finished sub-agents, and each silent one with the tool it is in. The report never stops a sub-agent."),
+			Note:        i18n.T("applies live to every session"),
+		},
+		{
+			Key: "swarm_idle_reap_minutes", Group: "agents", Label: i18n.T("Stop idle sub-agents"), Type: "enum",
+			Value:       swarmIdleReapValue(cfg),
+			Options:     localizeOptions(optionsWithCurrent(swarmIdleReapOptions, swarmIdleReapValue(cfg))),
+			Description: i18n.T("Stop a sub-agent whose task ended this long ago and that has taken no turn since. The stop is graceful and keeps the record, so you can resume the agent. A sub-agent in the middle of a task is never stopped."),
+			Note:        i18n.T("applies live to every session"),
+		},
+		{
 			Key: "core_pack_offer", Group: "interface", Label: i18n.T("Offer the core tool pack"), Type: "bool",
 			Value:       boolStr(!cfg.DisableCorePackOffer),
 			Description: i18n.T("Offer to install the recommended extension pack on the first run in a new workspace."),
@@ -489,6 +519,27 @@ func themeValue(cfg config.Config) string {
 		return "auto"
 	}
 	return cfg.Theme
+}
+
+// swarmStallValue renders swarm_stall_minutes as the enum value. Unset reads
+// as the default, and zero or less reads as "0", which is off.
+func swarmStallValue(cfg config.Config) string {
+	if cfg.SwarmStallMinutes == nil {
+		return strconv.Itoa(config.DefaultSwarmStallMinutes)
+	}
+	if *cfg.SwarmStallMinutes <= 0 {
+		return "0"
+	}
+	return strconv.Itoa(*cfg.SwarmStallMinutes)
+}
+
+// swarmIdleReapValue renders swarm_idle_reap_minutes as the enum value. Unset,
+// zero and negative all read as "0", which is off.
+func swarmIdleReapValue(cfg config.Config) string {
+	if cfg.SwarmIdleReapMinutes == nil || *cfg.SwarmIdleReapMinutes <= 0 {
+		return "0"
+	}
+	return strconv.Itoa(*cfg.SwarmIdleReapMinutes)
 }
 
 // temperatureValue renders the stored *float32 as the enum value ("" when unset
@@ -735,6 +786,24 @@ func (s *wsSession) settingsAction(action string, args map[string]string) error 
 	case "swarm_worktrees":
 		on := val == "true"
 		if err := config.MutateConfig(func(c *config.Config) { c.SwarmWorktrees = &on }); err != nil {
+			return ctrlproto.Errorf(ctrlproto.CodeInternal, "save config: %v", err)
+		}
+	case "swarm_stall_minutes":
+		// Live: the stall check reads config.SwarmStallDeadline on each tick.
+		mins, err := strconv.Atoi(val)
+		if err != nil || mins < 0 {
+			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("swarm_stall_minutes must be a whole number of minutes, 0 or more"))
+		}
+		if err := config.MutateConfig(func(c *config.Config) { c.SwarmStallMinutes = &mins }); err != nil {
+			return ctrlproto.Errorf(ctrlproto.CodeInternal, "save config: %v", err)
+		}
+	case "swarm_idle_reap_minutes":
+		// Live: the task poller reads config.SwarmIdleReapAfter each minute.
+		mins, err := strconv.Atoi(val)
+		if err != nil || mins < 0 {
+			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("swarm_idle_reap_minutes must be a whole number of minutes, 0 or more"))
+		}
+		if err := config.MutateConfig(func(c *config.Config) { c.SwarmIdleReapMinutes = &mins }); err != nil {
 			return ctrlproto.Errorf(ctrlproto.CodeInternal, "save config: %v", err)
 		}
 	case "core_pack_offer":
