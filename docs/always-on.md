@@ -88,9 +88,10 @@ started, what it reported, and why a time started no run.
 
 ## What is not built yet
 
-- **A watcher does not run.** A watcher is a routine that runs a shell
-  command with no model, and wakes a member only when the output changes.
-  You can approve one. No part of this version runs its command.
+- **A watcher runs only on Linux and macOS.** A watcher is a routine that
+  runs a shell command with no model, and wakes a member only when the
+  output changes. Its command runs read-only under Landlock or
+  `sandbox-exec`, and a host with neither runs no watcher.
 - **Chat cannot approve.** A question takes its answer from the chat. An
   approval of a tool call, a roster change or a routine waits in the app.
   Decision 0029 permits an approval from chat only from a device that you

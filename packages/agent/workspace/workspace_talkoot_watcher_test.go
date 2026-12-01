@@ -72,9 +72,9 @@ func (ws *watchScript) checks() []watchCommand {
 func watching(t *testing.T, outs ...string) *watchScript {
 	t.Helper()
 	ws := &watchScript{outs: outs, fails: map[int]error{}}
-	old := watchExec
-	watchExec = ws.exec
-	t.Cleanup(func() { watchExec = old })
+	old, oldHost := watchExec, watchHost
+	watchExec, watchHost = ws.exec, func() bool { return true }
+	t.Cleanup(func() { watchExec, watchHost = old, oldHost })
 	return ws
 }
 
@@ -642,13 +642,13 @@ func TestAWatcherThatEndsDuringItsCheckStartsNoRun(t *testing.T) {
 // A build that runs no watcher command says so in the list, and a watcher's
 // time does nothing there.
 func TestABuildWithNoCommandRunnerRunsNoWatcher(t *testing.T) {
-	if watchExec != nil {
-		t.Skip("this build runs a watcher's command")
-	}
+	old := watchExec
+	watchExec = nil
+	t.Cleanup(func() { watchExec = old })
 	w, seat, clock, _, _ := runCrew(t, &runScript{reply: "Checked."}, false)
 	rid := approved(t, w, seat, ciWatch)
 	fire(t, w, clock, 16*time.Minute)
-	if r := routineOf(t, w, rid); !strings.Contains(r.Problem, "A watcher does not run yet") || r.Status != talkoot.RoutineActive {
+	if r := routineOf(t, w, rid); !strings.Contains(r.Problem, "A watcher does not run on this host") || r.Status != talkoot.RoutineActive {
 		t.Fatalf("the list must say that a watcher does not run yet: %+v", r)
 	}
 	if _, err := os.Stat(filepath.Join(talkoot.Dir(), "crew", "watch", rid)); !errors.Is(err, os.ErrNotExist) {
@@ -752,4 +752,41 @@ func TestTheFilesOfOlderRunsGoWhenARunStarts(t *testing.T) {
 	if got := entries[len(entries)-1].Name(); got != "00000006.old.txt" {
 		t.Fatalf("the newest run's files must stay, and the last name is %s", got)
 	}
+}
+
+// 🚨 A watcher approved under the card that said its command does not run
+// has no consent to run it. It pauses at its first firing and runs nothing,
+// and a person's resume gives the consent. The room decides, so a record
+// that a hand marked with the consent changes nothing.
+func TestAWatcherApprovedBeforeItsCommandRanPausesUntilAResume(t *testing.T) {
+	ws := watching(t, "a\n")
+	w, seat, clock, _, _ := runCrew(t, &runScript{reply: "Checked."}, false)
+	rid := approved(t, w, seat, ciWatch)
+	run, err := w.talkootRunOf("crew")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !routineStanding(run, rid).consent {
+		t.Fatal("an approval under the current card gives the consent")
+	}
+	// The room as an approval before TKT-01M7N389B part 2 left it: its
+	// approval line holds no consent.
+	run.markMu.Lock()
+	run.marks[rid].consent = false
+	run.markMu.Unlock()
+	fire(t, w, clock, 16*time.Minute)
+	waitTalkoot(t, "the pause", func() bool { return routineOf(t, w, rid).Status == talkoot.RoutinePaused })
+	if got := routineOf(t, w, rid); !strings.Contains(got.Reason, "approved when terva did not run a watcher's command") {
+		t.Fatalf("the pause must say why: %+v", got)
+	}
+	if n := len(ws.checks()); n != 0 {
+		t.Fatalf("a watcher with no consent ran its command %d times", n)
+	}
+	if _, err := setRoutine(t, w, rid, ctrlproto.TalkootRoutineResume, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !routineStanding(run, rid).consent {
+		t.Fatal("a person's resume gives the consent in the room")
+	}
+	check(t, w, clock, ws, 1)
 }

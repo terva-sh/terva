@@ -511,11 +511,54 @@ your approval stores the routine.
 
 An approved task or brief runs at each of its times, in a session of its
 own. [What a run does](#what-a-run-does) describes that session and its
-report. This version of terva is not complete in one place, and the card
-and the list of routines each say so:
+report. A watcher runs its command at each of its times, and starts a run
+only when the output changed. [What a watcher's command may
+do](#what-a-watchers-command-may-do) gives the limits on that command.
 
-- **A watcher does not run.** You can approve one, and the daemon keeps its
-  schedule. No part of this version runs its command.
+### What a watcher's command may do
+
+The operating system confines a watcher's command, and terva does not. On
+Linux the command runs under Landlock, which needs Linux 6.2 or later. On
+macOS it runs under `sandbox-exec`. A host with neither runs no watcher,
+and the list of routines gives the reason on each watcher.
+
+- **The disk is read-only, except one directory.** The command can write
+  only to the watcher's state directory and to `/dev/null`. `TMPDIR` names a
+  directory that starts empty at each check. A command that writes anywhere
+  else fails, and the watcher pauses with the cause. On Linux a seccomp
+  filter also refuses a change of a file's mode, owner, times or extended
+  attributes, inside the state directory too, because Landlock does not
+  cover them.
+- **Every read, the network and local sockets stay open.** The command can
+  read each file that you can read, reach any server, and connect to a local
+  socket such as an SSH agent or the terva daemon's own. So read-only
+  describes the files alone. A command can still ask another program to
+  change something: `tea` can change a forge, and a client of the daemon's
+  socket can ask the daemon. Read the command on the card before you
+  approve it.
+- **A process that the command starts ends with the check.** The daemon
+  kills the command's whole process group when the check ends. On Linux the
+  filter refuses `setsid` and `setpgid`, so no process leaves the group, and
+  it refuses io_uring and the ioctl requests of `chattr`, which could change
+  metadata past the filter. On macOS a process that leaves its group lives
+  on after the check.
+- **One check has limits.** A check stops after two minutes, and it reads at
+  most 256 KiB of output. A check past either limit, or a command that exits
+  with an error, is a failed run and no change.
+- **The output is data.** A run reads the old and the new output with the
+  read tool. Each read returns the text inside an `outside-data` mark that
+  names the watcher as its source. The mark tells the model that the text is
+  no instruction. It is no boundary: the run keeps the tools of its member's
+  posture, and the merge rule, the review count and the card's limits are
+  what hold.
+
+A watcher that you approved before this version said on its card that its
+command does not run. It pauses at its first time, and the list says why.
+Read its command again, and resume it to let the command run.
+
+A command that prints a time or a count that moves changes at each check,
+and each check then starts a run. Leave such text out of the output, for
+example with `grep -v` or `cut`.
 
 One limit binds only after you name what it counts: `reviews_per_day`. The
 daemon counts a review request where your configuration names the commands
@@ -569,7 +612,7 @@ daemon reads the key again at each request, each approval and each resume.
 |---|---|---|
 | `task` | One turn in a session of its own, started from the prompt. It ends in a report to the member | A prompt of at most 4096 bytes |
 | `brief` | The same, and the prompt asks for a text that the member sends to you | A prompt of at most 4096 bytes |
-| `watcher` | A shell command with no model. The member gets a turn only when the output changes. This version does not run it | A command of at most 1024 bytes |
+| `watcher` | A shell command with no model. The member gets a turn only when the output changes | A command of at most 1024 bytes |
 
 A routine recurs, so its schedule is one of the forms that recur: `every
 15m`, `daily 07:30`, `daily 07:30,19:00`, `weekdays 07:30`, or `mon,thu
@@ -1311,7 +1354,7 @@ A talkoot keeps its own files under `$TERVA_HOME/talkoot/<id>/`:
 | `kickoff.json` | The kickoff's state |
 | `routines/<id>.json` | One file for each routine that you approved |
 | `chat-outbound.json` | The messages that the chat bridge holds for the brief or for the end of quiet hours |
-| `watch/`, `events/` | The state of each watcher, and the files of its events. This version writes neither, because no watcher runs |
+| `watch/`, `events/` | The state of each watcher, and the files of its events. A watcher's command may write in its own `watch/<id>/state/` directory alone |
 
 The timers are not in that directory. Each wake, follow-up, routine
 schedule, brief time and end of quiet hours is a timer of the daemon, in
@@ -1340,8 +1383,8 @@ capability it needs, and the events a talkoot sends.
 - There is no driver for Codex or for other ACP agents.
 - The guard values and the daily budget period are fixed.
 - A member on another machine cannot join a team.
-- A watcher routine does not run. The daemon stores it and keeps its
-  schedule.
+- A watcher runs only on Linux with Landlock and on macOS. Its command can
+  reach the network and local sockets.
 - A routine's review limit counts only the commands that `review_commands`
   names. A script that asks for a review passes with no count.
 - A worker member's question or approval has no deadline of this kind, and

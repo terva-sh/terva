@@ -332,4 +332,4 @@ routine that you left starts no run.
 | What happens to a question that nobody answers | [A question that nobody answers](talkoot.md#a-question-that-nobody-answers) |
 | The brief and quiet hours | [When the team writes to you](talkoot.md#when-the-team-writes-to-you) |
 | A routine's daily spend limit, and what pauses a routine | [What a run does](talkoot.md#what-a-run-does) |
-| A watcher, which this version does not run | [The three kinds](talkoot.md#the-three-kinds) |
+| A watcher, and what its command may do | [The three kinds](talkoot.md#the-three-kinds) |

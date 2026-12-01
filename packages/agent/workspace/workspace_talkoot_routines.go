@@ -206,6 +206,9 @@ type routineMark struct {
 	state string
 	// runs counts the roots of the routine's runs.
 	runs int
+	// consent says that the room holds a person's consent to a watcher's
+	// command: an approval or a resume whose routine says CommandRuns.
+	consent bool
 	// skip is the reason of the room's newest line about the routine, when
 	// that line is a skipped time. Any other line, and a run, empties it.
 	skip string
@@ -243,9 +246,15 @@ func (r *talkootRun) noteRoutine(l talkoot.Line) {
 		if l.Routine != nil {
 			held := *l.Routine
 			m.approved = &held
+			m.consent = held.CommandRuns
 		}
 		m.state = l.Action
-	case talkoot.RoutineResumed, talkoot.ActionPaused:
+	case talkoot.RoutineResumed:
+		if l.Routine != nil && l.Routine.CommandRuns {
+			m.consent = true
+		}
+		m.state = l.Action
+	case talkoot.ActionPaused:
 		m.state = l.Action
 	case talkoot.RoutineEnded:
 		m.ended = true
@@ -268,7 +277,8 @@ func routineStanding(run *talkootRun, rid string) routineMark {
 
 // sameApproval reports whether the record rec is the routine that the room's
 // approval line holds. The state of a routine changes after its approval:
-// its status, its last change and its count of runs. Every other field is
+// its status, its last change, its count of runs, and a resume's consent to
+// a watcher's command. Every other field is
 // what the person read on the card, and it must not differ.
 func sameApproval(approved, rec talkoot.Routine) bool {
 	if !approved.EndsAt.Equal(rec.EndsAt) || !approved.ApprovedAt.Equal(rec.ApprovedAt) {
@@ -276,7 +286,7 @@ func sameApproval(approved, rec talkoot.Routine) bool {
 	}
 	for _, r := range []*talkoot.Routine{&approved, &rec} {
 		r.EndsAt, r.ApprovedAt, r.ChangedAt = time.Time{}, time.Time{}, time.Time{}
-		r.Status, r.ChangedBy, r.Reason, r.Runs = "", "", "", 0
+		r.Status, r.ChangedBy, r.Reason, r.Runs, r.CommandRuns = "", "", "", 0, false
 	}
 	return approved == rec
 }
@@ -623,6 +633,9 @@ func (w *Workspace) talkootRoutineSet(_ context.Context, id, by, rid, action, re
 		}
 		paused := r
 		r.Status, r.ChangedBy, r.ChangedAt, r.Reason = talkoot.RoutineActive, humanBy(by), now, reason
+		// A person who resumes a watcher read its card in the list, and the
+		// card says that the command runs.
+		r.CommandRuns = r.Kind == talkoot.RoutineWatcher
 		if err := w.routineTimer(svc, id, r, sched); err != nil {
 			return err
 		}
@@ -782,7 +795,7 @@ func (w *Workspace) talkootRoutinesView(id string) *ctrlproto.TalkootRoutines {
 			if ti, ok := infos[r.ID]; ok {
 				wr.Next, wr.Problem = ti.Next, ti.Problem
 				if r.Kind == talkoot.RoutineWatcher && wr.Problem == "" && !watcherRuns() {
-					wr.Problem = i18n.T("A watcher does not run yet. This version of terva runs no watcher command.")
+					wr.Problem = watcherWhyNot()
 				}
 			} else {
 				// The advice must be one that works. A resume refuses what

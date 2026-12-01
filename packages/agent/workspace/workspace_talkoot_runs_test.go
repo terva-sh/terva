@@ -940,8 +940,8 @@ func TestARunThatTheLastDaemonLeftEndsAsFailedAtTheStart(t *testing.T) {
 	}
 }
 
-// A watcher runs a command and no session, and the command is not built
-// yet. Its firing starts nothing, and the list says so.
+// A watcher in a host that runs no watcher command starts nothing at its
+// firing, and the list says so.
 func TestAWatcherStartsNoRun(t *testing.T) {
 	p := &runScript{reply: "Done."}
 	w, seat, clock, _, _ := runCrew(t, p, false)
@@ -951,7 +951,7 @@ func TestAWatcherStartsNoRun(t *testing.T) {
 		t.Fatalf("a watcher started %d runs", n)
 	}
 	r := routineOf(t, w, rid)
-	if r.Status != talkoot.RoutineActive || !strings.Contains(r.Problem, "does not run yet") || len(routineTimers(w)) != 1 {
+	if r.Status != talkoot.RoutineActive || !strings.Contains(r.Problem, "does not run on this host") || len(routineTimers(w)) != 1 {
 		t.Fatalf("a watcher stays active with its timer, and the list says that it does not run yet: %+v", r)
 	}
 }

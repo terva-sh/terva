@@ -444,6 +444,14 @@ type Routine struct {
 	Reason    string    `json:"reason,omitempty"`
 	// Runs counts the runs that began. EndAfterRuns reads it.
 	Runs int `json:"runs,omitempty"`
+	// CommandRuns says that a person agreed to a watcher's command running.
+	// An approval under a card that says so sets it, and so does a resume.
+	//
+	// 🚨 Before TKT-01M7N389B part 2 the card said that a watcher's command
+	// does not run. A watcher approved then has no such field, and it pauses
+	// at its first firing until a person resumes it. The room's lines decide
+	// (routineMark.consent), and this field only mirrors them.
+	CommandRuns bool `json:"command_runs,omitempty"`
 }
 
 // NewRoutine builds the routine that an approval of ask stores. def holds the
@@ -453,6 +461,7 @@ func NewRoutine(id, member string, ask RoutineAsk, schedule string, def RoutineF
 	r := Routine{
 		ID: id, Member: member, Kind: ask.Kind, Schedule: schedule, Prompt: ask.Prompt, Command: ask.Command,
 		Fields: f, Status: RoutineActive, ApprovedBy: by, ApprovedAt: now,
+		CommandRuns: ask.Kind == RoutineWatcher,
 	}
 	if f.EndAfterDays > 0 {
 		r.EndsAt = now.AddDate(0, 0, f.EndAfterDays)
@@ -596,6 +605,12 @@ func RoutineLine(r Routine, action, by, reason string, at time.Time) Line {
 	l := Line{Type: LineRoutine, At: at, Action: action, Member: r.Member, Ref: r.ID, By: by, Reason: reason}
 	if action == RoutineApproved {
 		l.Proposal, l.Proposer, l.Routine = r.ID, r.Member, &r
+	}
+	// 🔑 A watcher's resume carries the routine, so the room records the
+	// person's consent to its command (Routine.CommandRuns). The room has a
+	// seal and the file has none.
+	if action == RoutineResumed && r.Kind == RoutineWatcher && r.CommandRuns {
+		l.Routine = &r
 	}
 	return l
 }

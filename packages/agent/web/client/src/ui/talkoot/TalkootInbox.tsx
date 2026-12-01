@@ -217,12 +217,13 @@ function RoutineCard({
       {routine.defaults_unknown && (
         <div class="talkoot-error">{t('Routines are off, so the defaults are not known and an approval is refused. The card lists only the limits that the member set.')}</div>
       )}
-      {/* What an approval gives, and what this version does not do yet. A
-          person who reads the limits on the card must know which of them
-          the daemon keeps. */}
-      <div class="talkoot-note">
+      {/* What an approval gives. A person who reads the limits on the card
+          must know which of them the daemon keeps. 🚨 A watcher's command is
+          read-only on the disk alone, and the card says so before the
+          approval (TKT-01M7N389B). */}
+      <div class={routine.kind === 'watcher' ? 'talkoot-note authority' : 'talkoot-note'}>
         {routine.kind === 'watcher'
-          ? t('This version keeps the schedule of a watcher and does not run its command yet.')
+          ? t('The command runs at each time with no person present. It cannot change a file outside its own state directory. It can read any file you can read, and it can reach the network and local sockets, so it can still ask another program to change something. A run starts only when its output changed.')
           : t('Each run works with no person present, in a session of its own, and ends in a report to its member. A routine that passes its daily spend limit pauses, and a run is stopped when its cost passes that limit.')}
       </div>
       {routine.kind !== 'watcher' && <div class={routine.reviews_counted ? 'talkoot-note' : 'talkoot-note authority'}>{reviewLimitNote(routine.reviews_counted)}</div>}

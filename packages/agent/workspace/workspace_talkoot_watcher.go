@@ -62,14 +62,14 @@ type watchCommand struct {
 // standard output. An error is a command that failed, timed out, or could
 // not start.
 //
-// 🚨 It is nil in a build that runs no watcher command, and a watcher then
-// does nothing at its time. The function must run the command read-only,
-// with StateDir as the one place to write (decision 0029 rule 6). Nothing in
-// this file can do that. TKT-01M7N389B holds the question of what does.
+// 🚨 It is nil in a host that cannot run the command read-only, and a
+// watcher then does nothing at its time. The operating system confines the
+// command, with StateDir as the one place to write (decision 0029 rule 6).
+// workspace_watchexec.go sets it from packages/agent/watchexec.
 var watchExec func(ctx context.Context, c watchCommand) ([]byte, error)
 
 // watcherRuns reports whether this build runs a watcher's command.
-func watcherRuns() bool { return watchExec != nil }
+func watcherRuns() bool { return watchExec != nil && watchHost() }
 
 // outsideEvent is one event from outside a team. It asks for a run of the
 // watcher that it names.
@@ -212,6 +212,10 @@ const (
 // still at work starts none.
 func (w *Workspace) watcherFired(run *talkootRun, r talkoot.Routine, now time.Time) {
 	if !watcherRuns() {
+		return
+	}
+	if !routineStanding(run, r.ID).consent {
+		w.pauseRoutine(run, r.ID, "it was approved when terva did not run a watcher's command. Read its command again, and resume it to let the command run")
 		return
 	}
 	dir := watcherDir(run, r.ID)
@@ -443,4 +447,34 @@ func watcherPrune(dir string) {
 		_ = os.Remove(oldPath)
 		_ = os.Remove(newPath)
 	}
+}
+
+// outsideDataFile reports whether path is a file that a source outside the
+// team wrote: a file in a team's watch or events directory. The read tool
+// marks such a file's text as outside data.
+func outsideDataFile(path string) (string, bool) {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", false
+	}
+	root, err := filepath.EvalSymlinks(talkoot.Dir())
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(root, real)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", false
+	}
+	// <team>/watch/... or <team>/events/...
+	parts := strings.Split(rel, string(filepath.Separator))
+	if len(parts) < 3 {
+		return "", false
+	}
+	switch parts[1] {
+	case watcherRootDir:
+		return watcherSource, true
+	case eventsDir:
+		return "an outside event", true
+	}
+	return "", false
 }

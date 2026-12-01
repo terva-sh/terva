@@ -12,6 +12,7 @@ import (
 
 	"terva.sh/terva/packages/agent"
 	"terva.sh/terva/packages/agent/procenv"
+	"terva.sh/terva/packages/agent/watchexec"
 	"terva.sh/terva/packages/provider/buildinfo"
 )
 
@@ -65,6 +66,10 @@ func buildInfoVersion(bi *debug.BuildInfo) (v, c, d string) {
 }
 
 func main() {
+	// 🚨 First of all. A watcher's command starts this binary again as its
+	// confined child, and that child must take its rule set and become the
+	// shell before any other line of terva runs (packages/agent/watchexec).
+	watchexec.MaybeChild()
 	// Before anything touches credentials: core dumps off (the
 	// process will hold auth.json contents in memory). Lives in main,
 	// not agent.Run, so SDK embedders keep their own rlimit policy.

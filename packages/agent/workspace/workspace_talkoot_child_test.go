@@ -13,6 +13,7 @@ import (
 	"terva.sh/terva/packages/agent/build"
 	"terva.sh/terva/packages/agent/swarm"
 	"terva.sh/terva/packages/agent/talkoot"
+	"terva.sh/terva/packages/agent/watchexec"
 	"terva.sh/terva/packages/provider"
 )
 
@@ -31,6 +32,12 @@ import (
 const childStandIn = "TERVA_TEST_SWARM_CHILD"
 
 func TestMain(m *testing.M) {
+	// A watcher's real command starts this binary again (watchexec).
+	watchexec.MaybeChild()
+	// 🚨 A test that approves a watcher runs no real command unless it asks
+	// for the real runner (realRunner). A real `gh` or `tea` would reach the
+	// network.
+	hostWatchExec, watchExec = watchExec, nil
 	if os.Getenv(childStandIn) != "" && slices.Contains(os.Args, "--swarm-agent") {
 		standInChild()
 		return
