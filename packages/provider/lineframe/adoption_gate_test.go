@@ -35,6 +35,7 @@ var localReaders = map[string]string{
 	"packages/session/session.go":             "replay of terva's own session file",
 	"packages/agent/talkoot/room.go":          "replay of a talkoot's room.jsonl, a local file only the daemon writes",
 	"packages/agent/swarm/event.go":           "replay of the durable swarm event log, a file terva wrote",
+	"packages/agent/swarm/event_lifecycle.go": "the lifecycle fold of that same swarm event log, capped at the transcript scan ceiling",
 	"packages/agent/build/usageledger.go":     "the local usage ledger file",
 	"packages/agent/workflow/runs/journal.go": "the local workflow run journal",
 	"cmd/terva-ste-lint/dictionary.go":        "the checked-in approved-words dictionary",

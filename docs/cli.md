@@ -417,6 +417,14 @@ another project, and terva looks in that order. The flags are the tool's
 arguments: `--stats`, `--kinds A,B`, `--tool NAME`, `--failures-only`,
 `--limit N`, `--cursor N`, `--expand N`, and `--text-offset N`.
 
+A swarm sub-agent also has an `events.jsonl` beside its transcript. For a
+sub-agent, `--stats` reads that log too. It reports the task starts and ends,
+how the newest task ended, the time of the last event, and the tool calls that
+have no result. A newest task with no end is still running, or the sub-agent
+died in it. `--kinds lifecycle` lists the task starts, the task ends, and the
+stops in place. The transcript of a sub-agent that died mid-task just stops,
+so only the log can show this.
+
 The command exists for diagnosis on another host. `ssh host terva session
 inspect ID` names an id and no path, so terva stays the only reader of its own
 transcripts on that host.

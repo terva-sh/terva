@@ -123,7 +123,8 @@ func (t *SessionInspectTool) Name() string { return "session_inspect" }
 // is one: the extractor resolves a named const, not an inline concatenation.
 const sessionInspectDesc = "Examine the transcript of this session in a structured form, with a limit on the output. Use this tool to see what occurred, and do not read the full transcript again. Each argument is optional, and a value of 0 means that you did not set it. Therefore you can safely send all the arguments as zeros, which gives the default list.\n\n" +
 	"Stats mode occurs when you set stats to true. Use this mode first when you want to know what occurred in this session, or what the session cost. The mode gives one summary of the full session: the cost, the cache hit rate, the dead turns, the counts of tool calls and failures, and the provider errors. To calculate these numbers from the events is expensive.\n\n" +
-	"List mode and expand mode are mutually exclusive, and they use the same filters. The filter failures_only selects the tool results that failed. The filter tool_name selects one tool. The filter event_kinds selects some of \"tool_call\", \"tool_result\", \"message\", \"usage\", \"error\", \"prefix\", and \"cliff\".\n\n" +
+	"List mode and expand mode are mutually exclusive, and they use the same filters. The filter failures_only selects the tool results that failed. The filter tool_name selects one tool. The filter event_kinds selects some of \"tool_call\", \"tool_result\", \"message\", \"usage\", \"error\", \"prefix\", \"cliff\", and \"lifecycle\".\n\n" +
+	"The kind \"lifecycle\" applies to a swarm sub-agent only. It comes from the event log of the sub-agent, and not from the transcript. A lifecycle row marks a task start, a task end, or a stop of the sub-agent. In stats mode, the summary of a sub-agent also gives the task counts and how the newest task ended. It also lists the tool calls that have no result. A task with no end is still in progress, or the sub-agent died in it.\n\n" +
 	"The kinds \"prefix\" and \"cliff\" report the cache behaviour of the session. Use these two kinds when a session costs more than you expect. A prefix row names the rung where the cacheable prefix broke. The harness rebuilt the request there, and it did not extend the request.\n\n" +
 	"A cliff row opens a run of dispatches whose cache reads collapsed. A second row ends that run. The second row tells you if the cache recovered, or if terva rebuilt the prefix. A rebuild stops the measurement, and the collapse can continue. A run that a rebuild stopped gives a lower bound, and not a finished length.\n\n" +
 	"List mode is the default, and it occurs when expand is 0. The mode shows a window of the events that agree with the filters: the tool calls, the tool results with their pass or fail status, the text of messages, and the usage of each turn. The most recent events are the default. A usage event gives the cost of a turn, and the quantity of its input that came from the prefix cache. Use event_kinds with \"usage\" alone to find where this session spent money, because no other part of the transcript gives this. Expand a usage event to see its full token counts.\n\n" +
@@ -160,8 +161,8 @@ func (t *SessionInspectTool) Schema() json.RawMessage {
 			"tool_name":     map[string]any{"type": "string", "description": "Show the events for this tool only."},
 			"event_kinds": map[string]any{
 				"type":        "array",
-				"items":       map[string]any{"type": "string", "enum": []string{"tool_call", "tool_result", "message", "usage", "error", "prefix", "cliff"}},
-				"description": "Show these event kinds only. The kind \"usage\" gives the cost and the cache accounting of a turn. Use it alone to see where a session spent money. The kind \"error\" is a provider failure such as an authentication error, an overload, or a rate limit. The tool puts each error against the turn that it stopped. The kinds \"prefix\" and \"cliff\" report a cache collapse, and the tool description explains them.",
+				"items":       map[string]any{"type": "string", "enum": []string{"tool_call", "tool_result", "message", "usage", "error", "prefix", "cliff", "lifecycle"}},
+				"description": "Show these event kinds only. The kind \"usage\" gives the cost and the cache accounting of a turn. Use it alone to see where a session spent money. The kind \"error\" is a provider failure such as an authentication error, an overload, or a rate limit. The tool puts each error against the turn that it stopped. The kinds \"prefix\" and \"cliff\" report a cache collapse, and the kind \"lifecycle\" reports the tasks of a sub-agent.",
 			},
 			"limit":       map[string]any{"type": "integer", "description": "The maximum number of events. The default is 40, and the maximum is 200."},
 			"cursor":      map[string]any{"type": "integer", "description": "For list mode only. A position in the events that agree with the filters, where the oldest event is position 1. A value of 0, or no value, gives the most recent window. Do not give this field with an expand value that is not 0, because the tool refuses such a call."},
@@ -257,12 +258,19 @@ func (t *SessionInspectTool) Execute(ctx context.Context, raw json.RawMessage, _
 	// leaves the transcript merely quiet, and this is the only record of why.
 	sideErrs, _ := session.ReadSessionErrors(path)
 
+	// A sub-agent keeps an event log beside its transcript. It records the
+	// task starts and ends, which the transcript does not.
+	child := t.readChildLifecycle(path, swarmChild)
+
 	if a.Stats {
-		return sessionStats(ctx, path, sessID, sideErrs)
+		return sessionStats(ctx, path, sessID, sideErrs, child)
 	}
 
 	scan := newSessScan(a)
 	scan.pending = sideErrs
+	if child != nil {
+		scan.marks = child.lc.Marks
+	}
 	// One bounded streaming pass: the transcript is never hydrated whole.
 	// Retained state is the match count, at most one page of snippets (or the
 	// single expand target's text), and the bounded call-id correlations.
@@ -274,7 +282,7 @@ func (t *SessionInspectTool) Execute(ctx context.Context, raw json.RawMessage, _
 		return toolErr("session_inspect: could not read the session transcript"), nil
 	}
 	// Anything timestamped after the last message lands at the end.
-	scan.drainErrors(time.Time{})
+	scan.drainTimed(time.Time{}, true)
 
 	total := scan.total
 	// An empty transcript on a swarm child is a timing state, not a filter
@@ -283,7 +291,7 @@ func (t *SessionInspectTool) Execute(ctx context.Context, raw json.RawMessage, _
 	// (swarm_agent.go wires WireHeadlessSessionPersist), this window is short:
 	// it means the child has not produced its first message yet, or died
 	// before it could. Say which, rather than blaming the filters.
-	if swarmChild && scan.seen == 0 {
+	if swarmChild && scan.seen-scan.marksSeen == 0 {
 		return toolErr(emptyChildTranscriptMsg(t.TervaHome, sessID)), nil
 	}
 	if a.Expand != 0 {
@@ -335,7 +343,7 @@ type sourceTally struct {
 // Deliberately ignores the listing filters. A half-filtered rollup invites
 // exactly the misreading a rollup is for — "the session spent $3" when that was
 // one tool's share — so the numbers always describe the whole session.
-func sessionStats(ctx context.Context, path, sessID string, sideErrs []session.SessionError) (core.ToolResult, error) {
+func sessionStats(ctx context.Context, path, sessID string, sideErrs []session.SessionError, child *childLifecycle) (core.ToolResult, error) {
 	var (
 		tools      = map[string]int{}
 		failures   = map[string]int{}
@@ -542,18 +550,140 @@ func sessionStats(ctx context.Context, path, sessID string, sideErrs []session.S
 		b.WriteString("  (event_kinds [\"error\"] lists these in place, against the turns they killed)\n")
 	}
 
+	details := map[string]any{
+		"session_id": sessID, "cost_usd": usage.CostUSD, "turns": turns,
+		"input_tokens": usage.InputTokens, "cache_read_tokens": usage.CacheReadTokens,
+		"output_tokens": usage.OutputTokens, "dead_turns": deadTurns,
+		"provider_errors": len(sideErrs),
+	}
+	if child != nil {
+		writeLifecycleStats(&b, child, details)
+	}
+
 	if truncated {
 		b.WriteString("\n" + scanCeilingNotice)
 	}
 	return core.ToolResult{
 		Content: []provider.Content{provider.TextBlock{Text: b.String()}},
-		Details: map[string]any{
-			"session_id": sessID, "cost_usd": usage.CostUSD, "turns": turns,
-			"input_tokens": usage.InputTokens, "cache_read_tokens": usage.CacheReadTokens,
-			"output_tokens": usage.OutputTokens, "dead_turns": deadTurns,
-			"provider_errors": len(sideErrs),
-		},
+		Details: details,
 	}, nil
+}
+
+// childLifecycle is a sub-agent's event log, folded. missing is true when the
+// log does not exist, and err holds any other read failure.
+type childLifecycle struct {
+	lc      swarm.Lifecycle
+	missing bool
+	err     error
+}
+
+// readChildLifecycle folds the event log beside a sub-agent transcript. It
+// returns nil for a transcript that is not a sub-agent's.
+//
+// A sub-agent resolved by id is one by construction. A transcript named by
+// path is one when its file is session.json, the name only a sub-agent uses.
+// The path route then puts the log through the same read check as the
+// transcript, because the caller chose that directory.
+func (t *SessionInspectTool) readChildLifecycle(path string, swarmChild bool) *childLifecycle {
+	if !swarmChild && filepath.Base(path) != "session.json" {
+		return nil
+	}
+	logPath := filepath.Join(filepath.Dir(path), "events.jsonl")
+	if !swarmChild {
+		if err := t.Sandbox.CheckTranscriptRead(logPath); err != nil {
+			return &childLifecycle{err: err}
+		}
+	}
+	lc, err := swarm.ReadLifecycle(logPath, siScanCeiling)
+	if os.IsNotExist(err) {
+		return &childLifecycle{missing: true}
+	}
+	return &childLifecycle{lc: lc, err: err}
+}
+
+// writeLifecycleStats appends the sub-agent section of a stats report.
+//
+// 🔑 The newest task's ending is the line this exists for. A shutdown leaves
+// every child marked done, and a child that died mid-task leaves a transcript
+// that just stops. Only the log says whether a task end followed the start.
+func writeLifecycleStats(b *strings.Builder, c *childLifecycle, details map[string]any) {
+	switch {
+	case c.missing:
+		b.WriteString("\nsub-agent lifecycle: no events.jsonl beside the transcript, so the task starts and ends are unknown\n")
+		return
+	case c.err != nil && c.lc.Events == 0:
+		fmt.Fprintf(b, "\nsub-agent lifecycle: could not read events.jsonl: %v\n", c.err)
+		return
+	}
+	lc := c.lc
+	fmt.Fprintf(b, "\nsub-agent lifecycle (events.jsonl, %d events):\n", lc.Events)
+	fmt.Fprintf(b, "  tasks: %d started, %d ended\n", lc.TaskStarts, lc.TaskEnds)
+	switch {
+	case lc.TaskStarts == 0 && lc.TaskEnds == 0:
+		b.WriteString("  newest task: none, the sub-agent never started a task\n")
+	case !lc.NewestEnded:
+		b.WriteString("  newest task: NO END in the log. It is still running, or the sub-agent died inside it\n")
+	case lc.NewestInterrupted:
+		b.WriteString("  newest task: stopped before its end (a cancel or a shutdown)\n")
+	case lc.NewestError != "":
+		fmt.Fprintf(b, "  newest task: ended with an error: %s\n", eventSnippet(lc.NewestError))
+	default:
+		b.WriteString("  newest task: ended\n")
+	}
+	if !lc.LastEvent.IsZero() {
+		fmt.Fprintf(b, "  last event: %s (%s)\n", lc.LastEvent.Format("2006-01-02 15:04:05"), lc.LastEventType)
+	}
+	if len(lc.Stops) > 0 {
+		fmt.Fprintf(b, "  stopped: %s\n", strings.Join(lc.Stops, ", "))
+	} else {
+		b.WriteString("  stopped: no agent_stopped event\n")
+	}
+	if n := len(lc.OpenCalls); n > 0 {
+		fmt.Fprintf(b, "  tool calls with no result (%d):\n", n)
+		shown := lc.OpenCalls
+		if len(shown) > siStatsTopN {
+			shown = shown[len(shown)-siStatsTopN:]
+		}
+		for _, oc := range shown {
+			at := ""
+			if !oc.Time.IsZero() {
+				at = oc.Time.Format("15:04:05")
+			}
+			fmt.Fprintf(b, "    %-16s %s  %s\n", oc.Name, oc.ID, at)
+		}
+		if hidden := n - len(shown); hidden > 0 {
+			fmt.Fprintf(b, "    …and %d older\n", hidden)
+		}
+	}
+	if lc.OpenCallsEvicted > 0 {
+		// Not added to the count above. An evicted call can still get its
+		// result later in the log, and the fold can no longer see that.
+		fmt.Fprintf(b, "  note: %d older calls passed the tracking limit of %d, so whether they have a result is unknown\n",
+			lc.OpenCallsEvicted, swarm.LifecycleOpenCallCap)
+	}
+	if lc.Truncated {
+		b.WriteString("  note: events.jsonl passed the 64 MiB read limit, so these counts cover the start of it only\n")
+	}
+	if c.err != nil {
+		fmt.Fprintf(b, "  note: the read stopped early: %v\n", c.err)
+	}
+	b.WriteString("  (event_kinds [\"lifecycle\"] lists the task starts, ends and stops in place)\n")
+
+	open := make([]map[string]any, 0, len(lc.OpenCalls))
+	for _, oc := range lc.OpenCalls {
+		open = append(open, map[string]any{"id": oc.ID, "name": oc.Name})
+	}
+	details["task_starts"] = lc.TaskStarts
+	details["task_ends"] = lc.TaskEnds
+	details["newest_task_ended"] = lc.NewestEnded
+	details["newest_task_interrupted"] = lc.NewestInterrupted
+	details["newest_task_error"] = lc.NewestError
+	stops := append([]string{}, lc.Stops...)
+	details["stops"] = stops
+	details["open_tool_calls"] = open
+	if !lc.LastEvent.IsZero() {
+		details["last_event"] = lc.LastEvent.Format(time.RFC3339)
+	}
 }
 
 // labelSessionError renders a sidecar row as one line. The provider is
@@ -714,6 +844,12 @@ type sessScan struct {
 	// first. Drained by timestamp as messages pass (see drainErrors).
 	pending []session.SessionError
 
+	// marks holds a sub-agent's lifecycle events not yet placed, oldest first,
+	// drained by timestamp the same way. marksSeen counts the ones placed, so
+	// an empty transcript still reads as empty when its log is not.
+	marks     []swarm.LifecycleMark
+	marksSeen int
+
 	// lastUsageAt is the previous stamped usage row's time, for the gap between
 	// consecutive dispatches. Zero until the first stamped row, and never
 	// advanced by an unstamped one — a gap measured across a legacy row would
@@ -798,7 +934,11 @@ func (s *sessScan) addRow(row int, r session.ReplayRow) {
 		// just before the first message that postdates them. That puts an
 		// overload immediately after the turn it killed, which is the only
 		// position from which it explains anything.
-		s.drainErrors(r.Message.Time)
+		//
+		// The marks wait on an unstamped message, unlike the errors: a
+		// sub-agent transcript can carry unstamped messages, and a zero cutoff
+		// would put every mark ahead of the first one.
+		s.drainTimed(r.Message.Time, !r.Message.Time.IsZero())
 		s.addMessage(row, r.Message)
 	case session.ReplayRowUsage:
 		// A usage row is the closest event to the request a sidecar error
@@ -807,7 +947,7 @@ func (s *sessScan) addRow(row int, r session.ReplayRow) {
 		// cutoff as "drain everything", so an unstamped legacy row would empty
 		// the queue here and hang every later error off the wrong turn.
 		if !r.At.IsZero() {
-			s.drainErrors(r.At)
+			s.drainTimed(r.At, true)
 		}
 		s.addUsage(row, r.Usage, r.Cumulative, r.At)
 	case session.ReplayRowPrefix:
@@ -865,18 +1005,33 @@ func cliffEventText(c core.CacheCliff) string {
 	}
 }
 
-// drainErrors emits every pending sidecar error at or before cutoff. A zero
-// cutoff drains the rest, for the errors that postdate the last message.
-func (s *sessScan) drainErrors(cutoff time.Time) {
-	for len(s.pending) > 0 {
-		e := s.pending[0]
-		if !cutoff.IsZero() && e.Time.After(cutoff) {
+// drainTimed emits every pending sidecar error and lifecycle mark at or before
+// cutoff, merged oldest first. A zero cutoff drains the rest, for the rows that
+// postdate the last message. withMarks false leaves the marks queued.
+//
+// 🔑 One merged drain, not one per queue. Two drains in a row put every due
+// error ahead of every due mark, so a provider error could list before the
+// task start that came seconds earlier.
+func (s *sessScan) drainTimed(cutoff time.Time, withMarks bool) {
+	due := func(t time.Time) bool { return cutoff.IsZero() || !t.After(cutoff) }
+	for {
+		errDue := len(s.pending) > 0 && due(s.pending[0].Time)
+		markDue := withMarks && len(s.marks) > 0 && due(s.marks[0].Time)
+		switch {
+		case errDue && (!markDue || !s.marks[0].Time.Before(s.pending[0].Time)):
+			e := s.pending[0]
+			s.pending = s.pending[1:]
+			// Row -1: a sidecar row has no transcript row, and inventing one
+			// would collide with a real event's stable reference. Rendered as "-".
+			s.add(sessEvent{Row: -1, Kind: "error", IsError: true, Bytes: len(e.Error), Text: labelSessionError(e)})
+		case markDue:
+			m := s.marks[0]
+			s.marks = s.marks[1:]
+			s.marksSeen++
+			s.add(sessEvent{Row: -1, Kind: "lifecycle", Bytes: len(m.Text), Text: m.Text})
+		default:
 			return
 		}
-		s.pending = s.pending[1:]
-		// Row -1: a sidecar row has no transcript row, and inventing one would
-		// collide with a real event's stable reference. Rendered as "-".
-		s.add(sessEvent{Row: -1, Kind: "error", IsError: true, Bytes: len(e.Error), Text: labelSessionError(e)})
 	}
 }
 
@@ -1225,9 +1380,10 @@ func renderSessionEvents(sessID string, window []sessEvent, total, start, end, l
 		switch {
 		case e.Usage != nil:
 			line = fmt.Sprintf("[#%d row %d] %-12s %s\n", wireIndex(start+i), e.Row, e.Kind, e.Usage.line())
-		case e.Kind == "error":
-			// No transcript row and no tool: a sidecar error is placed by
-			// timestamp, so "row -" says it has no row rather than showing -1.
+		case e.Kind == "error", e.Kind == "lifecycle":
+			// No transcript row and no tool: a sidecar error or a lifecycle
+			// mark is placed by timestamp, so "row -" says it has no row
+			// rather than showing -1.
 			line = fmt.Sprintf("[#%d row -] %-12s %s\n", wireIndex(start+i), e.Kind, eventSnippet(e.Text))
 		case e.Kind == "prefix", e.Kind == "cliff":
 			// Cache diagnostics carry numbers, not text from a conversation, so
