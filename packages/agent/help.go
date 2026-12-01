@@ -118,6 +118,8 @@ func PrintHelp(version string) {
 		row{"terva doctor", i18n.T("report effective privilege & deployment posture (uid, no-new-privs, sudo)")},
 		row{"terva session locks", i18n.T("list this directory's sessions and which terva holds each one")},
 		row{"terva session lock / unlock", i18n.T("claim a session so no terva opens it, or drop a claim")},
+		row{"terva session inspect ID|PATH", i18n.T("print what the session_inspect tool prints for a session, a sub-agent, or a transcript file (--stats, --kinds, --limit, --expand)")},
+		row{"terva session export ID|PATH DEST", i18n.T("copy a session or a sub-agent's state into DEST: regular files only, with a manifest; off until session_export_enabled is set in user config")},
 		row{"terva ctl VERB", i18n.T("send one control-plane verb to a running terva and print the reply (--shape prints structure and sizes, never values; --list names every verb)")},
 		row{"terva secret ...", i18n.T("secret management: encryption at rest (init / status / migrate / rotate) and the web-token issuer")},
 		row{"terva project ...", i18n.T("project-scoped agents (data + extensions pinned to a directory)")},

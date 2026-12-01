@@ -259,6 +259,8 @@ own detailed screen, at `terva <command> --help`.
 | `terva member` | Join a fleet: dial a hub and serve this machine's workspace to it, so one browser reads many daemons (`--hub`, `--origin`, `--fleet-token-file`). Needs no build tag. See [fleet.md](fleet.md). |
 | `terva doctor` | Print a read-only report of this process's effective privilege and deployment posture (uid, no-new-privs, sudo) and exit. |
 | `terva session locks` / `lock` / `unlock` | List this directory's sessions and which terva holds each, claim one so no terva opens it, or drop a claim. See [One writer per session](#one-writer-per-session). |
+| `terva session inspect ID\|PATH` | Print what the `session_inspect` tool prints for the same arguments. See [Reading a session from the command line](#reading-a-session-from-the-command-line). |
+| `terva session export ID\|PATH DEST` | Copy a session, or a sub-agent's state directory, into `DEST`. Regular files only, with a manifest. Off until `session_export_enabled` is set in user configuration. See [Reading a session from the command line](#reading-a-session-from-the-command-line). |
 | `terva ctl VERB [PARAMS_JSON]` | Send one control-plane (ctrlproto) verb to a running terva and print the reply, over the same wire the TUI, `terva attach`, and the web client speak, for the verbs no surface has a button for yet. `--list` names every verb this build serves; `--select a,b.c` prints only those dotted paths; paths crossing the same array come back as **rows**, one object per element, so a field missing from some elements is a key that row lacks rather than a silently shorter array; `--shape` prints the reply's structure and byte sizes and **never its values**, which is the right first look at any list verb whose reply you have not seen. `--sess ID` addresses a session (`#workspace` for the workspace itself). A debugging and automation tool: it sends whatever verb you name, including destructive ones. |
 | `terva project ...` | Project-scoped agents: data and extensions pinned to a directory (login and trust stay global). See [extensions.md](extensions.md#project-scoped-agents). |
 | `terva secret ...` | Secret management: `init` generates an age key and encrypts `auth.json` plus the secrets in `config.json`; `status` reports encrypted-vs-plaintext without printing a value; `migrate` encrypts what a key already covers; `encrypt` seals one value read on stdin; `rotate` moves everything onto a fresh key; `list` names the stored scopes and key names; `grant`/`revoke` manage who may reach a scope; `forget` drops terva's record of a component; `web-token init\|rotate\|path` issues the bearer token for `terva web`. See [secrets.md](secrets.md). |
@@ -395,6 +397,41 @@ terva session unlock ID                 # drop a claim
 expires, so a machine that never comes back cannot hold a session for ever. A
 stale claim is reported by `locks`, never quietly removed by it. Only an open
 reclaims one, as a side effect of taking the lock.
+
+### Reading a session from the command line
+
+`terva session inspect` prints what the `session_inspect` tool prints. It runs
+the tool itself, so the output has the same redaction, the same limits, and the
+same refusals. It never starts the TUI, and a bad argument exits non-zero with
+the usage text.
+
+```
+terva session inspect ID --stats                     # one summary of the whole session
+terva session inspect ID --kinds tool_call --limit 12
+terva session inspect ID --kinds message --expand -1 # the last message in full
+terva session inspect ./copy/session.json            # a transcript file
+```
+
+An ID is a session of the current directory, a swarm sub-agent, or a session of
+another project, and terva looks in that order. The flags are the tool's
+arguments: `--stats`, `--kinds A,B`, `--tool NAME`, `--failures-only`,
+`--limit N`, `--cursor N`, `--expand N`, and `--text-offset N`.
+
+The command exists for diagnosis on another host. `ssh host terva session
+inspect ID` names an id and no path, so terva stays the only reader of its own
+transcripts on that host.
+
+`terva session export ID DEST` copies the evidence into `DEST/ID`. It is off
+until you set `"session_export_enabled": true` in `$TERVA_HOME/config.json`,
+because the copy is unredacted. A project's `.terva/config.json` cannot turn it
+on, so a cloned repository cannot let an agent move raw transcripts into its
+workspace. `inspect` needs no setting. For a session, export copies the
+transcript and its sidecars. For a sub-agent, given by id or by the path of its
+`session.json`, it copies the agent's state directory. It copies regular files only, so an inbox socket
+stays behind, and so do lock files. It writes `export-manifest.json` with the
+source, the host, the terva version, the time, the files it copied, and each
+file it left out with the reason. It refuses a destination that already holds
+that id.
 
 ### Secrets at rest, and the web bearer token
 

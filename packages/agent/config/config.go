@@ -188,6 +188,15 @@ type Config struct {
 	// 3), and a cloned repository must not turn that on.
 	TalkootEnabled *bool `json:"talkoot_enabled,omitempty"`
 
+	// SessionExportEnabled lets `terva session export` copy transcripts out of
+	// $TERVA_HOME unredacted. Off by default; nil/missing means disabled. User
+	// layer only, with no ProjectConfig counterpart: an agent with bash could
+	// otherwise put a raw transcript in its workspace without naming a
+	// transcript path, and a cloned repository must not turn that on.
+	// `terva session inspect` reads through session_inspect's redaction and
+	// needs no key.
+	SessionExportEnabled *bool `json:"session_export_enabled,omitempty"`
+
 	// TalkootChat binds one chat connector's direct room to one talkoot, so a
 	// person reaches the team's coordinator from a phone (decision 0029 rule
 	// 18). Unset means no bridge. User layer only, with no ProjectConfig

@@ -114,6 +114,14 @@ type TalkootWakePolicy struct {
 	Problem string
 }
 
+// SessionExportEnabled reads the session_export_enabled key from the user
+// layer. A missing key, false, or a config.json that does not load all read as
+// off.
+func SessionExportEnabled() bool {
+	cfg, err := LoadConfig()
+	return err == nil && cfg.SessionExportEnabled != nil && *cfg.SessionExportEnabled
+}
+
 // TalkootWakes reads the talkoot_wakes key from the user layer. Read live per
 // call, so an edit applies to the next wake without a restart.
 //

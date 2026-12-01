@@ -171,6 +171,7 @@ func Run(rawArgs []string, version string) error {
 	if handled, err := runDoctorCommand(rawArgs); handled {
 		return err
 	}
+	sessionCmdVersion = version
 	if handled, err := runSessionCommand(rawArgs); handled {
 		return err
 	}

@@ -46,6 +46,10 @@ func runSessionCommand(rawArgs []string) (handled bool, err error) {
 		return true, runSessionLock(args[1:])
 	case "unlock":
 		return true, runSessionUnlock(args[1:])
+	case "inspect":
+		return true, runSessionInspect(args[1:])
+	case "export":
+		return true, runSessionExport(args[1:])
 	default:
 		printSessionHelp()
 		return true, i18n.Errorf("unknown subcommand for `session`: %s", args[0])
@@ -53,7 +57,7 @@ func runSessionCommand(rawArgs []string) (handled bool, err error) {
 }
 
 func printSessionHelp() {
-	fmt.Fprintln(helpOut, i18n.H("help.session", `terva session — inspect and release the locks on this directory's sessions
+	fmt.Fprintln(helpOut, i18n.H("help.session", `terva session — read, copy, and release the locks on sessions
 
 A session is locked while a terva writes to it. That lock is released when
 that terva stops, and you do not need this command for it. A claim you make
@@ -63,6 +67,26 @@ usage:
   terva session locks                     list this directory's sessions and who holds them
   terva session lock ID --reason "..."    claim a session so no terva opens it
   terva session unlock ID                 drop a claim
+  terva session inspect ID|PATH [flags]   print what the session_inspect tool prints
+  terva session export ID|PATH DEST       copy a session or a sub-agent's state into DEST
+
+ID is a session of this directory, a swarm sub-agent, or a session of
+another project, in that order. PATH is a transcript file.
+
+flags for inspect:
+  --stats            one summary of the whole session
+  --kinds A,B        only these kinds: tool_call, tool_result, message, usage, error, prefix, cliff
+  --tool NAME        only this tool
+  --failures-only    only tool results that failed
+  --limit N          at most N events (default 40, maximum 200)
+  --cursor N         start at event N, the oldest is 1
+  --expand N         one event in full; -1 is the most recent
+  --text-offset N    with --expand, continue from byte N
+
+export copies regular files only. It leaves sockets and lock files out, and
+it writes export-manifest.json with the host, the terva version, and the time.
+The copy is unredacted, so export is off until you set
+"session_export_enabled": true in $TERVA_HOME/config.json.
 
 flags for lock:
   --reason TEXT   why you are holding it. Required, and shown to whoever is refused.
