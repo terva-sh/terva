@@ -264,6 +264,15 @@ func (i *Interactive) SwitchCarrierSession(id string) error {
 	i.carrierGoal = nil
 	i.carrierMemory = nil
 	i.carrierMemorySession = id
+	// Session-scoped command, status, and skill caches go with the thread too;
+	// bumping their generations rejects any in-flight refresh from the old
+	// binding that completes after the new session's snapshot has landed.
+	i.carrierCommands = nil
+	i.carrierCommandsGen++
+	i.carrierStatusSegments = nil
+	i.carrierStatusGen++
+	i.carrierSkillCompletions = nil
+	i.carrierSkillsGen++
 	// Shared-file previews go with the thread too: a share id resolves only
 	// inside the session that published it, so carrying the old session's bytes
 	// across a switch would at best draw a picture belonging to another
@@ -623,6 +632,12 @@ func (i *Interactive) handleCarrierEvent(ev ctrlproto.Event) {
 		// Same for the worktree cache — its only other fill points are the
 		// /worktree panel's open and refresh (no push event exists for it).
 		go i.refreshCarrierWorktrees()
+		// Mirror daemon-owned sandbox state, extension commands/status, and
+		// skill completions so local TUI and `terva attach` render identically.
+		go i.refreshCarrierPermissions()
+		go i.refreshCarrierCommands()
+		go i.refreshCarrierStatusSegments()
+		go i.refreshCarrierSkills()
 	case ctrlproto.EventNotice:
 		if ev.Notice == nil {
 			return
@@ -665,6 +680,12 @@ func (i *Interactive) handleCarrierEvent(ev ctrlproto.Event) {
 		switch {
 		case ev.SurfaceID == "settings":
 			i.refreshCarrierApprovalMode()
+		case ev.SurfaceID == "permissions":
+			go i.refreshCarrierPermissions()
+		case ev.SurfaceID == "commands":
+			go i.refreshCarrierCommands()
+		case ev.SurfaceID == "status":
+			go i.refreshCarrierStatusSegments()
 		case ev.SurfaceID == "tasks":
 			i.invalidateCarrierTasks()
 		case ev.SurfaceID == "taskboard":
@@ -691,6 +712,8 @@ func (i *Interactive) handleCarrierEvent(ev ctrlproto.Event) {
 		// panel is mirrored in the overlay, it may have been the one removed
 		// (paneClose broadcasts only this event) — re-check and close if so.
 		i.checkCarrierExtPanelClosed()
+		go i.refreshCarrierCommands()
+		go i.refreshCarrierStatusSegments()
 	case ctrlproto.EventSessionsChanged:
 		// The session SET changed on the daemon — another client created,
 		// renamed, or deleted one, or a cold session materialized. If the
@@ -965,9 +988,18 @@ func (i *Interactive) refreshCarrierApprovalMode() {
 			return
 		}
 		changed := false
+		// The advisor item is present only while the session holds the tool,
+		// so an absent item must clear the badge.
+		advisor, tierProviders, posture := "", "", ""
 		i.mu.Lock()
 		for _, it := range sf.Settings.Items {
 			switch it.Key {
+			case "advisor":
+				advisor = it.Value
+			case "tier_providers":
+				tierProviders = it.Value
+			case "swarm_posture":
+				posture = it.Value
 			case "approval":
 				changed = changed || i.carrierApprovalMode != it.Value
 				i.carrierApprovalMode = it.Value
@@ -991,6 +1023,10 @@ func (i *Interactive) refreshCarrierApprovalMode() {
 				i.shellResultContext = it.Value == "true"
 			}
 		}
+		changed = changed || i.carrierAdvisor != advisor || i.carrierTierProviders != tierProviders || i.carrierSwarmPosture != posture
+		i.carrierAdvisor = advisor
+		i.carrierTierProviders = tierProviders
+		i.carrierSwarmPosture = posture
 		i.mu.Unlock()
 		if changed {
 			i.invalidate()
@@ -1614,12 +1650,262 @@ func (i *Interactive) CarrierSessionPath() string {
 // daemon restarted with a different jail flag re-seeds on reconnect.
 func (i *Interactive) SetCarrierJailed(v bool) {
 	i.mu.Lock()
+	i.carrierPermGen++
 	changed := i.carrierJailed != v
 	i.carrierJailed = v
 	i.mu.Unlock()
 	if changed {
 		i.invalidate()
 	}
+}
+
+// beginCarrierPermMutation invalidates any in-flight permissions fetches that
+// started before a local /jail or /unjail RPC.
+func (i *Interactive) beginCarrierPermMutation() uint64 {
+	i.mu.Lock()
+	i.carrierPermGen++
+	gen := i.carrierPermGen
+	i.mu.Unlock()
+	return gen
+}
+
+// commitCarrierPermMutation records the daemon's result from a local /jail or
+// /unjail RPC and bumps the generation so any fetch that started before or
+// during the RPC cannot later overwrite it with pre-mutation state. If another
+// fetch or update began while the RPC was in flight (for example from a sibling
+// client), it also kicks a post-mutation refresh to converge to the daemon's
+// final state.
+func (i *Interactive) commitCarrierPermMutation(beforeGen uint64, jailed bool, roots []string) {
+	i.mu.Lock()
+	raced := i.carrierPermGen != beforeGen
+	i.carrierPermGen++
+	i.carrierJailed = jailed
+	if jailed {
+		i.carrierSandboxRoots = append([]string(nil), roots...)
+	} else {
+		i.carrierSandboxRoots = nil
+	}
+	i.mu.Unlock()
+	if raced {
+		go i.refreshCarrierPermissions()
+	}
+}
+
+// openLoginDialog opens the /login picker with provider credential status read
+// from the daemon's AuthProviders verb (so remote attach reflects the daemon's
+// credentials rather than local client disk).
+func (i *Interactive) openLoginDialog() {
+	i.dialog.OpenWithStatus(i.carrierAuthStatus())
+}
+
+func (i *Interactive) carrierAuthStatus() map[string]string {
+	c := i.cfg.Carrier
+	if c == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	pv, err := c.AuthProviders(ctx)
+	if err != nil {
+		return nil
+	}
+	status := make(map[string]string, len(pv.Providers))
+	for _, p := range pv.Providers {
+		if p.Method != "" {
+			status[p.ID] = p.Method
+		}
+	}
+	return status
+}
+
+// refreshCarrierPermissions fetches the permissions surface to keep the
+// mirrored sandbox lock and writable roots current across /jail, /unjail,
+// reconnects, and sibling clients. A generation check discards any response
+// overtaken by a newer refresh or local sandbox mutation.
+func (i *Interactive) refreshCarrierPermissions() {
+	c, sess := i.cfg.Carrier, i.carrierSession()
+	if c == nil {
+		return
+	}
+	i.mu.Lock()
+	i.carrierPermGen++
+	gen := i.carrierPermGen
+	i.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	sf, err := c.Surface(ctx, sess, "permissions")
+	if err != nil || sf.Permissions == nil {
+		return
+	}
+	roots := append([]string(nil), sf.Permissions.WritableRoots...)
+	i.mu.Lock()
+	if i.carrierPermGen != gen {
+		i.mu.Unlock()
+		return
+	}
+	changed := i.carrierJailed != sf.Permissions.Jailed || !slices.Equal(i.carrierSandboxRoots, roots)
+	i.carrierJailed = sf.Permissions.Jailed
+	i.carrierSandboxRoots = roots
+	i.mu.Unlock()
+	if changed {
+		i.invalidate()
+	}
+}
+
+// refreshCarrierCommands fetches the "commands" surface so slash autocomplete
+// and extension command dispatch see the daemon's live extension command set.
+// Responses from an earlier session binding or an overtaken fetch are discarded.
+func (i *Interactive) refreshCarrierCommands() {
+	c := i.cfg.Carrier
+	if c == nil {
+		return
+	}
+	i.mu.Lock()
+	sess := i.cfg.CarrierSession
+	i.carrierCommandsGen++
+	gen := i.carrierCommandsGen
+	i.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	sf, err := c.Surface(ctx, sess, "commands")
+	var cmds []ctrlproto.CommandEntry
+	if err == nil && sf.Commands != nil {
+		cmds = append([]ctrlproto.CommandEntry(nil), sf.Commands.Commands...)
+	}
+	i.mu.Lock()
+	if i.carrierCommandsGen != gen || i.cfg.CarrierSession != sess {
+		i.mu.Unlock()
+		return
+	}
+	changed := !slices.Equal(i.carrierCommands, cmds)
+	i.carrierCommands = cmds
+	i.mu.Unlock()
+	if changed {
+		i.invalidate()
+	}
+}
+
+// refreshCarrierStatusSegments fetches the "status" surface so the status bar
+// renders extension-contributed segments identically in local and attach modes.
+// Responses from an earlier session binding or an overtaken fetch are discarded.
+func (i *Interactive) refreshCarrierStatusSegments() {
+	c := i.cfg.Carrier
+	if c == nil {
+		return
+	}
+	i.mu.Lock()
+	sess := i.cfg.CarrierSession
+	i.carrierStatusGen++
+	gen := i.carrierStatusGen
+	i.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	sf, err := c.Surface(ctx, sess, "status")
+	var segs []string
+	if err == nil && sf.Panel != nil {
+		segs = append([]string(nil), sf.Panel.Lines...)
+	}
+	i.mu.Lock()
+	if i.carrierStatusGen != gen || i.cfg.CarrierSession != sess {
+		i.mu.Unlock()
+		return
+	}
+	changed := !slices.Equal(i.carrierStatusSegments, segs)
+	i.carrierStatusSegments = segs
+	i.mu.Unlock()
+	if changed {
+		i.invalidate()
+	}
+}
+
+// beginCarrierSkillsFetch atomically captures the bound session and allocates a
+// generation token for a skill-catalog RPC so stale or cross-session responses
+// are discarded by setCarrierSkillCompletionsFor.
+func (i *Interactive) beginCarrierSkillsFetch() (string, uint64) {
+	i.mu.Lock()
+	sess := i.cfg.CarrierSession
+	i.carrierSkillsGen++
+	gen := i.carrierSkillsGen
+	i.mu.Unlock()
+	return sess, gen
+}
+
+// refreshCarrierSkills fetches the session's live in-memory skill catalog so
+// `/skill <tab>` completions stay populated without per-render RPCs.
+func (i *Interactive) refreshCarrierSkills() {
+	c := i.cfg.Carrier
+	if c == nil {
+		return
+	}
+	sc, ok := c.(ctrlproto.SkillsController)
+	if !ok {
+		return
+	}
+	sess, gen := i.beginCarrierSkillsFetch()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	res, err := sc.ListSkills(ctx, sess)
+	if err != nil {
+		return
+	}
+	i.setCarrierSkillCompletionsFor(sess, gen, skillCompletionsFromCatalog(fromWireSkills(res.Skills)))
+}
+
+func (i *Interactive) setCarrierSkillCompletionsFor(sess string, gen uint64, comps []SkillCompletion) {
+	i.mu.Lock()
+	if i.carrierSkillsGen != gen || i.cfg.CarrierSession != sess {
+		i.mu.Unlock()
+		return
+	}
+	changed := !slices.Equal(i.carrierSkillCompletions, comps)
+	i.carrierSkillCompletions = comps
+	i.mu.Unlock()
+	if changed {
+		i.invalidate()
+	}
+}
+
+func (i *Interactive) carrierCommandsSnapshot() []ctrlproto.CommandEntry {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return append([]ctrlproto.CommandEntry(nil), i.carrierCommands...)
+}
+
+func (i *Interactive) carrierSkillCompletionsSnapshot() []SkillCompletion {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return append([]SkillCompletion(nil), i.carrierSkillCompletions...)
+}
+
+func (i *Interactive) hasExtensionCommand(name string) bool {
+	if name == "" {
+		return false
+	}
+	i.mu.Lock()
+	cmds := i.carrierCommands
+	i.mu.Unlock()
+	for _, c := range cmds {
+		if c.Name == name {
+			return true
+		}
+	}
+	// If the async snapshot fill hasn't landed yet (or a command was just
+	// registered), refresh once synchronously before rejecting as unknown.
+	if len(cmds) == 0 && i.cfg.Carrier != nil {
+		i.refreshCarrierCommands()
+		i.mu.Lock()
+		cmds = i.carrierCommands
+		i.mu.Unlock()
+		for _, c := range cmds {
+			if c.Name == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // seedSessionMeters hydrates the cumulative-cost and context-token gauges from

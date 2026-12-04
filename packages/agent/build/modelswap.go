@@ -1,6 +1,7 @@
 package build
 
 import (
+	"terva.sh/terva/packages/agent/modelreg"
 	"terva.sh/terva/packages/agent/tools"
 	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/core/lazytools"
@@ -162,7 +163,22 @@ func ApplyModelSwap(s ModelSwap) {
 		}
 	}
 
-	// 6. Record the new route, AFTER the agent is actually on it. A session
+	// 6. Re-derive read's image-input verdict from the target model, on BOTH
+	//    paths. Resolve bakes it into the ReadTool once, so without this a
+	//    session that launched on a model without image input kept answering
+	//    "pixels were NOT sent" after a switch to a vision model, until some
+	//    unrelated rebuild re-resolved the tool set. A target the registry
+	//    cannot find leaves the verdict alone: Resolve refuses such a model,
+	//    so there is no better answer to put in its place.
+	if rt, ok := s.Agent.LookupTool("read"); ok {
+		if r, ok := rt.(*tools.ReadTool); ok {
+			if m, err := modelreg.FindModel(s.Provider, s.Model); err == nil {
+				r.SetSupportsVision(m.Has(provider.CapImageInput))
+			}
+		}
+	}
+
+	// 7. Record the new route, AFTER the agent is actually on it. A session
 	//    file that named a model the agent had not moved to would resume onto
 	//    the wrong one, and the swap above can still be a partial move if a
 	//    host's Swap fans out and fails halfway.
@@ -170,7 +186,7 @@ func ApplyModelSwap(s ModelSwap) {
 		_ = s.Session.UpdateModel(s.Provider, s.Model)
 	}
 
-	// 7. Whatever only this host has.
+	// 8. Whatever only this host has.
 	if s.After != nil {
 		s.After()
 	}

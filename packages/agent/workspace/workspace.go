@@ -291,18 +291,24 @@ func (w *Workspace) note(key, msg, level string) {
 	}
 }
 
-// diagf reports a host-side diagnostic, reading the sink UNDER THE LOCK.
-//
-// The other diag call sites run on the request path, after SetDiag has long
-// since landed. The refresher does not: it fires on its own goroutine and can
-// race the host installing its sink, which is a plain data race on the field.
-func (w *Workspace) diagf(format string, args ...any) {
+// emitDiag reports a host-side diagnostic, reading the sink under noteMu and
+// invoking it after releasing the lock so callers never race SetDiag and a
+// sink callback cannot deadlock re-entering Workspace.
+func (w *Workspace) emitDiag(msg string) {
+	if w == nil {
+		return
+	}
 	w.noteMu.Lock()
 	fn := w.diag
 	w.noteMu.Unlock()
 	if fn != nil {
-		fn(fmt.Sprintf(format, args...))
+		fn(msg)
 	}
+}
+
+// diagf formats and reports a host-side diagnostic through emitDiag.
+func (w *Workspace) diagf(format string, args ...any) {
+	w.emitDiag(fmt.Sprintf(format, args...))
 }
 
 var _ ctrlproto.WorkspaceService = (*Workspace)(nil)
@@ -521,6 +527,20 @@ func (w *Workspace) resolveForWorker(a *swarm.Agent) (build.Resolved, error) {
 type failedRunner struct{ err error }
 
 func (r failedRunner) Run(context.Context, swarm.Sink) error { return r.err }
+
+// sessionSwarmDefaultTier is the default tier as terva_status reports it: the
+// tier a spawn with no tier resolves now, and empty when none applies. It reads
+// both keys at each call, as swarm_spawn does.
+//
+// 🔑 Empty while auto_swarm_enabled is off. The model cannot spawn then, so a
+// default tier in the report would describe a route that nothing takes.
+func sessionSwarmDefaultTier() string {
+	if !config.AutoSwarmEnabled() {
+		return ""
+	}
+	tier, _ := tools.SwarmDefaultTier(config.SwarmDefaultTier())
+	return tier
+}
 
 // allowWorkerBackend is the swarm_spawn `backend` gate, injected into the tool
 // (the tools package cannot import the worker registry without cycling through

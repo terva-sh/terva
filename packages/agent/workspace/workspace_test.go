@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -157,6 +158,43 @@ func TestWorkspaceDiagRedirect(t *testing.T) {
 
 	// A session built outside a Workspace (test fixtures) must not panic.
 	(&wsSession{}).diag("no workspace")
+}
+
+// TestWorkspaceDiagConcurrentSetAndEmit verifies that wsSession.diag and
+// Workspace.emitDiag synchronize with SetDiag under w.noteMu and invoke the
+// sink outside the lock (so a sink that calls SetDiag does not deadlock).
+func TestWorkspaceDiagConcurrentSetAndEmit(t *testing.T) {
+	w := &Workspace{diag: func(string) {}}
+	s := &wsSession{ws: w}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for range 200 {
+			w.SetDiag(func(string) {})
+			w.SetDiag(nil)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 200 {
+			s.diag("concurrent diagnostic")
+			w.emitDiag("workspace diagnostic")
+		}
+	}()
+	wg.Wait()
+
+	// Invoking SetDiag from inside the callback must not deadlock on noteMu.
+	called := false
+	w.SetDiag(func(string) {
+		called = true
+		w.SetDiag(nil)
+	})
+	s.diag("reentrant")
+	if !called {
+		t.Fatal("expected reentrant diag callback to run")
+	}
 }
 
 func TestWebConfirmerApproveWins(t *testing.T) {

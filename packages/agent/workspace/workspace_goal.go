@@ -826,8 +826,8 @@ func (s *wsSession) saveGoal() {
 	if g != nil {
 		b, _ = json.Marshal(g)
 	}
-	if err := s.ws.editGoalState(s.sess.StatePath(), b); err != nil && s.ws.diag != nil {
-		s.ws.diag("goal: save state: " + err.Error())
+	if err := s.ws.editGoalState(s.sess.StatePath(), b); err != nil {
+		s.diag("goal: save state: " + err.Error())
 	}
 }
 
@@ -870,8 +870,8 @@ func (s *wsSession) saveGoalBaseline() {
 	if b == nil {
 		// An earlier goal's snapshot must not stand in for this one after a
 		// restart.
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) && s.ws.diag != nil {
-			s.ws.diag("goal: remove baseline: " + err.Error())
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			s.diag("goal: remove baseline: " + err.Error())
 		}
 		return
 	}
@@ -879,8 +879,8 @@ func (s *wsSession) saveGoalBaseline() {
 	if err == nil {
 		err = privfs.WriteFile(path, raw)
 	}
-	if err != nil && s.ws.diag != nil {
-		s.ws.diag("goal: save baseline: " + err.Error())
+	if err != nil {
+		s.diag("goal: save baseline: " + err.Error())
 	}
 }
 

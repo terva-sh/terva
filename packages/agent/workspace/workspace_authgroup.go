@@ -150,7 +150,7 @@ func (w *Workspace) applyCredential(providerID string) {
 		apply(providerID)
 	}
 	if err := w.RefreshDefaults(); err != nil {
-		w.diag("terva: refresh defaults after login: " + err.Error())
+		w.emitDiag("terva: refresh defaults after login: " + err.Error())
 	}
 	w.mu.Lock()
 	ids := make([]string, 0, len(w.sessions))
@@ -160,7 +160,7 @@ func (w *Workspace) applyCredential(providerID string) {
 	w.mu.Unlock()
 	for _, id := range ids {
 		if err := w.RefreshSessionCredential(w.ctx, id); err != nil {
-			w.diag("terva: refresh session credential: " + err.Error())
+			w.emitDiag("terva: refresh session credential: " + err.Error())
 		}
 	}
 }
@@ -362,7 +362,7 @@ func (w *Workspace) startOAuth(m *auth.Manager, provider string, local bool) (ct
 		// Best-effort: a busy callback port (another terva, a claude-code login)
 		// must not sink the login, because the paste-back flow below still works.
 		if _, err := m.StartOAuth(provider); err != nil {
-			w.diag("terva: loopback oauth unavailable, paste-back only: " + err.Error())
+			w.emitDiag("terva: loopback oauth unavailable, paste-back only: " + err.Error())
 		}
 	}
 	f, err := m.StartManualOAuth(provider)

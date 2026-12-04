@@ -60,7 +60,12 @@ type ReadTool struct {
 	// returns a text result explaining the file is an image whose pixels
 	// were NOT sent (the provider would silently drop the block) and how
 	// to enable vision — rather than shipping a block that vanishes.
+	//
+	// Set it in the struct literal at build time. After the tool is
+	// published, change it only through SetSupportsVision, because a model
+	// swap writes it while a turn can be reading it.
 	SupportsVision bool
+	visionMu       sync.Mutex
 
 	// Epoch, when set, enables read-dedup: a re-read of the same file and
 	// window that would return byte-identical content still present in the
@@ -130,6 +135,21 @@ const readSchema = `{"type":"object","properties":{"path":{"type":"string"},` +
 	`"limit":{"type":"integer","description":"The maximum number of lines to read. The tool applies its own caps as well: one result holds at most 2000 lines and 50 KiB."},` +
 	`"byte_offset":{"type":"integer","description":"The first byte to read. The first byte of the file is 0. When the tool cuts a line that is longer than 50 KiB, it gives the byte_offset to continue from. Do not use it with offset."}},` +
 	`"required":["path"]}`
+
+// SetSupportsVision records the image-input verdict of the model the session
+// now runs. build.ApplyModelSwap calls it, so a /model switch from a model
+// without image input to one with it takes effect on the next read.
+func (t *ReadTool) SetSupportsVision(v bool) {
+	t.visionMu.Lock()
+	t.SupportsVision = v
+	t.visionMu.Unlock()
+}
+
+func (t *ReadTool) supportsVision() bool {
+	t.visionMu.Lock()
+	defer t.visionMu.Unlock()
+	return t.SupportsVision
+}
 
 func (t *ReadTool) Name() string { return "read" }
 func (t *ReadTool) Description() string {
@@ -201,7 +221,7 @@ func (t *ReadTool) Execute(ctx context.Context, raw json.RawMessage, progress fu
 		// file as an image and tells the agent how to actually inspect
 		// it (switch models, or tag a vision-capable local model in
 		// models.json). Not an error: a text result lets the agent act.
-		if !t.SupportsVision {
+		if !t.supportsVision() {
 			return core.ToolResult{
 				Content: []provider.Content{provider.TextBlock{Text: fmt.Sprintf(
 					"%s is an image (%s, %d bytes). Its pixels were NOT sent: the active model isn't marked vision-capable, so an inline image block would be dropped and the model would see nothing.\n"+

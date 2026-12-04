@@ -12,10 +12,7 @@ import (
 	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/modes/dialogs"
 	"terva.sh/terva/packages/agent/modes/widgets"
-	"terva.sh/terva/packages/agent/skills"
 	"terva.sh/terva/packages/agent/swarm"
-	"terva.sh/terva/packages/agent/tools"
-	"terva.sh/terva/packages/auth"
 	"terva.sh/terva/packages/i18n"
 	"terva.sh/terva/packages/provider"
 	"terva.sh/terva/packages/relaunch"
@@ -110,6 +107,8 @@ type InteractiveConfig struct {
 	// bar) and uses non-coding spinner/greeting flavor.
 	Experience string
 	// ExtensionThemes returns themes bundled with loaded extensions.
+	// Client-only boundary: theme files are read on client disk for local
+	// TUI rendering and have no daemon-side representation.
 	ExtensionThemes func() []tui.ThemeOption
 
 	SettingsStore SettingsStore
@@ -239,15 +238,8 @@ type InteractiveConfig struct {
 	// and the update-check cache.
 	TervaHome string
 
-	// AuthStore reads stored credentials for the login dialog's status
-	// column. Injected rather than derived from TervaHome: credentials live
-	// in the CREDENTIAL home (global even when project-scoping redirects
-	// TervaHome), and the shared store is the one carrying the at-rest
-	// decryption codec — a store built here by path would read an encrypted
-	// auth.json as unparseable and report every provider logged out. Nil
-	// leaves the status column empty, which is what a test harness with no
-	// credential home wants.
-	AuthStore *auth.Store
+	// (AuthStore used to live here; /login now queries Carrier.AuthProviders so
+	// both local and attached TUIs reflect the daemon's credential state.)
 
 	// Version is the binary's current version (from main.version).
 	// Used only for display; the update check itself is done outside
@@ -274,10 +266,11 @@ type InteractiveConfig struct {
 	// one value, drops it if the check reported nothing, and otherwise
 	// surfaces a yellow "update available" banner at the top of the
 	// chat. Nil channel = no banner, no startup cost.
+	// Client-only boundary: update checks belong to the local TUI binary.
 	UpdateInfoChan <-chan UpdateInfo
 
-	// Sandbox is the shared sandbox pointer. Toggled by /jail and /unjail.
-	Sandbox *tools.Sandbox
+	// (Sandbox used to live here; /jail and /unjail now dispatch through
+	// ctrlproto.SandboxController and mirror state from the permissions surface.)
 
 	// LoadSession swaps the current session for the one at path. The
 	// callback returns the new agent message slice so the TUI can invalidate.
@@ -389,8 +382,8 @@ type InteractiveConfig struct {
 
 	// UserModelsPath is the absolute path to $TERVA_HOME/models.json, the
 	// user-override catalog layer. The /model editor (Ctrl+E) reads and
-	// writes it here; empty disables editing. Plumbed in from the cli so
-	// this package doesn't import agent (cycle).
+	// writes it here; empty disables editing. Client-only boundary: local
+	// editor path owned by the TUI process.
 	UserModelsPath string
 
 	// PromoteModelDefault persists the model as a default in the given scope
@@ -399,83 +392,18 @@ type InteractiveConfig struct {
 	// Wired to Ctrl+D in the /model picker and to the post-login flow.
 	PromoteModelDefault func(providerName, model, scope string) error
 
-	// (RefreshCompatModels and RefreshModels used to live here. They had exactly
-	// one caller between them — the login-success handler — and moved into
-	// agent.ApplyLoginSuccess with the rest of what a login means, so the daemon
-	// gets them for free rather than having to remember them. ApplyLoginStart /
-	// ApplyLogin / ApplyLogout followed them there, and OnAssistant /
-	// OnToolResult went with the direct driver that used to call them — the
-	// carrier's event stream carries both.)
-
-	// Extensions, if non-nil, lets users invoke extension-registered
-	// slash commands (plus status segments, /context injection, panels,
-	// /reload-ext). Commands declared by extensions are looked up AFTER the
-	// built-in catalog so a built-in name always wins. The carrier path passes
-	// a session-resolving adapter (see ExtensionHost).
-	Extensions ExtensionHost
-
-	// (The /extensions, per-extension-config and /mcp dialogs used to take
-	// eleven host callbacks here — ListExtensions, SetExtension*, ApplyExtension*,
-	// ListMCP, SetMCP*, ApplyMCPChange. They were the direct driver's half of
-	// those dialogs, and outlived it: every one was nil under every frontend,
-	// so each dialog's `case i.cfg.Carrier != nil` arm was the only reachable
-	// one. The dialogs now read the extensions/mcp surfaces unconditionally.)
-
-	// ReadLogTail returns the tail of a log file for the in-TUI log viewer
-	// (the 'l' key in /extensions and /mcp). kind is "ext" or "mcp". nil
-	// disables the viewer.
-	ReadLogTail func(kind, name string) []string
-
-	// (Swarm held the in-process *swarm.Swarm the direct driver ran agents on.
-	// /swarm and the dashboard now drive the daemon's tasks surface — see
-	// CarrierTasks — so the local engine had no caller left. The foreign-backend
-	// gate the local spawn path duplicated lives on daemon-side, in
-	// Workspace.AllowSpawn.)
-
-	// SkillSnapshot, if non-nil, returns the current list of
-	// discovered SKILL.md files. Re-invoked each time /skills opens
-	// so the picker reflects edits made during the session.
-	SkillSnapshot func() []*skills.Skill
-
-	// ReloadSkills re-discovers skills and refreshes the live `skill`
-	// tool's catalog so a SKILL.md added or edited mid-session becomes
-	// loadable by name. It returns the visible set for the picker.
-	//
-	// Cache-safe by design: it swaps only the tool's internal list — it
-	// does NOT rebuild the system prompt or change the tool registry, so
-	// the prompt cache survives a reload. The trade: the model's
-	// system-prompt manifest of skill names goes stale until the next
-	// session, but any skill is still loadable by name (e.g. via /skill).
-	ReloadSkills func() []*skills.Skill
-
-	// ReloadSkillsAndPrompt backs /reload-skills. Like ReloadSkills it
-	// re-discovers and swaps the live catalog, but it ALSO rebuilds the
-	// system prompt when the manifest the model reads actually changed — so
-	// a skill written this session becomes not merely loadable but VISIBLE,
-	// which is what makes the model reach for it unprompted.
-	//
-	// Separate from ReloadSkills because the two make opposite trades. The
-	// picker must never cost a prompt cache just for being opened; an
-	// explicit /reload-skills may, and says so. The rebuild is conditional,
-	// so the usual authoring beat — editing a body — still costs nothing.
-	ReloadSkillsAndPrompt func() SkillReload
-
-	// (LoreList, LoreFired, LoreDropped and LoreFiredReset used to live here —
-	// the direct driver's half of /lore. /lore now reads the lore surface for
-	// the authored entries; the fired/dropped sections the last three fed were
-	// dark from the moment that driver went away. See lore_view.go for where
-	// the per-turn trace actually lives on the wire.)
-
-	// SkillCompletions, if non-nil, returns the skill names + descriptions
-	// offered as `/skill <name>` argument completions. It must be CHEAP — it
-	// is called every render — so it reads the live in-memory skill catalog
-	// (which reloads keep current), not a disk rescan.
-	SkillCompletions func() []SkillCompletion
+	// (Extensions, ReadLogTail, SkillSnapshot, ReloadSkills,
+	// ReloadSkillsAndPrompt, and SkillCompletions used to live here as local-only
+	// host callbacks. All of them now ride ctrlproto controllers and surfaces:
+	// ExtensionsHostController + "commands"/"status"/"ext:*" surfaces + Context
+	// Node, LogTailController, and SkillsController — giving local TUI and
+	// `terva attach` full parity.)
 
 	// ChangelogChan, if non-nil, delivers release-notes for the
 	// current binary version once at startup. Interactive opens a
 	// dismissible overlay when the channel produces a non-empty
 	// body. Receiver fires at most once.
+	// Client-only boundary: changelog display belongs to the local TUI binary.
 	ChangelogChan <-chan ChangelogPayload
 
 	// OnChangelogDismiss, if non-nil, is called once the user
@@ -892,6 +820,19 @@ type Interactive struct {
 	// user config, never over the wire — so this only ever mirrors. Guarded by mu.
 	carrierClassifierMode string
 
+	// carrierAdvisor caches the route of the session's advisor model for the
+	// status-bar badge, as "provider model", from the same settings surface.
+	// Empty while the session holds no advisor tool. Guarded by mu.
+	carrierAdvisor string
+	// carrierTierProviders mirrors the tier_providers item of the daemon's
+	// settings surface, and is empty while no rung names another provider.
+	// Guarded by mu.
+	carrierTierProviders string
+	// carrierSwarmPosture mirrors the session's swarm posture from the
+	// daemon's settings surface while it is orchestrator, and is empty
+	// otherwise. Guarded by mu.
+	carrierSwarmPosture string
+
 	// shellResultContext caches the daemon's shell_result_context engine feature
 	// (default OFF), refreshed alongside the approval mode above. Read before a
 	// "!" escape's output is sent, so output the daemon would discard never goes
@@ -921,17 +862,44 @@ type Interactive struct {
 	// one, for exactly the sessions someone had gone out of their way to change.
 	carrierReasoning string
 
-	// carrierJailed mirrors the daemon's workspace sandbox lock for the
-	// status bar's jailed badge — an attached TUI holds no Sandbox object.
-	// Seeded from the server hello at attach and on every reconnect
-	// (SetCarrierJailed). Guarded by mu.
-	carrierJailed bool
+	// carrierJailed and carrierSandboxRoots mirror the daemon's workspace
+	// sandbox state for the status bar, /jail+/unjail, autocomplete, and local
+	// `!`-shell escape. Seeded from hello (SetCarrierJailed), refreshed from the
+	// permissions surface on snapshot/updates, and updated immediately by
+	// /jail and /unjail. carrierPermGen is a monotonic generation counter that
+	// rejects stale async permissions responses after a newer refresh or
+	// sandbox mutation. Guarded by mu.
+	carrierJailed       bool
+	carrierSandboxRoots []string
+	carrierPermGen      uint64
+
+	// carrierCommands, carrierStatusSegments, and carrierSkillCompletions cache
+	// daemon-owned extension commands ("commands" surface), status segments
+	// ("status" surface), and skill completions (skills.list / skills.reload) so
+	// per-frame rendering never blocks on a wire round-trip. Each cache carries
+	// a monotonic generation bumped on every fetch and on session switch so
+	// delayed responses from an earlier binding or refresh are discarded.
+	// Guarded by mu.
+	carrierCommands         []ctrlproto.CommandEntry
+	carrierCommandsGen      uint64
+	carrierStatusSegments   []string
+	carrierStatusGen        uint64
+	carrierSkillCompletions []SkillCompletion
+	carrierSkillsGen        uint64
 
 	// carrierPanelSurface is the surface id of the daemon-backed extension
 	// panel currently mirrored in the overlay ("" when the overlay is empty or
 	// shows a command-result panel, which has no surface). Lets the
 	// surfaces_changed close check tell the two apart. Guarded by mu.
 	carrierPanelSurface string
+
+	// extPanelQueue serializes extension-panel SurfaceAction calls (keys and
+	// close) in strict FIFO order without blocking the TUI key loop. Guarded by
+	// extPanelQueueMu (a leaf lock); one on-demand worker drains the slice and
+	// exits as soon as it empties.
+	extPanelQueueMu      sync.Mutex
+	extPanelQueue        []extPanelAction
+	extPanelQueueRunning bool
 
 	// carrierTaskRows caches the tasks surface for the /swarm dashboard,
 	// which re-reads its snapshot every frame while open. The cache serves
@@ -1567,7 +1535,7 @@ func (i *Interactive) Run(ctx context.Context) error {
 		if i.cfg.LoginNotice != "" {
 			i.statusErr = i18n.T("%s — pick a login method below or press esc to dismiss.", i.cfg.LoginNotice)
 		}
-		i.dialog.Open(i.cfg.AuthStore)
+		i.openLoginDialog()
 		// After Open, which clears any previous offer. Only with a hook to run
 		// it: a carrier that cannot bind a session must not advertise a row that
 		// would do nothing.
@@ -1866,7 +1834,7 @@ func (i *Interactive) runSlash(ctx context.Context, cmd string) (done bool) {
 	// submit-handler dispatch path so the autocomplete "enter on
 	// highlighted suggestion" flow also works.
 	extName := strings.TrimPrefix(parts[0], "/")
-	if i.cfg.Extensions != nil && i.cfg.Extensions.HasCommand(extName) {
+	if i.hasExtensionCommand(extName) {
 		rest := ""
 		if len(parts) > 1 {
 			rest = strings.Join(parts[1:], " ")

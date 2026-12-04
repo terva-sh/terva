@@ -237,7 +237,7 @@ func (w *Workspace) applyUserModels(prov, modelID string) {
 		// unconditionally costs one client and removes a whole class of "the setting
 		// saved but nothing changed".
 		if err := w.switchModel(s, prov, modelID, true); err != nil {
-			w.diag("model settings applied, but the session could not be re-resolved: " + err.Error())
+			w.emitDiag("model settings applied, but the session could not be re-resolved: " + err.Error())
 		}
 	}
 	w.BroadcastAll(ctrlproto.SurfaceUpdatedEvent("models"))

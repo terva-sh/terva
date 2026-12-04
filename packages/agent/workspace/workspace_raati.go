@@ -540,7 +540,7 @@ func (w *Workspace) runRaati(hook raatiBoardHook, cfg raati.Config, s *wsSession
 
 	if err == nil && res != nil {
 		if _, werr := build.WriteRaatiRecord(res); werr != nil {
-			w.diag(i18n.T("could not persist the deliberation record: %s", werr.Error()))
+			w.emitDiag(i18n.T("could not persist the deliberation record: %s", werr.Error()))
 		}
 	}
 }
@@ -594,7 +594,7 @@ func (w *Workspace) assembleRaatiEvidence(question string, spec raatiEvidenceSpe
 		if err != nil {
 			// The deliberation proceeds on what it has; the gap is
 			// disclosed to the panel and to the operator.
-			w.diag(i18n.T("raati: conversation summary failed: %s", err.Error()))
+			w.emitDiag(i18n.T("raati: conversation summary failed: %s", err.Error()))
 			fmt.Fprintf(&sb, "--- %s ---\n%s\n",
 				i18n.P("raati.evidence.summary_failed_hdr", "conversation summary"),
 				i18n.P("raati.evidence.summary_failed", "[terva asked for a summary of the source conversation, and the summary failed. The panel deliberates without it]"))

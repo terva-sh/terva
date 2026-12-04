@@ -18,8 +18,7 @@ import (
 	"strconv"
 	"strings"
 
-	"terva.sh/terva/packages/agent/config"
-
+	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/slash"
 	"terva.sh/terva/packages/i18n"
 	"terva.sh/terva/packages/tui"
@@ -188,7 +187,7 @@ var slashHandlers = map[string]func(i *Interactive, ctx context.Context, parts [
 		return false
 	},
 	"/login": func(i *Interactive, _ context.Context, _ []string, _ string) bool {
-		i.dialog.Open(i.cfg.AuthStore)
+		i.openLoginDialog()
 		return false
 	},
 	"/logout": func(i *Interactive, _ context.Context, parts []string, _ string) bool {
@@ -221,6 +220,7 @@ var slashHandlers = map[string]func(i *Interactive, ctx context.Context, parts [
 	"/trust":   (*Interactive).slashTrust,
 	"/untrust": (*Interactive).slashUntrust,
 
+	"/goal": (*Interactive).slashGoal,
 	"/swarm": func(i *Interactive, ctx context.Context, parts []string, _ string) bool {
 		i.runSwarm(ctx, parts[1:])
 		return false
@@ -539,46 +539,76 @@ func wantsAlways(parts []string) bool {
 // any persisted unjail record for this directory, so the confinement survives a
 // restart — otherwise a stored exception would silently undo it on the next
 // launch, which is the sort of thing that makes a sandbox worthless.
-func (i *Interactive) slashJail(_ context.Context, parts []string, _ string) bool {
-	if i.cfg.Sandbox == nil {
+func (i *Interactive) slashJail(ctx context.Context, parts []string, _ string) bool {
+	sc, ok := i.cfg.Carrier.(ctrlproto.SandboxController)
+	if !ok {
 		i.setStatusErr(i18n.T("sandbox not available in this build"))
 		return false
 	}
-	i.cfg.Sandbox.Lock()
-	msg := "jailed to " + i.cfg.CWD + " (tools cannot touch paths outside this directory)"
-	if roots := i.cfg.Sandbox.Roots(); len(roots) > 1 {
-		msg = i18n.T("writes jailed to workspace roots: %s", strings.Join(roots, ", "))
+	if ctx == nil {
+		ctx = context.Background()
 	}
+	always := wantsAlways(parts)
+	beforeGen := i.beginCarrierPermMutation()
+	res, err := sc.Jail(ctx, ctrlproto.SandboxJailParams{Always: always})
+	if err != nil {
+		// The daemon may have toggled the live sandbox before persistence
+		// failed; refresh the mirror so local shell-escape checks and badges
+		// stay aligned with the daemon's real confinement state.
+		i.refreshCarrierPermissions()
+		i.setStatusErr(i18n.T("/jail: %s", err))
+		return false
+	}
+	i.commitCarrierPermMutation(beforeGen, res.Jailed, res.Roots)
 
-	if wantsAlways(parts) {
-		if err := config.RejailPath(i.cfg.CWD); err != nil {
-			i.setStatusErr(i18n.T("/jail: %s", err))
-			return false
-		}
+	cwd := res.CWD
+	if cwd == "" {
+		cwd = i.cfg.CWD
+	}
+	msg := "jailed to " + cwd + " (tools cannot touch paths outside this directory)"
+	if len(res.Roots) > 1 {
+		msg = i18n.T("writes jailed to workspace roots: %s", strings.Join(res.Roots, ", "))
+	}
+	if always {
 		msg += " - and remembered"
 	}
 	i.setStatusOK(msg)
+	i.invalidate()
 	return false
 }
 
 // slashUnjail lifts the sandbox. `/unjail always` records the directory so it
 // starts unjailed from now on; plain `/unjail` is this session only, as before.
-func (i *Interactive) slashUnjail(_ context.Context, parts []string, _ string) bool {
-	if i.cfg.Sandbox == nil {
+func (i *Interactive) slashUnjail(ctx context.Context, parts []string, _ string) bool {
+	sc, ok := i.cfg.Carrier.(ctrlproto.SandboxController)
+	if !ok {
 		i.setStatusErr(i18n.T("sandbox not available in this build"))
 		return false
 	}
-	i.cfg.Sandbox.Unlock()
-
-	if !wantsAlways(parts) {
-		i.setStatusOK("unjailed (this session only - /unjail always to remember)")
-		return false
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	if err := config.UnjailPath(i.cfg.CWD, false); err != nil {
+	always := wantsAlways(parts)
+	beforeGen := i.beginCarrierPermMutation()
+	res, err := sc.Unjail(ctx, ctrlproto.SandboxUnjailParams{Always: always})
+	if err != nil {
+		i.refreshCarrierPermissions()
 		i.setStatusErr(i18n.T("/unjail: %s", err))
 		return false
 	}
-	i.setStatusOK("unjailed " + i.cfg.CWD + " and remembered - tools may read and write outside it from now on (`/jail always` to undo)")
+	i.commitCarrierPermMutation(beforeGen, res.Jailed, nil)
+
+	if !always {
+		i.setStatusOK("unjailed (this session only - /unjail always to remember)")
+		i.invalidate()
+		return false
+	}
+	cwd := res.CWD
+	if cwd == "" {
+		cwd = i.cfg.CWD
+	}
+	i.setStatusOK("unjailed " + cwd + " and remembered - tools may read and write outside it from now on (`/jail always` to undo)")
+	i.invalidate()
 	return false
 }
 

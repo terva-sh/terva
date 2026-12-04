@@ -39,7 +39,9 @@ package swarm
 // would buy nothing and spend the only cheap read a human has.
 
 import (
+	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -91,6 +93,28 @@ func (f *Swarm) Archive(id string) error {
 	if st == StatusRunning || st == StatusPending {
 		return fmt.Errorf("agent %s still %s", a.ID, st)
 	}
+	// The run lock (runlock.go). Here the agent reads as stopped, but another
+	// process may run it, and a resume in this process may start between the
+	// check above and the archive below. Both need this lock first.
+	runLock, err := f.takeRunLock(id)
+	if err != nil {
+		return err
+	}
+	defer runLock.Release()
+	// Check again under the lock. A resume that finished before the lock was
+	// taken replaced the agent in f.agents.
+	if a = f.Get(id); a == nil {
+		return fmt.Errorf("no such agent %q", id)
+	}
+	a.mu.Lock()
+	st = a.status
+	a.mu.Unlock()
+	if st == StatusRunning || st == StatusPending {
+		return fmt.Errorf("agent %s still %s", a.ID, st)
+	}
+	if archiveCheckedHook != nil {
+		archiveCheckedHook(id)
+	}
 	// Release the worktree lease, as Remove does. Idempotent for an agent that
 	// terminated through the runner; a no-op for a detached one.
 	a.finish()
@@ -98,17 +122,20 @@ func (f *Swarm) Archive(id string) error {
 	src := f.agentStateDir(a.ID)
 	dst := f.agentArchiveDir(a.ID)
 	if _, err := os.Stat(dst); err == nil {
-		return fmt.Errorf("agent %s is already archived", a.ID)
+		// An archive that finished its rename and lost its process before the
+		// live copy went. Finish that run rather than fail every sweep after it.
+		if !sameMeta(src, dst) {
+			return fmt.Errorf("agent %s is already archived", a.ID)
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("archive %s: %w", a.ID, err)
-	}
-	if err := writeArchive(src, dst); err != nil {
+	} else if err := writeArchive(f.ctx, src, dst); err != nil {
 		return fmt.Errorf("archive %s: %w", a.ID, err)
 	}
 
-	// Durable now. The live copy can go, and a failure here is cosmetic — the
-	// record survives either way, and a stale state dir is reloaded as a
-	// detached agent rather than lost.
+	// Durable now. The live copy can go, and a failure here is cosmetic. The
+	// record survives either way, and the next Archive finds the pair and
+	// finishes the removal (sameMeta).
 	_ = os.RemoveAll(src)
 
 	f.mu.Lock()
@@ -130,8 +157,13 @@ func (f *Swarm) Archive(id string) error {
 // that the caller would then delete the source for. The temp name is derived
 // from the id rather than randomised: two concurrent archives of the SAME agent
 // are the collision worth losing, and the second one failing on a non-empty
-// temp dir is the right outcome.
-func writeArchive(src, dst string) error {
+// temp dir is the right outcome. The run lock keeps two processes from getting
+// that far, because the RemoveAll below would clear the other one's temp dir.
+//
+// A cancelled ctx stops the copy inside a file, and the deferred RemoveAll
+// clears the temp dir. A background sweep cancelled at shutdown therefore leaves
+// the live agent as it was and nothing in the archive tree.
+func writeArchive(ctx context.Context, src, dst string) error {
 	if err := privfs.MkdirAll(filepath.Dir(dst)); err != nil {
 		return err
 	}
@@ -160,7 +192,7 @@ func writeArchive(src, dst string) error {
 		}
 		name := e.Name()
 		if slices.Contains(gzippedInArchive, name) {
-			if err := gzipFile(filepath.Join(src, name), filepath.Join(tmp, name+".gz")); err != nil {
+			if err := gzipFile(ctx, filepath.Join(src, name), filepath.Join(tmp, name+".gz")); err != nil {
 				return err
 			}
 		} else {
@@ -174,6 +206,9 @@ func writeArchive(src, dst string) error {
 		}
 		wrote = true
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !wrote {
 		return fmt.Errorf("nothing to archive in %s", src)
 	}
@@ -183,7 +218,7 @@ func writeArchive(src, dst string) error {
 // gzipFile streams src through gzip into dst. Streamed rather than read-all
 // because an events log is the biggest thing here by an order of magnitude and
 // is exactly what a long-running agent makes bigger.
-func gzipFile(src, dst string) error {
+func gzipFile(ctx context.Context, src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -200,7 +235,7 @@ func gzipFile(src, dst string) error {
 		return err
 	}
 	zw := gzip.NewWriter(out)
-	if _, err := io.Copy(zw, in); err != nil {
+	if _, err := io.Copy(zw, ctxReader{ctx: ctx, r: in}); err != nil {
 		zw.Close()
 		out.Close()
 		return err
@@ -212,10 +247,58 @@ func gzipFile(src, dst string) error {
 	return out.Close()
 }
 
+// ctxReader stops a copy when ctx ends. Checked once per read, which io.Copy
+// makes in 32 KiB steps, so a cancel stops a gzip of a large log within one
+// step instead of after the whole file.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if archiveCopyHook != nil {
+		archiveCopyHook()
+	}
+	return c.r.Read(p)
+}
+
+// archiveCheckedHook runs after Archive's status check under the run lock and
+// before it writes anything. archiveCopyHook runs before each read of a copy.
+// Only tests set them: the race test and the cancel test need to act at those
+// two points.
+var (
+	archiveCheckedHook func(id string)
+	archiveCopyHook    func()
+)
+
+// sameMeta reports whether a live record and an archived one hold the same
+// meta.json. Archive copies meta.json verbatim, so equal bytes mean the archive
+// was built from this live record, and the live copy is a leftover of a run
+// that stopped after its rename. Any difference, or a read that fails, answers
+// no, and the live record stays.
+//
+// The second read of the archive tree, beside archivedIDTaken, and it protects
+// the archive in the same way: it lets a finished archive end its own run.
+// Nothing it reads leaves this file.
+func sameMeta(src, dst string) bool {
+	a, err := os.ReadFile(metaPath(src))
+	if err != nil {
+		return false
+	}
+	b, err := os.ReadFile(metaPath(dst))
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(a, b)
+}
+
 // archivedIDTaken reports whether an id already names an archived record.
 //
-// The ONE read of the archive tree, and it exists to protect the archive rather
-// than to reach it: without it a freshly minted id could collide with an
+// One of two reads of the archive tree (sameMeta is the other), and it exists
+// to protect the archive rather than to reach it: without it a freshly minted id could collide with an
 // archived one, and archiving the new agent would either clobber a record that
 // cannot be recovered or dead-end with "already archived" and no way out.
 // Nothing user-visible comes back from here — only "pick a different id".

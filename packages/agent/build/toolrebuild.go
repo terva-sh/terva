@@ -2,36 +2,26 @@ package build
 
 import (
 	"terva.sh/terva/packages/agent/extensions"
+	"terva.sh/terva/packages/agent/hooks"
 	"terva.sh/terva/packages/agent/tools"
 	"terva.sh/terva/packages/agent/tools/tasks/tasktool"
 	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/core/permission"
+	"terva.sh/terva/packages/core/stall"
 )
 
 // LiveToolSet is the rebuild-survivor rule in one place.
 //
 // Re-resolving is how a host refreshes the model's tool set after something
-// changed underneath it — an extension reload, a Workspace Trust flip. But a
-// fresh Resolve is a fresh EVERYTHING: a registry holding only the built-ins, a
-// new sandbox, a new read-only set, a new task controller. Each long-lived
-// object the session assembled by hand has to be put BACK onto it, or the
-// rebuild quietly takes that thing away from the model — and the failure is
-// invisible, because the tool set it produces is perfectly valid, just smaller
-// and pointed at objects nothing else holds.
+// changed underneath it — an extension reload, a Workspace Trust flip. A
+// rebuild passes the session's long-lived stores, host channels, and status
+// hooks into build.Resolve via SessionToolDeps so built-in tools construct
+// already bound, then re-merges extensions and MCP before publishing.
 //
-// The rule used to be spelled out once per host. Its history is a series of
-// shipped bugs, each one a survivor added to a single site: the editor's MCP
-// tools disappeared from an rpc worker the moment its extensions finished
-// loading, because a fresh Resolve carries no MCP and rpc's closure never
-// re-merged the adapter. That one slipped past the source-reading guard built to
-// catch exactly this class, since the guard recognised a survivor by an
-// Adopt*/Use* naming convention and re-merging MCP is spelled
-// MergeExtensionTools.
-//
-// So it lives here, and the fixed-shape hosts (rpc, acp) call it rather than
-// each keeping a copy. The workspace daemon still has its own — it re-binds
-// front-end channels and emits a prompt-rebuilt notice, neither of which exists
-// off the daemon — and rpc_reload_twin_test.go holds the two in step.
+// The fixed-shape hosts (rpc, acp) call LiveToolSet.Rebuild rather than each
+// keeping a copy. The workspace daemon passes the same SessionToolDeps into
+// build.Resolve in rebuildTools and adds its own workspace-only tools and
+// prompt-rebuilt notice; tool_rebuild_twin_test.go holds the two in step.
 //
 // Every field is optional; a nil one is simply nothing to carry.
 type LiveToolSet struct {
@@ -56,35 +46,27 @@ type LiveToolSet struct {
 	// Gate is shared across generations; script bindings use it for approval.
 	Gate *permission.ConfirmGate
 
-	// Tasks is the session's task controller. A fresh resolve carries a fresh
-	// one over an unbound store; adopting it would leave the model writing
-	// tasks it can no longer see and the durable board frozen.
+	// Tasks is the session's task controller. Passed via SessionToolDeps.Tasks
+	// so rebuilt task tools and ticket_claim construct bound to the live board.
 	Tasks *tasktool.Controller
 
 	// Memory is the session's durable-memory tool, holding the bound stores.
-	// Same rule as Tasks: a fresh resolve mints fresh stores, and adopting them
-	// would leave the model writing facts that no pane and no injected block
-	// reads — memory would appear to work and quietly go nowhere.
+	// Passed via SessionToolDeps.Memory so rebuilt registries keep the same
+	// stores the pane and injected block read.
 	Memory *tools.MemoryTool
 
 	// Files is the session's file-state tracker (what the model has seen of
-	// each path). Same rule as Tasks and Memory: a fresh resolve mints an empty
-	// one, and the edit tool's staleness note would then claim files were never
-	// read that the model read minutes earlier.
+	// each path). Passed via SessionToolDeps.Files so read/write/edit construct
+	// bound to the session's existing tracker.
 	Files *tools.FileState
 
 	// Sandbox is the session's sandbox — the object /jail and /unjail mutate.
-	// Rebuilt tools must consult the same one, or those verbs report success
-	// and adjust something nothing reads.
+	// Passed via SessionToolDeps.Sandbox so every sandboxed tool constructs
+	// against the live sandbox.
 	Sandbox *tools.Sandbox
 
-	// TicketCard is the session's per-turn ticket card. Same rule as Tasks,
-	// Memory, and Files, with one extra edge: the ephemeral tail is wired once at
-	// session build, so a fresh resolve's fresh card would be invalidated by
-	// every ticket write and rendered by nobody. The card would then freeze at
-	// whatever the store held when the session started, which is worse than no
-	// card because it is confidently out of date. nil for a host with no store,
-	// and UseTicketCard tolerates that.
+	// TicketCard is the session's per-turn ticket card. Passed via
+	// SessionToolDeps.TicketCard so the rebuilt TicketCore adopts and binds it.
 	TicketCard *tools.TicketCard
 
 	// Ext and MCP are the two tool sources a fresh Resolve knows nothing about.
@@ -92,10 +74,72 @@ type LiveToolSet struct {
 	Ext *extensions.Manager
 	MCP *MCPToolAdapter
 
+	// Hooks and Rungs are the non-gate rungs of the session's tool-call ladder,
+	// carried into PublishTools so rebuilt script dispatchers stay on the exact
+	// same gate ladder as model-issued calls.
+	Hooks *hooks.Engine
+	Rungs []Rung
+
 	// Asker is the front-end question channel to carry onto a fresh registry.
-	// Hosts that negotiate a channel after a rebuild keep it here rather than
-	// reading the agent concurrently while the registry is being published.
+	// Passed via SessionToolDeps.Asker so ask_user_question and ticket_init
+	// construct bound on rebuild.
 	Asker core.Asker
+
+	// Escalator is the host's model-escalation channel to carry onto the
+	// resolved session via SessionToolDeps.Escalator.
+	Escalator stall.Escalator
+
+	// OutsideData, when non-nil, marks reads of watcher/outside-event files on
+	// ReadTool across rebuilds via SessionToolDeps.OutsideData.
+	OutsideData func(path string) (source string, ok bool)
+
+	// Status carries optional host-owned terva_status hooks.
+	Status StatusToolHooks
+}
+
+// toolDeps builds the SessionToolDeps handed to build.Resolve on rebuild.
+// It starts from any dependencies already carried on s.Args.ToolDeps and
+// overlays every non-nil survivor field from s so rebuilds never drop a
+// caller-supplied dependency such as OutsideData.
+func (s LiveToolSet) toolDeps() *SessionToolDeps {
+	var deps SessionToolDeps
+	if s.Args.ToolDeps != nil {
+		deps = *s.Args.ToolDeps
+	}
+	if s.Sandbox != nil {
+		deps.Sandbox = s.Sandbox
+	}
+	if s.Tasks != nil {
+		deps.Tasks = s.Tasks
+	}
+	if s.Memory != nil {
+		deps.Memory = s.Memory
+	}
+	if s.Files != nil {
+		deps.Files = s.Files
+	}
+	if s.TicketCard != nil {
+		deps.TicketCard = s.TicketCard
+	}
+	if s.Asker != nil {
+		deps.Asker = s.Asker
+	}
+	if s.Escalator != nil {
+		deps.Escalator = s.Escalator
+	}
+	if s.OutsideData != nil {
+		deps.OutsideData = s.OutsideData
+	}
+	if s.Status.Swarm != nil {
+		deps.Status.Swarm = s.Status.Swarm
+	}
+	if s.Status.SwarmDefaultTier != nil {
+		deps.Status.SwarmDefaultTier = s.Status.SwarmDefaultTier
+	}
+	if s.Status.Extensions != nil {
+		deps.Status.Extensions = s.Status.Extensions
+	}
+	return &deps
 }
 
 // toolSources is the merge order of Rebuild's two tool sources. The merge is
@@ -128,23 +172,14 @@ func (s LiveToolSet) Rebuild(ag *core.Agent) bool {
 	if ag == nil {
 		return false
 	}
-	r, err := Resolve(s.Args, true)
+	args := s.Args
+	args.ToolDeps = s.toolDeps()
+	r, err := Resolve(args, true)
 	if err != nil {
 		return false
 	}
-	r.UseTasks(s.Tasks)
-	r.UseMemory(s.Memory)
-	r.UseFiles(s.Files)
-	r.UseSandbox(s.Sandbox)
-	r.UseTicketCard(s.TicketCard)
 	for _, src := range s.toolSources() {
 		r.MergeExtensionTools(src)
 	}
-	// A front-end channel belongs to the live session, not to a resolved tool
-	// registry. Carry the explicit survivor onto every fresh registry so
-	// extension reloads cannot turn a negotiated RPC question channel into
-	// no_channel, or undo the channel rpc binds at hello, which it sets on
-	// the resolved build and then on the live agent with Agent.SetAsker.
-	r.SetAsker(s.Asker)
-	return r.PublishTools(ag, s.Gate)
+	return r.PublishTools(ag, s.Hooks, s.Gate, s.Ext, s.Rungs...)
 }

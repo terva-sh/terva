@@ -41,7 +41,7 @@ var sessionMayReachWorkspace = map[string]string{
 	"mcpMu":      "serializes live MCP toggles; the adapter above is shared, so the lock guarding it must be too",
 	"swarm":      "background sub-agents are workspace-global (the tasks pane), not per-session",
 	"sandbox":    "the filesystem sandbox is a workspace-scoped posture — /jail confines every session at once",
-	"diag":       "host-side diagnostics sink; the TUI overrides it so a stray stderr write cannot corrupt the alternate screen",
+	"emitDiag":   "host-side diagnostics sink (noteMu-synchronized); the TUI overrides it so a stray stderr write cannot corrupt the alternate screen",
 
 	// --- the sub-agent batch a restart must report ---
 	"editSwarmBatch":       "a session records which sub-agents wait for a report; the workspace holds the state lock and signs the record with the daemon instance's name",

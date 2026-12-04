@@ -482,7 +482,11 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 	// state exists to collide when a host_tool_call approval parks concurrently
 	// with a model call's.
 	hookEng := w.hookEng
-	ag := r.NewAgent(build.BuildToolGate(hookEng, gate, extMgr, s.rungs()...), build.ExtensionFilters(w.ctx, extMgr)...)
+	// The goal gate ends a turn after the goal tool reports blocked or wait
+	// (workspace_goal_tool.go). It is attached at build, because a step gate
+	// cannot join a built agent, and it does nothing while no goal runs.
+	ag := r.NewAgent(build.BuildToolGate(hookEng, gate, extMgr, s.rungs()...),
+		append(build.ExtensionFilters(w.ctx, extMgr), core.WithComponent(goalTurnGate{s: s}))...)
 	s.agent = ag
 	s.gate = gate
 	// The tool-refresh seam: a tool that changes what registration itself can
@@ -823,6 +827,8 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 			HostProvider:    r.Provider,
 			HostModel:       r.Model,
 			Tiers:           build.SwarmTierMap(cfg.SwarmTiers),
+			CheckRoute:      build.CheckTierRoute(s.cwd),
+			DefaultTier:     config.SwarmDefaultTier, // live, as Enabled is
 			PersonaResolver: build.ResolveDispatchPersona,
 			Personas:        build.DispatchablePersonaNames(),
 			Trusted:         w.Trusted, // live: a Trust/Untrust flip applies to the next spawn
@@ -876,9 +882,19 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 		r.ToolRegistry["watch"] = &tools.WatchTool{Host: host, Dir: s.cwd}
 		r.ToolRegistry["watchers"] = &tools.WatchersTool{Host: host}
 	}
-	if w.swarm != nil {
-		if st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool); ok {
+	// The goal tool, while the session's goal runs (workspace_goal_tool.go).
+	if s != nil && s.goalToolWanted(args) {
+		r.ToolRegistry["goal"] = &goalTool{s: s}
+	}
+	if st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool); ok {
+		if w.swarm != nil {
 			st.Swarm = w.swarm
+		}
+		// Bound only where this session can build swarm_spawn, and read at
+		// each call, as the spawn tool reads it. The report then names a
+		// default exactly when a spawn would use one.
+		if build.HasBaseWorkspaceTools(args) {
+			st.SwarmDefaultTier = sessionSwarmDefaultTier
 		}
 	}
 	// The model's World hands (Worlds W4b): the play director records world
@@ -902,6 +918,7 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 			HostProvider: r.Provider,
 			HostModel:    r.Model,
 			Tiers:        build.SwarmTierMap(cfg.SwarmTiers),
+			CheckRoute:   build.CheckTierRoute(s.cwd),
 			// Worlds W6: each dispatch renders the audience-filtered lore block
 			// for the named actor against the current situation + scene tail —
 			// the same L2 seam voiceLine uses in chat, so what an actor "knows"
@@ -927,6 +944,7 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 				HostProvider: r.Provider,
 				HostModel:    r.Model,
 				Tiers:        build.SwarmTierMap(cfg.SwarmTiers),
+				CheckRoute:   build.CheckTierRoute(s.cwd),
 				Level2:       build.RaatiLevel2Bindings(cfg),
 				SeatOrder:    raati.SeatOrder(cfg.Raati.SeatOrder),
 				SeatMap:      cfg.Raati.SeatMap,
@@ -2895,11 +2913,11 @@ func (s *wsSession) broadcast(ev ctrlproto.Event) { s.hub.broadcast(ev) }
 // diag emits a host-side session-build diagnostic through the workspace's sink
 // (os.Stderr by default; redirected by the in-process TUI carrier so it can't
 // corrupt the full-screen UI). Nil-safe for sessions built outside a Workspace
-// (tests). Callers hold w.mu (buildSession runs locked), so the field read is
-// synchronized with SetDiag's write under the same lock.
+// (tests). emitDiag copies w.diag under w.noteMu so concurrent SetDiag calls
+// never race.
 func (s *wsSession) diag(msg string) {
-	if s.ws != nil && s.ws.diag != nil {
-		s.ws.diag(msg)
+	if s.ws != nil {
+		s.ws.emitDiag(msg)
 	}
 }
 

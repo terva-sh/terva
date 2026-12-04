@@ -2,12 +2,14 @@ package swarm
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"time"
 
@@ -34,6 +36,11 @@ type Event struct {
 	Type string         `json:"type"`
 	Data map[string]any `json:"-"`
 	Raw  map[string]any `json:"-"` // includes type+time+data for replay
+
+	// folded marks a tool_progress event that readEvents built without a
+	// decode. It stands for a run of adjacent progress lines, carries the
+	// time of the last one, and has no Data.
+	folded bool
 }
 
 // MarshalJSON flattens Data into the top-level object so consumers
@@ -120,6 +127,31 @@ func (l *EventLog) Append(ev Event) error {
 	return err
 }
 
+// appendEventInExistingDir appends one event to the log at path, creating the
+// file but never its directory. It returns the open error when the directory
+// is gone, which is the point: a writer outside the run lock must not rebuild
+// the directory of an agent another process archived.
+func appendEventInExistingDir(path string, ev Event) error {
+	f, err := privfs.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY)
+	if err != nil {
+		return err
+	}
+	if ev.Time.IsZero() {
+		ev.Time = time.Now()
+	}
+	b, err := json.Marshal(ev)
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
+	_, werr := f.Write(append(b, '\n'))
+	cerr := f.Close()
+	if werr != nil {
+		return werr
+	}
+	return cerr
+}
+
 // Close flushes and closes the underlying file.
 func (l *EventLog) Close() error {
 	l.mu.Lock()
@@ -155,12 +187,21 @@ func ReadEventLog(path string) ([]Event, error) {
 	return readEvents(f)
 }
 
+// readEvents parses a log. A tool_progress line gets no decode: replay reads
+// only its timestamp, and on a long bash run those lines are most of the log.
+// A run of adjacent progress lines becomes one folded event.
 func readEvents(r io.Reader) ([]Event, error) {
 	br := bufio.NewReader(r)
 	var out []Event
 	for {
 		line, err := br.ReadBytes('\n')
-		if len(line) > 0 {
+		if at, ok := progressLineTime(line); ok {
+			if n := len(out); n > 0 && out[n-1].folded {
+				out[n-1].Time = at
+			} else {
+				out = append(out, Event{Type: progressEvent, Time: at, folded: true})
+			}
+		} else if len(line) > 0 {
 			var ev Event
 			if jerr := json.Unmarshal(line, &ev); jerr == nil {
 				if !isLikelyDoubleWrite(ev, out) {
@@ -178,6 +219,44 @@ func readEvents(r io.Reader) ([]Event, error) {
 			return out, err
 		}
 	}
+}
+
+const progressEvent = "tool_progress"
+
+var (
+	progressTail = []byte(`","type":"` + progressEvent + `"}`)
+	timeKey      = []byte(`"time":"`)
+)
+
+// progressLineTime reports whether line is a tool_progress event as
+// Event.MarshalJSON writes it, and returns its time.
+//
+// 🔑 A substring test would drop any event whose payload nests the same
+// pair. MarshalJSON sorts the keys and escapes every quote inside a string,
+// so a progress line ({id, text, time, type}) ends in
+// `"time":"<ts>","type":"tool_progress"}`, with that brace closing the
+// top-level object. A nested object ends the line in `}}` at least. Any line
+// that does not end that way gets the full decode, which costs time and
+// loses nothing.
+func progressLineTime(line []byte) (time.Time, bool) {
+	line = bytes.TrimRight(line, "\r\n")
+	if len(line) == 0 || line[0] != '{' || !bytes.HasSuffix(line, progressTail) {
+		return time.Time{}, false
+	}
+	head := line[:len(line)-len(progressTail)]
+	i := bytes.LastIndex(head, timeKey)
+	if i < 1 || (head[i-1] != ',' && head[i-1] != '{') {
+		return time.Time{}, false
+	}
+	ts := head[i+len(timeKey):]
+	if bytes.ContainsAny(ts, `"\`) {
+		return time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339Nano, string(ts))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return at, true
 }
 
 // isLikelyDoubleWrite reports whether ev is a back-to-back duplicate
@@ -213,16 +292,13 @@ func isLikelyDoubleWrite(ev Event, tail []Event) bool {
 	return sameEventData(prev.Data, ev.Data)
 }
 
-// sameEventData deep-compares two event payloads. Cheap because the
-// payloads are small map[string]any trees built from JSON, and only
-// called for adjacent same-type pairs.
+// sameEventData deep-compares two event payloads. Both are trees that
+// json.Unmarshal built, so DeepEqual compares them without a re-encode.
 func sameEventData(a, b map[string]any) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	ab, _ := json.Marshal(a)
-	bb, _ := json.Marshal(b)
-	return string(ab) == string(bb)
+	return reflect.DeepEqual(a, b)
 }
 
 // EventFollower polls an events.jsonl file and emits new events as

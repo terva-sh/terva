@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/modes/dialogs"
 	"terva.sh/terva/packages/agent/skills"
 	"terva.sh/terva/packages/i18n"
@@ -63,24 +64,69 @@ func (i *Interactive) openSkillsDialog() {
 // through skills.VisibleSkills; callers that resolve a name must not, or
 // /skill could never reach a built-in.
 func (i *Interactive) currentSkills() []*skills.Skill {
-	switch {
-	case i.cfg.ReloadSkills != nil:
-		return i.cfg.ReloadSkills()
-	case i.cfg.SkillSnapshot != nil:
-		return i.cfg.SkillSnapshot()
+	sc, ok := i.cfg.Carrier.(ctrlproto.SkillsController)
+	if !ok {
+		return nil
 	}
-	return nil
+	sess, gen := i.beginCarrierSkillsFetch()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := sc.ReloadSkills(ctx, sess)
+	if err != nil {
+		return nil
+	}
+	catalog := fromWireSkills(res.Skills)
+	i.setCarrierSkillCompletionsFor(sess, gen, skillCompletionsFromCatalog(catalog))
+	return catalog
 }
 
-// SkillReload is what a /reload-skills did, as the TUI needs to report it. The
-// daemon-side original is workspace.SkillReloadStats; this is the front end's
-// flattened copy, so modes stays independent of the workspace package (the same
-// arrangement acp.ReloadStats has with the extension reload).
-type SkillReload struct {
-	Available     int      // skills listed, matching the /skills picker's count
-	Added         []string // qualified names that appeared
-	Removed       []string // qualified names that went away
-	PromptRebuilt bool     // the manifest changed, so the next turn starts uncached
+// fromWireSkills reconstructs the skills.Skill slice from lossless wire entries.
+func fromWireSkills(entries []ctrlproto.SkillEntry) []*skills.Skill {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]*skills.Skill, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, fromWireSkill(e))
+	}
+	return out
+}
+
+func fromWireSkill(e ctrlproto.SkillEntry) *skills.Skill {
+	sk := &skills.Skill{
+		Name:                   e.Name,
+		Namespace:              e.Namespace,
+		Description:            e.Description,
+		Body:                   e.Body,
+		Path:                   e.Path,
+		Source:                 e.Source,
+		Project:                e.Project,
+		Pinned:                 e.Pinned,
+		Builtin:                e.Builtin,
+		DisableModelInvocation: e.DisableModelInvocation,
+		ArgumentHint:           e.ArgumentHint,
+	}
+	if len(e.Shadowed) > 0 {
+		sk.Shadowed = make([]*skills.Skill, 0, len(e.Shadowed))
+		for _, loser := range e.Shadowed {
+			sk.Shadowed = append(sk.Shadowed, fromWireSkill(loser))
+		}
+	}
+	return sk
+}
+
+// skillCompletionsFromCatalog builds the `/skill <name>` completion list from
+// the visible skill catalog (including shadowed losers under qualified names).
+func skillCompletionsFromCatalog(catalog []*skills.Skill) []SkillCompletion {
+	vis := skills.VisibleSkills(catalog)
+	if len(vis) == 0 {
+		return nil
+	}
+	out := make([]SkillCompletion, 0, len(vis))
+	for _, sk := range vis {
+		out = append(out, SkillCompletion{Name: sk.Ref(), Desc: sk.Description, Source: sk.Source, Hint: sk.ArgumentHint})
+	}
+	return out
 }
 
 // runReloadSkills backs /reload-skills: re-scan the SKILL.md ladder, swap the
@@ -90,11 +136,20 @@ type SkillReload struct {
 // user just paid, and the reason the same act is silent on a body edit but
 // noisy on a new skill is otherwise invisible.
 func (i *Interactive) runReloadSkills() {
-	if i.cfg.ReloadSkillsAndPrompt == nil {
+	sc, ok := i.cfg.Carrier.(ctrlproto.SkillsController)
+	if !ok {
 		i.setStatusErr(i18n.T("skills are not available in this session"))
 		return
 	}
-	st := i.cfg.ReloadSkillsAndPrompt()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	st, err := sc.ReloadSkillsPrompt(ctx, i.carrierSession())
+	if err != nil {
+		i.setStatusErr(i18n.T("/reload-skills: %s", err))
+		i.invalidate()
+		return
+	}
+	go i.refreshCarrierSkills()
 
 	msg := i18n.T("skills reloaded — %d available", st.Available)
 	if len(st.Added) > 0 {
@@ -114,10 +169,22 @@ func (i *Interactive) runReloadSkills() {
 // catalog) and re-seeds the open picker, without rebuilding the system
 // prompt. Bound to `r` in the skills dialog.
 func (i *Interactive) reloadSkillsDialog() {
-	if i.cfg.ReloadSkills == nil {
+	sc, ok := i.cfg.Carrier.(ctrlproto.SkillsController)
+	if !ok {
 		return
 	}
-	vis := skills.VisibleSkills(i.cfg.ReloadSkills())
+	sess, gen := i.beginCarrierSkillsFetch()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := sc.ReloadSkills(ctx, sess)
+	if err != nil {
+		i.setStatusErr(err.Error())
+		i.invalidate()
+		return
+	}
+	catalog := fromWireSkills(res.Skills)
+	i.setCarrierSkillCompletionsFor(sess, gen, skillCompletionsFromCatalog(catalog))
+	vis := skills.VisibleSkills(catalog)
 	i.skillsDialog.Open(vis)
 	i.setStatusOK(fmt.Sprintf("skills reloaded — %d available", len(vis)))
 	i.invalidate()

@@ -106,6 +106,10 @@ func (f *Swarm) SweepRetention(olderThan time.Duration) (archived []string, errs
 	// List copies under the swarm lock, so the iteration below can call
 	// Archive, which takes that same lock, without deadlocking.
 	for _, a := range f.List() {
+		if f.ctx.Err() != nil {
+			// The swarm is shutting down. The rest wait for the next sweep.
+			break
+		}
 		if a == nil {
 			continue
 		}
@@ -128,4 +132,22 @@ func (f *Swarm) SweepRetention(olderThan time.Duration) (archived []string, errs
 		archived = append(archived, a.ID)
 	}
 	return archived, errs
+}
+
+// SweepRetentionInBackground runs SweepRetention in a goroutine and returns at
+// once. Errors are dropped, as the boot caller always dropped them: a state
+// directory the sweep cannot read is one Reload already skipped, and the next
+// sweep tries again.
+//
+// 🔑 The boot path calls this rather than SweepRetention. An archive gzips the
+// agent's event log, and a 2.47 GB log took 17 seconds, all of it before the
+// first frame. Shutdown cancels the swarm context, which stops an archive
+// within one read and removes its partial, and StopAllAndWait waits for the
+// goroutine.
+func (f *Swarm) SweepRetentionInBackground(olderThan time.Duration) {
+	f.background.Add(1)
+	go func() {
+		defer f.background.Done()
+		_, _ = f.SweepRetention(olderThan)
+	}()
 }
