@@ -26,6 +26,39 @@ func TestCheckPassesOnCurrentTree(t *testing.T) {
 	}
 }
 
+// The -check gate compares each output with the generator's LF bytes. A
+// Windows checkout converts an unpinned file to CRLF, and the gate then calls
+// a correct file stale. That failed the v0.144.0 release gate on all three
+// outputs. Each output needs its own eol=lf line in .gitattributes.
+func TestEveryOutputIsPinnedToLF(t *testing.T) {
+	root := repoRoot(t)
+	attrs, err := os.ReadFile(filepath.Join(root, ".gitattributes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := map[string]bool{}
+	for _, line := range strings.Split(string(attrs), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		for _, attr := range fields[1:] {
+			if attr == "eol=lf" {
+				pinned[fields[0]] = true
+			}
+		}
+	}
+	files, err := generateAll(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gf := range files {
+		if !pinned[gf.relPath] {
+			t.Errorf(".gitattributes has no line %q, so a Windows checkout marks the file stale", gf.relPath+" text eol=lf")
+		}
+	}
+}
+
 func TestCheckDetectsDriftAndWriteRestoresFreshness(t *testing.T) {
 	root := repoRoot(t)
 	outputs, err := generateAll(root)

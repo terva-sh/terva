@@ -103,3 +103,11 @@ packages/agent/talkoot/templates/*.md text eol=lf
 # line by line. A Windows checkout gave each line a trailing CR, so the v0.141.0
 # release gate failed there on two lines that printed identically.
 packages/provider/catalog_builtin.go text eol=lf
+
+# cmd/terva-ctrlproto-gen -check compares each of its outputs with the LF bytes
+# it generates, and CI runs that check on every runner. A Windows checkout gave
+# all three files CRLF, so the v0.144.0 release gate called them stale.
+# TestEveryOutputIsPinnedToLF holds one line here per output.
+packages/agent/ctrlproto/ctrlclient/controllers_gen.go text eol=lf
+packages/agent/web/client/src/platform/ctrlproto/types.ts text eol=lf
+packages/agent/web/client/src/platform/ctrlproto/slash_gen.ts text eol=lf
