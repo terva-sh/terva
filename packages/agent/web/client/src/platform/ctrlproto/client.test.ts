@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Client } from './client'
-import type { Frame, Verb } from './types'
+import type { Frame, ParamsFor, Verb } from './types'
 
 // These exercise TRANSPORT mechanics — id correlation, out-of-order responses,
 // reconnect — not the verb vocabulary, so synthetic verbs are the right fixture:
 // naming a real verb here would imply the test says something about that verb.
-// Verb is a closed union now, so route the fakes through one cast rather than
-// loosening the signature that production callers are checked against.
+// Verb and ParamsFor<Verb> are closed now, so route the fakes through one cast
+// rather than loosening the signature that production callers are checked against.
 const verb = (v: string) => v as Verb
+const params = (p: Record<string, unknown>) => p as unknown as ParamsFor<Verb>
 
 class FakeWebSocket {
   static readonly CONNECTING = 0
@@ -139,7 +140,7 @@ describe('ctrlproto Client', () => {
     ws.open()
     ws.sent = []
 
-    const success = client.send<{ value: number }>(verb('example.get'), { key: 'x' }, 's1')
+    const success = client.send<{ value: number }>(verb('example.get'), params({ key: 'x' }), 's1')
     expect(sentFrame(ws)).toEqual({ kind: 'cmd', id: 1, sess: 's1', method: verb('example.get'), params: { key: 'x' } })
     ws.message({ kind: 'resp', id: 1, result: { value: 7 } })
     await expect(success).resolves.toEqual({ value: 7 })

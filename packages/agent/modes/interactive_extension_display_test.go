@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"terva.sh/terva/packages/agent/extproto"
+	"terva.sh/terva/packages/agent/ctrlproto"
 )
 
 func TestBackgroundExtensionDisplayRequestsRepaint(t *testing.T) {
@@ -13,7 +13,7 @@ func TestBackgroundExtensionDisplayRequestsRepaint(t *testing.T) {
 	i.dirty = make(chan struct{}, 1)
 	done := make(chan struct{})
 	go func() {
-		i.applyExtensionCommandResponse("example", extproto.CommandResponseFromExt{Action: "display", Display: "command completed"})
+		i.applyExtensionCommandResponse("example", ctrlproto.ExtInvokeResult{Action: "display", Display: "command completed"})
 		close(done)
 	}()
 	select {

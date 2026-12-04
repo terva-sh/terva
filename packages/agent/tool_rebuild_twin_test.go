@@ -28,9 +28,8 @@ import (
 // every method called ON the fresh Resolved, and every function handed a
 // POINTER to it, has to be accounted for.
 var rebuildExempt = map[string]string{
-	"injectExtraTools":     "workspace-only: the tools it folds in are the web daemon's own, and no such tool exists under rpc or acp",
-	"bindResolvedChannels": "workspace-only: the tools carrying a front-end channel are the daemon's; rpc and acp have no channel to re-bind, which is why a freshly-minted instance costs them nothing",
-	"narrowMemberTools":    "workspace-only: it narrows a Talkoot member to its roster tools list, and only the daemon seats a member; an rpc or acp session has no seat and keeps its tools",
+	"injectExtraTools":  "workspace-only: the tools it folds in are the web daemon's own, and no such tool exists under rpc or acp",
+	"narrowMemberTools": "workspace-only: it narrows a Talkoot member to its roster tools list, and only the daemon seats a member; an rpc or acp session has no seat and keeps its tools",
 }
 
 func TestTheSharedRebuildCarriesEverySurvivorTheWorkspaceDoes(t *testing.T) {
@@ -59,6 +58,15 @@ func TestTheSharedRebuildCarriesEverySurvivorTheWorkspaceDoes(t *testing.T) {
 	}
 
 	helper := funcBody(t, string(shared), "func (s LiveToolSet) Rebuild(")
+	// Long-lived stores and host channels now pass into build.Resolve via
+	// Args.ToolDeps so tools construct bound instead of replaying a post-resolve
+	// re-binding chain. Both rebuild paths must supply ToolDeps.
+	if !strings.Contains(fn, ".ToolDeps") {
+		t.Error("rebuildTools does not pass ToolDeps into build.Resolve")
+	}
+	if !strings.Contains(helper, ".ToolDeps") {
+		t.Error("build.LiveToolSet.Rebuild does not pass ToolDeps into build.Resolve")
+	}
 	for name := range survivors {
 		inShared := strings.Contains(helper, "r."+name+"(")
 		reason, exempt := rebuildExempt[name]

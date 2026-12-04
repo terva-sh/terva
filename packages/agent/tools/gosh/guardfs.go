@@ -26,20 +26,21 @@ import (
 type guardFS struct {
 	gobashfs.FileSystem
 	root string
-	sb   *tools.Sandbox
+	sb   func() *tools.Sandbox
 }
 
 func (g *guardFS) host(name string) string {
 	return filepath.Join(g.root, filepath.FromSlash(gobashfs.Clean("/"+name)))
 }
 
-func (g *guardFS) read(name string) error { return g.sb.CheckPathRead(g.host(name)) }
+func (g *guardFS) read(name string) error { return g.sb().CheckPathRead(g.host(name)) }
 func (g *guardFS) write(name string) error {
 	h := g.host(name)
-	if err := g.sb.CheckPath(h); err != nil {
+	sb := g.sb()
+	if err := sb.CheckPath(h); err != nil {
 		return err
 	}
-	return g.sb.CheckPathRead(h)
+	return sb.CheckPathRead(h)
 }
 
 func (g *guardFS) Open(name string) (iofs.File, error) {
@@ -129,7 +130,7 @@ func (g *guardFS) Rename(oldpath, newpath string) error {
 // The deny list matches by path, so `mv cfg c2` would carry cfg/terva out
 // from under its root, and `cat c2/terva/auth.json` would then be allowed.
 func (g *guardFS) holdsSecrets(op, name string) error {
-	if g.sb.HoldsSecrets(g.host(name)) {
+	if g.sb().HoldsSecrets(g.host(name)) {
 		return &iofs.PathError{Op: op, Path: name, Err: errors.New("it holds files that tools may never read")}
 	}
 	return nil

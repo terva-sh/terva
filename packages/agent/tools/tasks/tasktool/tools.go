@@ -10,6 +10,13 @@ import (
 	"terva.sh/terva/packages/provider"
 )
 
+// BuiltinTools returns zero-value instances of the four task tools so
+// permission classification can read their ToolPermissionMeta without a live
+// controller.
+func BuiltinTools() []core.Tool {
+	return []core.Tool{listTool{}, createTool{}, updateTool{}, archiveTool{}}
+}
+
 // Tools returns the four built-in task tools bound to this controller, ready to
 // register in the core tool registry. The handler layer does the arg parsing and
 // store mutation and returns (text, isError); the tool wrapper just adapts that
@@ -25,9 +32,15 @@ func result(text string, isErr bool) core.ToolResult {
 	}
 }
 
+// taskToolMeta is the classification shared by all four task tools: they touch
+// only terva's own task board under $TERVA_HOME — never the workspace — so they
+// auto-admit and stay available in plan mode (AuthorityLocalData).
+var taskToolMeta = core.ToolPermissionMeta{ReadOnly: true, Builtin: true}
+
 type listTool struct{ c *Controller }
 
-func (t listTool) Name() string { return "task_list" }
+func (t listTool) Name() string                            { return "task_list" }
+func (t listTool) PermissionMeta() core.ToolPermissionMeta { return taskToolMeta }
 func (t listTool) Description() string {
 	return i18n.D("tool.task_list.description", descList)
 }
@@ -39,7 +52,8 @@ func (t listTool) Execute(_ context.Context, raw json.RawMessage, _ func(string)
 
 type createTool struct{ c *Controller }
 
-func (t createTool) Name() string { return "task_create" }
+func (t createTool) Name() string                            { return "task_create" }
+func (t createTool) PermissionMeta() core.ToolPermissionMeta { return taskToolMeta }
 func (t createTool) Description() string {
 	return i18n.D("tool.task_create.description", descCreate)
 }
@@ -51,7 +65,8 @@ func (t createTool) Execute(_ context.Context, raw json.RawMessage, _ func(strin
 
 type updateTool struct{ c *Controller }
 
-func (t updateTool) Name() string { return "task_update" }
+func (t updateTool) Name() string                            { return "task_update" }
+func (t updateTool) PermissionMeta() core.ToolPermissionMeta { return taskToolMeta }
 func (t updateTool) Description() string {
 	return i18n.D("tool.task_update.description", descUpdate)
 }
@@ -63,7 +78,8 @@ func (t updateTool) Execute(_ context.Context, raw json.RawMessage, _ func(strin
 
 type archiveTool struct{ c *Controller }
 
-func (t archiveTool) Name() string { return "task_archive" }
+func (t archiveTool) Name() string                            { return "task_archive" }
+func (t archiveTool) PermissionMeta() core.ToolPermissionMeta { return taskToolMeta }
 func (t archiveTool) Description() string {
 	return i18n.D("tool.task_archive.description", descArchive)
 }

@@ -529,17 +529,19 @@ type failedRunner struct{ err error }
 func (r failedRunner) Run(context.Context, swarm.Sink) error { return r.err }
 
 // sessionSwarmDefaultTier is the default tier as terva_status reports it: the
-// tier a spawn with no tier resolves now, and empty when none applies. It reads
-// both keys at each call, as swarm_spawn does.
-//
-// 🔑 Empty while auto_swarm_enabled is off. The model cannot spawn then, so a
-// default tier in the report would describe a route that nothing takes.
-func sessionSwarmDefaultTier() string {
-	if !config.AutoSwarmEnabled() {
-		return ""
-	}
-	tier, _ := tools.SwarmDefaultTier(config.SwarmDefaultTier())
-	return tier
+// tier a spawn with no tier resolves now, and empty when none applies. Shares
+// the cross-host implementation in build.SessionSwarmDefaultTier.
+func sessionSwarmDefaultTier(delegate bool) string {
+	return build.SessionSwarmDefaultTier(delegate)
+}
+
+// promptHoldsDelegate reports whether the status tool of a resolved session
+// carries the delegate posture. The posture comes from the session's prompt,
+// and not from the config file, so the fallback tier matches what the host
+// was told, even after the file changes.
+func promptHoldsDelegate(r *build.Resolved) bool {
+	st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool)
+	return ok && st.SwarmPosture == config.SwarmPostureDelegate
 }
 
 // allowWorkerBackend is the swarm_spawn `backend` gate, injected into the tool

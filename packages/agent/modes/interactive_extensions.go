@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/extproto"
 	"terva.sh/terva/packages/i18n"
 	"terva.sh/terva/packages/tui"
@@ -61,7 +62,24 @@ func panelKeyText(k tui.Key) string {
 }
 
 func (i *Interactive) invokeExtensionCommand(ctx context.Context, name, args string) {
-	resp, err := i.cfg.Extensions.Invoke(ctx, name, args, 30*time.Second)
+	ec, ok := i.cfg.Carrier.(ctrlproto.ExtensionsHostController)
+	if !ok {
+		i.mu.Lock()
+		i.statusErr = i18n.T("no extension manager in this build")
+		i.statusOK = ""
+		i.mu.Unlock()
+		i.invalidate()
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	resp, err := ec.InvokeExtensionCommand(runCtx, i.carrierSession(), ctrlproto.ExtInvokeParams{
+		Name: name,
+		Args: args,
+	})
 	if err != nil {
 		i.mu.Lock()
 		i.statusErr = i18n.T("extension /%s: %s", name, err.Error())
@@ -73,7 +91,7 @@ func (i *Interactive) invokeExtensionCommand(ctx context.Context, name, args str
 	i.applyExtensionCommandResponse(name, resp)
 }
 
-func (i *Interactive) applyExtensionCommandResponse(name string, resp extproto.CommandResponseFromExt) {
+func (i *Interactive) applyExtensionCommandResponse(name string, resp ctrlproto.ExtInvokeResult) {
 	if resp.Error != "" {
 		i.mu.Lock()
 		i.statusErr = i18n.T("extension /%s: %s", name, resp.Error)
@@ -85,13 +103,17 @@ func (i *Interactive) applyExtensionCommandResponse(name string, resp extproto.C
 	switch resp.Action {
 	case "open_panel":
 		if resp.OpenPanel != nil {
-			extName := name
-			if i.cfg.Extensions != nil {
-				if owner := i.cfg.Extensions.CommandOwner(name); owner != "" {
-					extName = owner
-				}
+			extName := resp.Owner
+			if extName == "" {
+				extName = name
 			}
-			i.OpenPanel(extName, *resp.OpenPanel)
+			spec := extproto.PanelSpec{
+				ID:     resp.OpenPanel.ID,
+				Title:  resp.OpenPanel.Title,
+				Lines:  resp.OpenPanel.Lines,
+				Footer: resp.OpenPanel.Footer,
+			}
+			i.openDaemonPanel(extName, spec)
 		}
 	case "prompt":
 		if strings.TrimSpace(resp.Prompt) == "" {
@@ -230,12 +252,11 @@ func (i *Interactive) resetNotes() {
 }
 
 // extStatusSegments returns the extensions' current status-bar segments
-// for the status line (nil-safe when extensions are disabled).
+// mirrored from the daemon's "status" surface.
 func (i *Interactive) extStatusSegments() []string {
-	if i.cfg.Extensions == nil {
-		return nil
-	}
-	return i.cfg.Extensions.StatusSegments()
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return append([]string(nil), i.carrierStatusSegments...)
 }
 
 // slashContext (the /context modal) lives in interactive_context.go — it
@@ -305,29 +326,42 @@ func (i *Interactive) ClearNotes(extName string) {
 	}
 }
 
-// OpenPanel shows an extension panel. Its one caller is the command-result
-// handler above: an extension command whose response asks for a panel.
+// OpenPanel shows an extension panel without a daemon surface id (kept for
+// tests or standalone overlays). Command-result panels go through
+// openDaemonPanel so key and close actions ride the "ext:<ext>:<id>" surface.
 func (i *Interactive) OpenPanel(extName string, spec extproto.PanelSpec) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.extPanel.Open(extName, spec.ID, spec.Title, spec.Lines, spec.Footer)
-	// A command-result / legacy host-hook panel has no daemon surface backing
-	// it; clear the mirror id so the carrier close check leaves it alone.
 	i.carrierPanelSurface = ""
 	i.invalidate()
 }
 
+// openDaemonPanel opens an extension panel backed by the daemon's
+// "ext:<extName>:<spec.ID>" surface so panel key and close events forward over
+// ctrlproto identically in local and attach modes.
+func (i *Interactive) openDaemonPanel(extName string, spec extproto.PanelSpec) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.extPanel.Open(extName, spec.ID, spec.Title, spec.Lines, spec.Footer)
+	i.carrierPanelSurface = carrierExtPanelPrefix + extName + ":" + spec.ID
+	i.invalidate()
+}
+
 // runReloadExt triggers a live reload of every extension (discovered
-// + explicit). Runs on a goroutine so the TUI stays responsive; the
-// Manager.Reload takes a couple of hundred ms to shut down subprocs
-// and respawn them. Shows a status line throughout.
+// + explicit) via the daemon's ExtensionsHostController. Runs on a goroutine
+// so the TUI stays responsive while subprocesses stop and respawn.
 func (i *Interactive) runReloadExt(ctx context.Context) {
-	if i.cfg.Extensions == nil {
+	ec, ok := i.cfg.Carrier.(ctrlproto.ExtensionsHostController)
+	if !ok {
 		i.mu.Lock()
 		i.statusErr = i18n.T("no extension manager in this build")
 		i.mu.Unlock()
 		i.invalidate()
 		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	i.mu.Lock()
 	i.statusOK = i18n.T("reloading extensions...")
@@ -336,7 +370,15 @@ func (i *Interactive) runReloadExt(ctx context.Context) {
 	i.invalidate()
 
 	go func() {
-		stats := i.cfg.Extensions.Reload(ctx, 2*time.Second)
+		stats, err := ec.ReloadExtensions(ctx, i.carrierSession())
+		if err != nil {
+			i.mu.Lock()
+			i.statusErr = err.Error()
+			i.statusOK = ""
+			i.mu.Unlock()
+			i.invalidate()
+			return
+		}
 		msg := fmt.Sprintf("reloaded: %d stopped, %d loaded (%d ready)", stats.Stopped, stats.Loaded, stats.Ready)
 		if len(stats.Errors) > 0 {
 			msg += fmt.Sprintf(", %d error(s)", len(stats.Errors))

@@ -3,6 +3,8 @@
 package build
 
 import (
+	"terva.sh/terva/packages/agent/extensions"
+	"terva.sh/terva/packages/agent/hooks"
 	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/core/permission"
 )
@@ -17,6 +19,8 @@ func ScriptingSupported() bool { return false }
 // wireScriptingHostCall is the no-op twin of the terva_scripting hook in
 // scripting_on.go (called from WireHostToolDispatcher on every
 // agent-construction seam).
-func wireScriptingHostCall(*core.Agent, *permission.ConfirmGate) {}
+func wireScriptingHostCall(*core.Agent, *hooks.Engine, *permission.ConfirmGate, *extensions.Manager, ...Rung) {
+}
 
-func wireScriptingRegistry(*core.Agent, *permission.ConfirmGate, core.Registry, *core.ReadOnlySet) {}
+func wireScriptingRegistry(*core.Agent, *hooks.Engine, *permission.ConfirmGate, *extensions.Manager, core.Registry, *core.ReadOnlySet, ...Rung) {
+}

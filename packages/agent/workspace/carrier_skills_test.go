@@ -10,8 +10,8 @@ func TestCarrierSkillsNilSafe(t *testing.T) {
 	if got := w.SkillSnapshot("missing"); got != nil {
 		t.Errorf("SkillSnapshot(missing) = %v, want nil", got)
 	}
-	if got := w.ReloadSkills("missing"); got != nil {
-		t.Errorf("ReloadSkills(missing) = %v, want nil", got)
+	if got := w.reloadSkills("missing"); got != nil {
+		t.Errorf("reloadSkills(missing) = %v, want nil", got)
 	}
 	if got := w.SessionSkills("missing"); got != nil {
 		t.Errorf("SessionSkills(missing) = %v, want nil", got)

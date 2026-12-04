@@ -6,7 +6,6 @@ import (
 	"terva.sh/terva/packages/agent/build"
 	"terva.sh/terva/packages/agent/swarm"
 	"terva.sh/terva/packages/agent/tools"
-	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/testsupport"
 )
 
@@ -15,12 +14,11 @@ import (
 // parent only when its recap flushes, so "of which delegated" understates for as
 // long as a swarm is in flight.
 //
-// The binding is made in injectExtraTools rather than in Resolve, which puts it
-// on the REBUILD path: an extension policy assertion or entering plan mode mints
-// a fresh StatusTool, and one that silently lost its swarm would under-report
-// during exactly the window this exists for. This test runs the derivation twice
-// for that reason — the second run is the rebuild.
+// The workspace swarm flows into build.Resolve via wsSession.toolDeps so
+// StatusTool constructs bound on both initial build and every rebuild.
 func TestStatusToolKeepsItsSwarmAcrossARebuild(t *testing.T) {
+	t.Setenv("TERVA_HOME", testsupport.TempDir(t))
+	t.Setenv("OPENAI_API_KEY", "test-key")
 	w, s, _ := chatTestWorkspace(t, "s1")
 	root := testsupport.TempDir(t)
 	w.swarm = swarm.New(swarm.Config{Root: root, RepoRoot: root})
@@ -28,11 +26,17 @@ func TestStatusToolKeepsItsSwarmAcrossARebuild(t *testing.T) {
 
 	derive := func() *tools.StatusTool {
 		t.Helper()
-		r := build.Resolved{
-			ToolRegistry: core.Registry{"terva_status": &tools.StatusTool{CWD: s.cwd}},
-			CWD:          s.cwd,
+		r, err := build.Resolve(build.Args{
+			Provider: "openai",
+			Model:    "gpt-5",
+			CWD:      s.cwd,
+			NoExt:    true,
+			NoMCP:    true,
+			ToolDeps: s.toolDeps(),
+		}, true)
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
 		}
-		w.injectExtraTools(s, &r, build.Args{})
 		st, _ := r.ToolRegistry["terva_status"].(*tools.StatusTool)
 		return st
 	}
@@ -41,10 +45,10 @@ func TestStatusToolKeepsItsSwarmAcrossARebuild(t *testing.T) {
 	if first == nil {
 		t.Fatal("terva_status vanished from the registry")
 	}
-	if first.Swarm == nil {
+	if first.Swarm != w.swarm {
 		t.Fatal("terva_status was never given the workspace swarm")
 	}
-	if rebuilt := derive(); rebuilt == nil || rebuilt.Swarm == nil {
+	if rebuilt := derive(); rebuilt == nil || rebuilt.Swarm != w.swarm {
 		t.Error("a rebuilt terva_status lost its swarm; in-flight delegated spend would silently vanish")
 	}
 }
@@ -52,14 +56,22 @@ func TestStatusToolKeepsItsSwarmAcrossARebuild(t *testing.T) {
 // A workspace with no swarm must not panic or fabricate a binding — the status
 // line is simply omitted, which is what every host that never wires one gets.
 func TestStatusToolToleratesNoSwarm(t *testing.T) {
+	t.Setenv("TERVA_HOME", testsupport.TempDir(t))
+	t.Setenv("OPENAI_API_KEY", "test-key")
 	w, s, _ := chatTestWorkspace(t, "s1")
 	w.swarm = nil
 
-	r := build.Resolved{
-		ToolRegistry: core.Registry{"terva_status": &tools.StatusTool{CWD: s.cwd}},
-		CWD:          s.cwd,
+	r, err := build.Resolve(build.Args{
+		Provider: "openai",
+		Model:    "gpt-5",
+		CWD:      s.cwd,
+		NoExt:    true,
+		NoMCP:    true,
+		ToolDeps: s.toolDeps(),
+	}, true)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
 	}
-	w.injectExtraTools(s, &r, build.Args{})
 	st, _ := r.ToolRegistry["terva_status"].(*tools.StatusTool)
 	if st == nil {
 		t.Fatal("terva_status vanished from the registry")

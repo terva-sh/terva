@@ -972,6 +972,8 @@ type PermissionsView struct {
 	// pane with the rest of the switches (key "trust"); this is the inspector.
 	CWD     string `json:"cwd,omitempty"`
 	Trusted bool   `json:"trusted,omitempty"`
+	// Jailed reports whether the workspace filesystem sandbox is currently locked.
+	Jailed bool `json:"jailed,omitempty"`
 	// WritableRoots lists user-supplied workspace roots, excluding host scratch grants.
 	WritableRoots []string `json:"writable_roots,omitempty"`
 }

@@ -217,7 +217,7 @@ func TestDesktopNotifyBinding(t *testing.T) {
 // A launcher starts the window in a directory with no teams and no checkout.
 // The picker's choice becomes the workspace, the next launch reopens it, and
 // a team made there binds to it.
-func TestTheDesktopWindowServesThePickedDirectory(t *testing.T) {
+func TestDesktopWindowServesThePickedDirectory(t *testing.T) {
 	home := testsupport.TempDir(t)
 	t.Setenv("TERVA_HOME", home)
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"talkoot_enabled": true}`), 0o600); err != nil {

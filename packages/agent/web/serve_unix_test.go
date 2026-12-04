@@ -1,5 +1,3 @@
-//go:build terva_web
-
 package web
 
 // The unix-socket listener: address-form parsing, the 0600 posture, stale

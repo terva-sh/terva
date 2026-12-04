@@ -37,11 +37,12 @@ var sessionMayReachWorkspace = map[string]string{
 	"BroadcastAll": "workspace-scoped events (sessions-changed, surface updates) belong to the hub, not to one session's stream",
 
 	// --- workspace-global singletons a session's agent is built against ---
-	"mcpAdapter": "MCP servers are started once per daemon (subprocesses are expensive to respawn per session) and merged into every session's agent",
-	"mcpMu":      "serializes live MCP toggles; the adapter above is shared, so the lock guarding it must be too",
-	"swarm":      "background sub-agents are workspace-global (the tasks pane), not per-session",
-	"sandbox":    "the filesystem sandbox is a workspace-scoped posture — /jail confines every session at once",
-	"emitDiag":   "host-side diagnostics sink (noteMu-synchronized); the TUI overrides it so a stray stderr write cannot corrupt the alternate screen",
+	"mcpAdapter":      "MCP servers are started once per daemon (subprocesses are expensive to respawn per session) and merged into every session's agent",
+	"mcpMu":           "serializes live MCP toggles; the adapter above is shared, so the lock guarding it must be too",
+	"swarm":           "background sub-agents are workspace-global (the tasks pane), not per-session",
+	"sandbox":         "the filesystem sandbox is a workspace-scoped posture — /jail confines every session at once",
+	"outsideDataFile": "marks reads of daemon-managed watcher and outside-event files as outside data at ReadTool construction",
+	"emitDiag":        "host-side diagnostics sink (noteMu-synchronized); the TUI overrides it so a stray stderr write cannot corrupt the alternate screen",
 
 	// --- the sub-agent batch a restart must report ---
 	"editSwarmBatch":       "a session records which sub-agents wait for a report; the workspace holds the state lock and signs the record with the daemon instance's name",

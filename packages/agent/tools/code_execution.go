@@ -55,6 +55,15 @@ type codeExecArgs struct {
 const codeExecSchema = `{"type":"object","properties":{"script":{"type":"string","description":"A short JavaScript program. You can call read(path[,offset,limit]), grep(pattern[,path]), and glob(pattern[,path]). Each function returns the text output of the tool as a string. Use print(...) to return a result. The program runs inside a function body. Therefore return works as an early exit.\n\nglob and grep give one result per line in one string. Use .trim().split('\\n') to get an array before a loop. With no match, glob gives the line (no files matched).\n\nread gives at most 2000 lines and 50 KiB. A larger read throws. It does not give a part of the file. Pass offset and limit to read a large file in parts."},"timeout":{"type":"integer","description":"The maximum run time in seconds. The tool then stops the program. The default is 30 seconds, and the maximum is 120 seconds."}},"required":["script"]}`
 
 func (t *CodeExecutionTool) Name() string { return "code_execution" }
+
+// PermissionMeta classifies code_execution as read-only and built-in: its
+// entire binding set (read/grep/glob + read-only disclosure) has no workspace
+// side effects, so it stays permitted in plan mode and auto-admits in
+// auto-edit/workspace. A future mutating binding MUST drop ReadOnly in the
+// same commit.
+func (t *CodeExecutionTool) PermissionMeta() core.ToolPermissionMeta {
+	return core.ToolPermissionMeta{ReadOnly: true, Builtin: true}
+}
 func (t *CodeExecutionTool) Description() string {
 	description := i18n.D("tool.code_execution.description", "Run a short JavaScript program. The program can call read(path[,offset,limit]), grep(pattern[,path]), and glob(pattern[,path]) as functions. Each call returns one string. Use print(...) to return a result. The program runs inside a function body. Therefore return works as an early exit.\n\nglob and grep give one result per line. Use .trim().split('\\n') to get an array before a loop. A loop over the string itself visits single characters.\n\nThe tool returns the printed output only. The results of the calls in the program do not enter your context. Therefore use this tool for a read-only task with many steps, when a large output gives a small answer. Examples are to count the matches, to extract one field, or to join the results from several files.\n\nThe program has no access to the file system, the network, require, or other globals. Each read, grep, and glob call obeys the usual permission gate. The program can make 50 calls to the host and can print 32KB. The default time limit is 30 seconds.\n\nOne read gives at most 2000 lines and 50 KiB. A larger read throws. The error gives the offset to continue from. The tool does not give a part of the file, because a program cannot see a cut result. Pass offset and limit to read a large file in parts. To find one thing in a large file, use grep.")
 	if t.Catalog != nil {

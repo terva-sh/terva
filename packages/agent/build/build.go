@@ -12,6 +12,8 @@ import (
 	tervadocs "terva.sh/terva"
 	tervaexamples "terva.sh/terva/examples"
 	"terva.sh/terva/packages/agent/config"
+	"terva.sh/terva/packages/agent/extensions"
+	"terva.sh/terva/packages/agent/hooks"
 	"terva.sh/terva/packages/agent/imagegen"
 	"terva.sh/terva/packages/agent/lore"
 	"terva.sh/terva/packages/agent/mcpbridge"
@@ -309,8 +311,8 @@ func (r *Resolved) AdoptReadOnlySet(s *core.ReadOnlySet) {
 
 // PublishTools binds instance-local dispatchers before publishing the registry
 // and its classification together. The caller must finish assembly first.
-func (r *Resolved) PublishTools(ag *core.Agent, gate *permission.ConfirmGate) bool {
-	wireScriptingRegistry(ag, gate, r.ToolRegistry, r.readOnlySet)
+func (r *Resolved) PublishTools(ag *core.Agent, hookEng *hooks.Engine, gate *permission.ConfirmGate, extMgr *extensions.Manager, rungs ...Rung) bool {
+	wireScriptingRegistry(ag, hookEng, gate, extMgr, r.ToolRegistry, r.readOnlySet, rungs...)
 	return ag.SetToolsWithReadOnly(r.ToolRegistry, r.readOnlySet)
 }
 
@@ -1183,15 +1185,21 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 		}
 	}
 
-	sandbox := tools.NewSandbox(args.CWD)
-	for _, root := range args.AddDirs {
-		if err := sandbox.AddRoot(root); err != nil {
-			return Resolved{}, err
-		}
-	}
+	deps := args.toolDeps()
 	perms := args.PermInputs()
-	if permissions.ResolveJail(perms) {
-		sandbox.Lock()
+	var sandbox *tools.Sandbox
+	if deps.Sandbox != nil {
+		sandbox = deps.Sandbox
+	} else {
+		sandbox = tools.NewSandbox(args.CWD)
+		for _, root := range args.AddDirs {
+			if err := sandbox.AddRoot(root); err != nil {
+				return Resolved{}, err
+			}
+		}
+		if permissions.ResolveJail(perms) {
+			sandbox.Lock()
+		}
 	}
 	approval := permissions.EffectiveApprovalMode(perms)
 	visionCapable := resolvedModel.Has(provider.CapImageInput)
@@ -1212,12 +1220,15 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 	// docsDir/examplesDir no longer need a grant: a jailed agent may read
 	// anywhere except the secret roots registered here. config.json comes off
 	// that list only when it holds no plaintext secret — decided once here,
-	// for the life of this session's sandbox.
-	configReadable, _ := ConfigReadableByAgent(args.CWD)
-	restrictSensitiveReads(sandbox, home, args.CWD, configReadable)
-	allowHandoffWrites(sandbox, home)
-	allowScratchWrites(sandbox, home)
-	allowWorktreeWrites(sandbox, home)
+	// for the life of this session's sandbox. Skip when the caller supplied a
+	// pre-configured sandbox (e.g. workspace-shared or rebuild survivor).
+	if deps.Sandbox == nil {
+		configReadable, _ := ConfigReadableByAgent(args.CWD)
+		restrictSensitiveReads(sandbox, home, args.CWD, configReadable)
+		allowHandoffWrites(sandbox, home)
+		allowScratchWrites(sandbox, home)
+		allowWorktreeWrites(sandbox, home)
+	}
 
 	// Skill discovery: scan project + global locations + built-in
 	// skills shipped with the binary. If any are found, register
@@ -1246,12 +1257,6 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 		discovered, _ = skills.Discover(config.TervaHome(), args.CWD, homeDir, args.WithSkills, !args.NoBuiltinSkills,
 			skills.Gate{TrustProject: trusted, Disabled: eff.Config.DisableExtensions})
 		if len(discovered) > 0 {
-			// The tool keeps the FULL set. A pinned skill leaves the
-			// manifest, but it stays loadable by name, and its shadowed
-			// alternatives stay reachable by qualified name.
-			skillTool = skills.NewTool(discovered)
-			reg[skillTool.Name()] = skillTool
-
 			// eff.Config, not cfg: settings read through the layered view.
 			// always_on_skills is user-scope only, so ProjectConfig has no
 			// such field and the layered value is the user's own.
@@ -1259,13 +1264,23 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 				skills.AlwaysOnNames(eff.Config.AlwaysOnSkills, args.PinSkills, args.NoAlwaysOnSkills))
 			pinnedAddendum = skills.AlwaysOnAddendum(pinSet.Skills)
 
-			// A pinned body is already in the prompt, so its manifest line
-			// would advertise text the model can read and invite a wasted
-			// `skill` call to fetch it again.
-			skillAddendum = skills.SystemPromptAddendum(skills.Excluding(discovered, pinSet.Skills))
+			// Apply --tools consistently to the Stage 2 skill loader tool: when
+			// excluded by --tools, withhold both the tool and its manifest so
+			// the prompt never advertises an unavailable tool.
+			if toolAllowed(args.Tools, "skill") {
+				// The tool keeps the FULL set. A pinned skill leaves the
+				// manifest, but it stays loadable by name, and its shadowed
+				// alternatives stay reachable by qualified name.
+				skillTool = skills.NewTool(discovered)
+				reg[skillTool.Name()] = skillTool
+
+				// A pinned body is already in the prompt, so its manifest line
+				// would advertise text the model can read and invite a wasted
+				// `skill` call to fetch it again.
+				skillAddendum = skills.SystemPromptAddendum(skills.Excluding(discovered, pinSet.Skills))
+			}
 		}
 	}
-	_ = skillTool
 
 	summaries := toolSummaries(reg, args)
 
@@ -1355,7 +1370,14 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 	// both are on, so a session can keep the tool without the nudge.
 	if HasBaseWorkspaceTools(args) && config.AutoSwarmEnabled() && config.AutoSwarmNudgeEnabled() {
 		logPersonaRosterTripwire()
-		append_ = append(append_, PromptSegment{Source: SourceAutoSwarm, Text: autoSwarmAddendum()})
+		source := SourceAutoSwarm
+		switch config.SwarmPosture() {
+		case config.SwarmPostureOrchestrator:
+			source = SourceAutoSwarmOrchestrator
+		case config.SwarmPostureDelegate:
+			source = SourceAutoSwarmDelegate
+		}
+		append_ = append(append_, PromptSegment{Source: source, Text: autoSwarmAddendum()})
 	}
 	// Where the sub-agents' files land. Gated on the swarm TOOL (Toggle 1), not
 	// on the nudge: this is not a disposition the user can find pushy, it is a
@@ -1381,12 +1403,14 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 	// when the registry holds it. The status tool learns the route for its
 	// own line. See advisorTool for who gets one.
 	var advisorLabel string
-	if adv := advisorTool(args); adv != nil {
-		reg[tools.AdvisorToolName] = adv
-		advisorLabel = adv.Route.Label()
-		append_ = append(append_, PromptSegment{Source: SourceAdvisor, Text: AdvisorAddendum()})
-		if st, ok := reg["terva_status"].(*tools.StatusTool); ok {
-			st.Advisor = adv.Route
+	if toolAllowed(args.Tools, tools.AdvisorToolName) {
+		if adv := advisorTool(args); adv != nil {
+			reg[tools.AdvisorToolName] = adv
+			advisorLabel = adv.Route.Label()
+			append_ = append(append_, PromptSegment{Source: SourceAdvisor, Text: AdvisorAddendum()})
+			if st, ok := reg["terva_status"].(*tools.StatusTool); ok {
+				st.Advisor = adv.Route
+			}
 		}
 	}
 	// Swarm children (--swarm-agent) report back through the auto-swarm
@@ -1415,28 +1439,28 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 	// tools are — chat/play/--no-tools drop it with them. The store reads its
 	// per-session board through a layered FS (the built-in's own dir over the old
 	// extension data dir), so boards written by terva-tasks migrate forward on
-	// their next write. A fresh controller per resolve is fine: Rebind reloads
-	// the board from disk, so it survives /model and /cd rebuilds.
+	// their next write. When the caller supplies a long-lived controller via
+	// SessionToolDeps.Tasks, Resolve binds directly to it so the session keeps
+	// one board across every rebuild.
 	var tasksCtrl *tasktool.Controller
 	if HasBaseWorkspaceTools(args) {
-		fs := tasks.NewLayeredFS(filepath.Join(home, "tasks"), filepath.Join(home, "ext-data", "tasks"))
-		tasksCtrl = tasktool.New(tasks.NewStore(fs, "agent"))
+		if deps.Tasks != nil {
+			tasksCtrl = deps.Tasks
+		} else {
+			fs := tasks.NewLayeredFS(filepath.Join(home, "tasks"), filepath.Join(home, "ext-data", "tasks"))
+			tasksCtrl = tasktool.New(tasks.NewStore(fs, "agent"))
+		}
+		registeredTasks := 0
 		for _, t := range tasksCtrl.Tools() {
-			if len(args.Tools) > 0 {
-				allowed := false
-				for _, n := range args.Tools {
-					if n == t.Name() {
-						allowed = true
-						break
-					}
-				}
-				if !allowed {
-					continue
-				}
+			if !toolAllowed(args.Tools, t.Name()) {
+				continue
 			}
 			reg[t.Name()] = t
+			registeredTasks++
 		}
-		append_ = append(append_, PromptSegment{Source: SourceTasks, Text: tasksCtrl.Policy()})
+		if registeredTasks > 0 {
+			append_ = append(append_, PromptSegment{Source: SourceTasks, Text: tasksCtrl.Policy()})
+		}
 		// ticket_claim seeds this board, and BuildToolRegistry had no board to give
 		// it, so the binding happens here where one exists.
 		bindTaskBoard(reg, tasksCtrl)
@@ -1466,12 +1490,13 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 	// activate_tools lets the model bring a hidden capability group into the
 	// advertised set under lazy tool visibility (retro H2·b). It exists only when
 	// lazy mode is on — otherwise every group is already advertised and there is
-	// nothing to activate — and only with the base coding tools. Visibility only:
-	// it never grants authority (lazy visibility + the permission gate keep the
-	// full registry callable/gated), so it is classed read-only (no confirm).
-	// lazyVisibilityEngages keys on this registration: no reveal path, no
-	// hiding — a session outside this condition never gets lazy visibility.
-	if eff.Config.LazyToolsOn() && HasBaseWorkspaceTools(args) {
+	// nothing to activate — and only with the base coding tools (and when
+	// permitted by --tools). Visibility only: it never grants authority (lazy
+	// visibility + the permission gate keep the full registry callable/gated), so
+	// it is classed read-only (no confirm). lazyVisibilityEngages keys on this
+	// registration: no reveal path, no hiding — a session outside this condition
+	// never gets lazy visibility.
+	if eff.Config.LazyToolsOn() && HasBaseWorkspaceTools(args) && toolAllowed(args.Tools, "activate_tools") {
 		reg["activate_tools"] = &tools.ActivateToolsTool{}
 	}
 
@@ -1622,6 +1647,33 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 
 	max := args.MaxSteps // 0 = unlimited
 
+	// The status tool reports the posture that this prompt holds. It is set
+	// here, beside the prompt, so every front end reports it, and so a config
+	// change after the build cannot make the report and the prompt disagree.
+	// It also names the providers that a rung of this host's ladder puts work
+	// on, from the user layer the ladder is read from, and reads the session's
+	// live default swarm tier uniformly across workspace and direct-agent hosts.
+	if st, ok := reg["terva_status"].(*tools.StatusTool); ok {
+		st.SwarmPosture = SessionSwarmPosture(sysSegs)
+		st.SwarmStepUp = eff.Config.SwarmStepUp
+		if uc, uerr := config.LoadConfig(); uerr == nil {
+			st.TierProviders = tools.TierProviders(provName, SwarmTierMap(uc.SwarmTiers))
+		}
+		if HasBaseWorkspaceTools(args) {
+			delegate := st.SwarmPosture == config.SwarmPostureDelegate
+			st.SwarmDefaultTier = func() string { return SessionSwarmDefaultTier(delegate) }
+		}
+		if deps.Status.Swarm != nil {
+			st.Swarm = deps.Status.Swarm
+		}
+		if deps.Status.SwarmDefaultTier != nil {
+			st.SwarmDefaultTier = deps.Status.SwarmDefaultTier
+		}
+		if deps.Status.Extensions != nil {
+			st.SetExtensions(deps.Status.Extensions)
+		}
+	}
+
 	return Resolved{
 		Provider:                 provName,
 		Model:                    model,
@@ -1683,6 +1735,8 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 		userName:                 resolveCardUserName(args, eff.Config),
 		userGender:               strings.TrimSpace(args.UserGender),
 		userPronouns:             strings.TrimSpace(args.UserPronouns),
+		asker:                    deps.Asker,
+		escalator:                deps.Escalator,
 	}, nil
 }
 
@@ -1868,7 +1922,7 @@ func (r Resolved) dispatchClient() provider.Client {
 // stale token so the request surfaces a clear provider 401 rather than a bare
 // refresh error (the prior wrapper's behavior).
 
-// UseSandbox replaces the sandbox pointer that every tool in r's
+// UseSandbox replaces the sandbox pointer that every sandboxed tool in r's
 // registry references. Used to keep the /jail state stable across
 // agent rebuilds (e.g. /login, /model switching providers).
 func (r *Resolved) UseSandbox(s *tools.Sandbox) {
@@ -1876,67 +1930,10 @@ func (r *Resolved) UseSandbox(s *tools.Sandbox) {
 		return
 	}
 	r.Sandbox = s
-	for name, t := range r.ToolRegistry {
-		switch v := t.(type) {
-		case *tools.ReadTool:
-			v.Sandbox = s
-		case *tools.WriteTool:
-			v.Sandbox = s
-		case *tools.EditTool:
-			v.Sandbox = s
-		case *tools.BashTool:
-			v.Sandbox = s
-		case *tools.GrepTool:
-			v.Sandbox = s
-		case *tools.GlobTool:
-			v.Sandbox = s
+	for _, t := range r.ToolRegistry {
+		if b, ok := t.(tools.SandboxBinder); ok {
+			b.SetSandbox(s)
 		}
-		_ = name
-	}
-}
-
-// UseTasks replaces this resolve's task controller with a caller-owned one and
-// re-points the registered task tools at it — the sandbox treatment for the task
-// board, and for the same reason.
-//
-// Every Resolve mints a fresh controller over a fresh store, which is right for
-// a NEW session and wrong for a rebuild: the host's pointer (the pane, the
-// status glance) and the agent's per-turn task card are both bound to the
-// controller from session build, while a rebuild would install tools writing
-// somewhere else. The model then records work that nothing renders — and, worse,
-// that its own card no longer shows, so it cannot see the list it is working
-// from. One board per session, surviving every rebuild, is the only arrangement
-// where those three agree.
-//
-// Only names the resolve actually registered are replaced, so a --tools
-// allowlist or a plan-mode withdrawal that dropped a task tool keeps it dropped.
-func (r *Resolved) UseTasks(ctrl *tasktool.Controller) {
-	if r == nil || ctrl == nil {
-		return
-	}
-	r.Tasks = ctrl
-	for _, t := range ctrl.Tools() {
-		if _, ok := r.ToolRegistry[t.Name()]; ok {
-			r.ToolRegistry[t.Name()] = t
-		}
-	}
-	bindTaskBoard(r.ToolRegistry, ctrl)
-}
-
-// UseTicketCard keeps a session's ticket card across a tool rebuild.
-//
-// Same rule as UseTasks and UseFiles, and the same failure when it is skipped.
-// A rebuild mints a fresh TicketCore carrying a fresh card, but the ephemeral
-// tail was wired once at session build and still holds the original pointer.
-// The write tools would then invalidate a card nobody renders, and the model's
-// card would freeze at whatever the store held when the session started. That
-// is worse than no card, because it is confidently out of date.
-func (r *Resolved) UseTicketCard(c *tools.TicketCard) {
-	if r == nil || c == nil {
-		return
-	}
-	if tc := tools.TicketCoreFor(r.ToolRegistry); tc != nil {
-		tc.Card = c
 	}
 }
 
@@ -2012,32 +2009,10 @@ func swarmAgentID() string {
 	return strings.TrimSpace(os.Getenv("TERVA_SWARM_AGENT_ID"))
 }
 
-// UseFiles keeps a session's file-state tracker across a tool rebuild.
-//
-// Same rule as UseTasks and UseMemory. A rebuild fires on any extension policy
-// assertion and on entering plan mode; a fresh tracker there would forget every
-// file the model has read, and the edit tool's staleness note would then tell it
-// "this session has not read x.go" about a file it read a minute earlier —
-// confidently wrong, which is worse than silent.
-func (r *Resolved) UseFiles(fs *tools.FileState) {
-	if r == nil || fs == nil || r.ToolRegistry == nil {
-		return
-	}
-	if rt, ok := r.ToolRegistry["read"].(*tools.ReadTool); ok {
-		rt.Files = fs
-	}
-	if wt, ok := r.ToolRegistry["write"].(*tools.WriteTool); ok {
-		wt.Files = fs
-	}
-	if et, ok := r.ToolRegistry["edit"].(*tools.EditTool); ok {
-		et.Files = fs
-	}
-}
-
 // Files returns this resolve's shared file-state tracker, or nil when the
 // registry has no file tools (chat/play/--no-tools). The accessor exists so a
-// host can hand the SAME tracker to the next rebuild without reaching into the
-// registry itself.
+// host can hand the SAME tracker to the next rebuild via SessionToolDeps.Files
+// without reaching into the registry itself.
 func (r *Resolved) Files() *tools.FileState {
 	if r == nil || r.ToolRegistry == nil {
 		return nil
@@ -2046,23 +2021,6 @@ func (r *Resolved) Files() *tools.FileState {
 		return rt.Files
 	}
 	return nil
-}
-
-// UseMemory keeps a session's long-lived memory stores across a tool rebuild.
-//
-// Same rule as UseTasks, and the same reason: the injected block, the /memory
-// pane, and the model's own writes all read the stores bound at session build.
-// Adopting a rebuild's freshly-minted ones would point the tool at stores
-// nothing else renders — memory would appear to work, and every write would
-// land where no surface is looking. A rebuild fires on any extension policy
-// assertion and on entering plan mode, so this is not a corner case.
-func (r *Resolved) UseMemory(mt *tools.MemoryTool) {
-	if r == nil || mt == nil {
-		return
-	}
-	if _, ok := r.ToolRegistry["memory"]; ok {
-		r.ToolRegistry["memory"] = mt
-	}
 }
 
 // SetAsker wires the front-end question channel into the registered
@@ -2350,18 +2308,22 @@ func BuildToolRegistry(args Args, approval permission.ApprovalMode, cwd string, 
 	if !HasBaseWorkspaceTools(args) {
 		return core.Registry{}
 	}
+	deps := args.toolDeps()
 	// One FileState shared by read/write/edit: the point is that an edit can ask
 	// what a READ saw, so three separate trackers would answer nothing. Survives
-	// tool rebuilds via Resolved.UseFiles — a rebuild minting a fresh one would
-	// silently forget every file the model had read, and the staleness note
+	// tool rebuilds via SessionToolDeps.Files — a rebuild minting a fresh one
+	// would silently forget every file the model had read, and the staleness note
 	// would start claiming files were never read at all.
-	files := tools.NewFileState()
+	files := deps.Files
+	if files == nil {
+		files = tools.NewFileState()
+	}
 	// One warner shared by write and edit, so the session's single nudge is single
 	// across BOTH tools rather than once each. Silent until the build enables it,
 	// which happens only where the ticket write tools survived pruning.
 	ticketWarner := &tools.TicketEditWarner{}
 	all := map[string]core.Tool{
-		"read":         &tools.ReadTool{CWD: cwd, Sandbox: sandbox, SupportsVision: visionCapable, Files: files},
+		"read":         &tools.ReadTool{CWD: cwd, Sandbox: sandbox, SupportsVision: visionCapable, Files: files, OutsideData: deps.OutsideData},
 		"write":        &tools.WriteTool{CWD: cwd, Sandbox: sandbox, Files: files, Tickets: ticketWarner},
 		"edit":         &tools.EditTool{CWD: cwd, Sandbox: sandbox, Files: files, Tickets: ticketWarner},
 		"bash":         &tools.BashTool{CWD: cwd, Sandbox: sandbox, Env: map[string]string{"TERVA_HOME": config.TervaHome()}, Runner: bashRunner(cwd, sandbox)},
@@ -2381,7 +2343,7 @@ func BuildToolRegistry(args Args, approval permission.ApprovalMode, cwd string, 
 		// terva's own session store and reads one bounded meta row per listed
 		// row, so there is nothing for a read policy to bound.
 		"session_list":      &tools.SessionListTool{TervaHome: config.TervaHome(), CWD: cwd},
-		"ask_user_question": &tools.AskUserTool{},
+		"ask_user_question": &tools.AskUserTool{Asker: deps.Asker},
 	}
 	// A --team-socket run asks through the Talkoot bridge's ask_user_question,
 	// which carries the same text and puts the card in the talkoot's inbox.
@@ -2396,7 +2358,11 @@ func BuildToolRegistry(args Args, approval permission.ApprovalMode, cwd string, 
 	// the worktree tools used when they were folded in. A bind failure is not
 	// fatal — the store falls back to in-memory, so a session still runs.
 	if !args.NoMemory {
-		if mt := newMemoryTool(cwd); mt != nil {
+		mt := deps.Memory
+		if mt == nil {
+			mt = newMemoryTool(cwd)
+		}
+		if mt != nil {
 			all["memory"] = mt
 		}
 	}
@@ -2440,6 +2406,15 @@ func BuildToolRegistry(args Args, approval permission.ApprovalMode, cwd string, 
 	// ledger.
 	if !args.NoTicket && tools.TicketStoreAvailable(cwd) && config.TicketsEnabled(cwd) {
 		actorID, actorName := ticketActor()
+		// The card hangs off the core so every write here can invalidate it.
+		// Its Session func arrives from the host, because a session id is not
+		// known at build time and changes on resume, fork, and new. Rebuilding
+		// passes the session's existing card via SessionToolDeps.TicketCard so
+		// the ephemeral tail and write tools keep sharing one instance.
+		card := deps.TicketCard
+		if card == nil {
+			card = &tools.TicketCard{CWD: cwd}
+		}
 		tc := &tools.TicketCore{
 			CWD:       cwd,
 			ActorID:   actorID,
@@ -2447,12 +2422,7 @@ func BuildToolRegistry(args Args, approval permission.ApprovalMode, cwd string, 
 			// Non-empty inside a swarm child, which is what lets the write tools
 			// refuse a closure a sub-agent may not make.
 			SubagentID: swarmAgentID(),
-			// The card hangs off the core so every write here can invalidate it.
-			// Its Session func arrives from the host, because a session id is not
-			// known at build time and changes on resume, fork, and new. Until a
-			// host sets it the card renders nothing, which is the right answer for
-			// a run that has no session to speak of.
-			Card: &tools.TicketCard{CWD: cwd},
+			Card:       card,
 		}
 		// The card resolves its store through the core, so it follows a
 		// ticket_store switch instead of always rendering the workspace store.
@@ -2520,6 +2490,7 @@ func BuildToolRegistry(args Args, approval permission.ApprovalMode, cwd string, 
 		all["ticket_init"] = &tools.TicketInitTool{
 			CWD:          cwd,
 			AgentActorID: "agent:terva/" + strings.ReplaceAll(strings.ToLower(persona), " ", "-"),
+			Asker:        deps.Asker,
 		}
 	}
 	// Build-tag-gated optional built-ins (terva_scripting's code_execution,
@@ -2534,23 +2505,36 @@ func BuildToolRegistry(args Args, approval permission.ApprovalMode, cwd string, 
 	}
 	// Recognized built-in tool names, captured BEFORE the plan-mode prune below
 	// so a --tools entry for a tool that plan mode legitimately drops (write,
-	// bash, …) isn't mistaken for a typo. skill and activate_tools are added to
-	// the registry by the caller after this --tools filter, so they count as
-	// recognized here too. Backs the unknown-name warning at the bottom.
-	recognized := make(map[string]bool, len(all)+2)
+	// bash, …) isn't mistaken for a typo. Stage-2 tools registered by Resolve
+	// after this --tools filter (skill, activate_tools, advisor, deliver_result,
+	// and the task board tools) count as recognized here too. Backs the
+	// unknown-name warning at the bottom.
+	stage2Builtins := []string{
+		"skill",
+		"activate_tools",
+		tools.AdvisorToolName,
+		"deliver_result",
+		"task_list",
+		"task_create",
+		"task_update",
+		"task_archive",
+	}
+	recognized := make(map[string]bool, len(all)+len(stage2Builtins))
 	for name := range all {
 		recognized[name] = true
 	}
-	recognized["skill"] = true
-	recognized["activate_tools"] = true
+	for _, name := range stage2Builtins {
+		recognized[name] = true
+	}
 	// Plan mode promises read-only: mutating tools don't enter the
 	// registry at all (the model shouldn't even see them), with the
 	// confirm gate as the backstop for anything that arrives later.
 	// Interactive tools (ask_user_question) are kept: asking the user
 	// is exactly what plan mode wants when requirements are unclear.
 	if approval == permission.ApprovalPlan {
-		for name := range all {
-			if !permissions.IsReadOnly(name) && !permissions.IsInteractive(name) {
+		for name, t := range all {
+			meta := core.PermissionMetaOf(t)
+			if !meta.ReadOnly && !meta.Interactive {
 				delete(all, name)
 			}
 		}

@@ -1,5 +1,3 @@
-//go:build terva_acp
-
 package acp
 
 import (

@@ -34,3 +34,30 @@ func SessionSummariesFromInfos(infos []ctrlproto.SessionInfo) []session.SessionS
 	}
 	return out
 }
+
+// ArchivedSessionsFromInfos maps the archive group's wire view back onto the
+// session picker's native archived row type so local and attach modes share
+// the exact same wire-backed listing.
+func ArchivedSessionsFromInfos(infos []ctrlproto.ArchivedSessionInfo) []session.ArchivedSession {
+	out := make([]session.ArchivedSession, 0, len(infos))
+	for _, in := range infos {
+		started, _ := time.Parse(time.RFC3339, in.Started)
+		archivedAt, _ := time.Parse(time.RFC3339, in.ArchivedAt)
+		out = append(out, session.ArchivedSession{
+			SessionSummary: session.SessionSummary{
+				Started:       started,
+				Model:         in.Model,
+				Provider:      in.Provider,
+				MessageCount:  in.MessageCount,
+				TotalCost:     in.TotalCost,
+				Title:         in.Title,
+				FirstUserText: in.Preview,
+			},
+			ID:         in.ID,
+			ArchivedAt: archivedAt,
+			Bytes:      in.Bytes,
+			Original:   in.Original,
+		})
+	}
+	return out
+}

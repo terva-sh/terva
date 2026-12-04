@@ -94,6 +94,9 @@ type ReadTool struct {
 	dedupEpoch uint64
 }
 
+// SetSandbox replaces the sandbox ReadTool checks reads against.
+func (t *ReadTool) SetSandbox(s *Sandbox) { t.Sandbox = s }
+
 // dedupHit records (key, hash) for the given transcript epoch and
 // reports whether this exact content was already returned within the same
 // epoch (so it's still in the model's context). A change of epoch — a

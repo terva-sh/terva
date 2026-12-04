@@ -14,6 +14,8 @@ package modes
 // at the right priority position.
 
 import (
+	"context"
+
 	"terva.sh/terva/packages/agent/modes/dialogs"
 	"terva.sh/terva/packages/tui"
 )
@@ -490,8 +492,23 @@ func (i *Interactive) buildOverlays() []overlayEntry {
 					i.closeExtPanel()
 					return false
 				}
-				if i.cfg.Extensions != nil {
-					_ = i.cfg.Extensions.SendPanelKey(i.extPanel.Ext(), i.extPanel.ID(), panelKeyName(k), panelKeyText(k))
+				i.mu.Lock()
+				sid := i.carrierPanelSurface
+				if sid == "" && i.extPanel.Ext() != "" && i.extPanel.ID() != "" {
+					sid = carrierExtPanelPrefix + i.extPanel.Ext() + ":" + i.extPanel.ID()
+				}
+				i.mu.Unlock()
+				if c := i.cfg.Carrier; c != nil && sid != "" {
+					i.enqueueExtPanelAction(extPanelAction{
+						carrier: c,
+						sess:    i.carrierSession(),
+						sid:     sid,
+						action:  "key",
+						args: map[string]string{
+							"key":  panelKeyName(k),
+							"text": panelKeyText(k),
+						},
+					})
 				}
 				return false
 			},
@@ -751,17 +768,76 @@ func (i *Interactive) buildOverlays() []overlayEntry {
 	}
 }
 
+// extPanelAction is one queued extension-panel SurfaceAction ("key" or "close").
+type extPanelAction struct {
+	carrier Carrier
+	sess    string
+	sid     string
+	action  string
+	args    map[string]string
+}
+
+// enqueueExtPanelAction appends an extension-panel SurfaceAction to a per-TUI
+// FIFO queue and ensures a single worker goroutine drains it sequentially.
+// Serializing prevents rapid keystrokes or a trailing Esc/Ctrl+C close from
+// racing each other onto the extension out of order while keeping the main TUI
+// loop non-blocking.
+func (i *Interactive) enqueueExtPanelAction(act extPanelAction) {
+	if act.carrier == nil || act.sid == "" {
+		return
+	}
+	i.extPanelQueueMu.Lock()
+	i.extPanelQueue = append(i.extPanelQueue, act)
+	if i.extPanelQueueRunning {
+		i.extPanelQueueMu.Unlock()
+		return
+	}
+	i.extPanelQueueRunning = true
+	i.extPanelQueueMu.Unlock()
+
+	go i.drainExtPanelActions()
+}
+
+func (i *Interactive) drainExtPanelActions() {
+	for {
+		i.extPanelQueueMu.Lock()
+		if len(i.extPanelQueue) == 0 {
+			i.extPanelQueueRunning = false
+			i.extPanelQueueMu.Unlock()
+			return
+		}
+		act := i.extPanelQueue[0]
+		i.extPanelQueue[0] = extPanelAction{}
+		i.extPanelQueue = i.extPanelQueue[1:]
+		if len(i.extPanelQueue) == 0 {
+			i.extPanelQueue = nil
+		}
+		i.extPanelQueueMu.Unlock()
+
+		_ = act.carrier.SurfaceAction(context.Background(), act.sess, act.sid, act.action, act.args)
+	}
+}
+
 // closeExtPanel notifies the owning extension and closes the panel.
 // Shared by the Ctrl+C and Esc paths. Locked because the carrier pump may
-// mirror/close the same overlay from its own goroutine; SendPanelClose runs
-// outside the lock (it may block on the extension).
+// mirror/close the same overlay from its own goroutine; the close action runs
+// off-lock on the serialized panel queue so preceding keystrokes finish first.
 func (i *Interactive) closeExtPanel() {
 	i.mu.Lock()
 	ext, id := i.extPanel.Ext(), i.extPanel.ID()
+	sid := i.carrierPanelSurface
+	if sid == "" && ext != "" && id != "" {
+		sid = carrierExtPanelPrefix + ext + ":" + id
+	}
 	i.extPanel.Close()
 	i.carrierPanelSurface = ""
 	i.mu.Unlock()
-	if i.cfg.Extensions != nil {
-		_ = i.cfg.Extensions.SendPanelClose(ext, id)
+	if c := i.cfg.Carrier; c != nil && sid != "" {
+		i.enqueueExtPanelAction(extPanelAction{
+			carrier: c,
+			sess:    i.carrierSession(),
+			sid:     sid,
+			action:  "close",
+		})
 	}
 }

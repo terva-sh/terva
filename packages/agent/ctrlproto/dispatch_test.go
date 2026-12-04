@@ -273,6 +273,24 @@ func (r *recorder) TimerList(_ context.Context) (TimersResult, error) {
 	return TimersResult{}, nil
 }
 
+// --- GoalController ---
+func (r *recorder) GoalStart(_ context.Context, sess string, p GoalStartParams) (GoalResult, error) {
+	r.note("GoalStart", sess, p)
+	return GoalResult{}, nil
+}
+func (r *recorder) GoalStop(_ context.Context, sess string) (GoalResult, error) {
+	r.note("GoalStop", sess, nil)
+	return GoalResult{}, nil
+}
+func (r *recorder) GoalResume(_ context.Context, sess string) (GoalResult, error) {
+	r.note("GoalResume", sess, nil)
+	return GoalResult{}, nil
+}
+func (r *recorder) GoalGet(_ context.Context, sess string) (GoalResult, error) {
+	r.note("GoalGet", sess, nil)
+	return GoalResult{}, nil
+}
+
 // --- WorkflowsController ---
 func (r *recorder) WorkflowRuns(_ context.Context) ([]WorkflowRunInfo, error) {
 	r.note("WorkflowRuns", "", nil)
@@ -607,6 +625,38 @@ func (r *recorder) WorldsCreateCharacter(_ context.Context, p WorldsCreateCharac
 	r.note("WorldsCreateCharacter", "", p)
 	return WorldsCreateCharacterResult{}, nil
 }
+func (r *recorder) Jail(_ context.Context, p SandboxJailParams) (SandboxJailResult, error) {
+	r.note("Jail", "", p)
+	return SandboxJailResult{}, nil
+}
+func (r *recorder) Unjail(_ context.Context, p SandboxUnjailParams) (SandboxUnjailResult, error) {
+	r.note("Unjail", "", p)
+	return SandboxUnjailResult{}, nil
+}
+func (r *recorder) ListSkills(_ context.Context, sess string) (SkillsListResult, error) {
+	r.note("ListSkills", sess, nil)
+	return SkillsListResult{}, nil
+}
+func (r *recorder) ReloadSkills(_ context.Context, sess string) (SkillsReloadResult, error) {
+	r.note("ReloadSkills", sess, nil)
+	return SkillsReloadResult{}, nil
+}
+func (r *recorder) ReloadSkillsPrompt(_ context.Context, sess string) (SkillsReloadPromptResult, error) {
+	r.note("ReloadSkillsPrompt", sess, nil)
+	return SkillsReloadPromptResult{}, nil
+}
+func (r *recorder) ReadLogTail(_ context.Context, p LogsTailParams) (LogsTailResult, error) {
+	r.note("ReadLogTail", "", p)
+	return LogsTailResult{}, nil
+}
+func (r *recorder) InvokeExtensionCommand(_ context.Context, sess string, p ExtInvokeParams) (ExtInvokeResult, error) {
+	r.note("InvokeExtensionCommand", sess, p)
+	return ExtInvokeResult{}, nil
+}
+func (r *recorder) ReloadExtensions(_ context.Context, sess string) (ExtReloadResult, error) {
+	r.note("ReloadExtensions", sess, nil)
+	return ExtReloadResult{}, nil
+}
 func (r *recorder) CardGroupsList(context.Context) (CardGroupsResult, error) {
 	r.note("CardGroupsList", "", nil)
 	return CardGroupsResult{}, nil
@@ -805,6 +855,10 @@ func dispatchCases() []dispatchCase {
 		{MethodWorkflowsGet, WorkflowGetParams{ID: "wf_abc123"}, "WorkflowRun", WorkflowGetParams{ID: "wf_abc123"}},
 
 		{MethodTimersList, nil, "TimerList", nil},
+		{MethodGoalStart, GoalStartParams{Objective: "ship it", Check: "@ci", MaxTime: "4h"}, "GoalStart", GoalStartParams{Objective: "ship it", Check: "@ci", MaxTime: "4h"}},
+		{MethodGoalStop, nil, "GoalStop", nil},
+		{MethodGoalResume, nil, "GoalResume", nil},
+		{MethodGoalGet, nil, "GoalGet", nil},
 
 		// --- talkoot: eight verbs on one controller, and the id rides params
 		// rather than the frame's sess. The four pairs with the same shape are
@@ -894,6 +948,16 @@ func dispatchCases() []dispatchCase {
 			"SecretsForget", SecretsForgetParams{Scope: "conn:discord-ext", Purge: true}},
 
 		{MethodReplayState, nil, "ReplayState", nil},
+
+		// --- sandbox, skills, log tail, and extension host ---
+		{MethodSandboxJail, SandboxJailParams{Always: true}, "Jail", SandboxJailParams{Always: true}},
+		{MethodSandboxUnjail, SandboxUnjailParams{Always: true}, "Unjail", SandboxUnjailParams{Always: true}},
+		{MethodSkillsList, nil, "ListSkills", nil},
+		{MethodSkillsReload, nil, "ReloadSkills", nil},
+		{MethodSkillsReloadPrompt, nil, "ReloadSkillsPrompt", nil},
+		{MethodLogsTail, LogsTailParams{Kind: "ext", Name: "demo"}, "ReadLogTail", LogsTailParams{Kind: "ext", Name: "demo"}},
+		{MethodExtensionsInvoke, ExtInvokeParams{Name: "todo", Args: "list"}, "InvokeExtensionCommand", ExtInvokeParams{Name: "todo", Args: "list"}},
+		{MethodExtensionsReload, nil, "ReloadExtensions", nil},
 	}
 	// The mandatory WorkspaceService surface runs through the same assertions;
 	// see dispatch_mandatory_test.go for why its singleton arms still need them.
@@ -979,6 +1043,8 @@ func TestDispatchForwardsTheFrameSession(t *testing.T) {
 		"Surfaces": true, "Surface": true, "SurfaceAction": true,
 		"Models": true, "SwitchModel": true, "ReplayControl": true,
 		"SharedFiles": true, "SharedFileFetch": true,
+		"ListSkills": true, "ReloadSkills": true, "ReloadSkillsPrompt": true,
+		"InvokeExtensionCommand": true, "ReloadExtensions": true,
 	}
 	for _, tc := range dispatchCases() {
 		if !sessionScoped[tc.want] {

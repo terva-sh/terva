@@ -286,6 +286,10 @@ type Args struct {
 	// use its curated integrations but never reach the host filesystem/shell.
 	NoWorkspaceTools bool
 	Tools            []string
+	// ToolDeps carries optional caller-owned long-lived stores, host channels,
+	// and status hooks into Resolve so built-in tools construct bound on both
+	// first build and rebuild. Nil on fresh/headless resolves.
+	ToolDeps *SessionToolDeps
 	// Experience is a meta-mode that reframes the harness away from coding:
 	// "" (normal), "chat" (pure conversation — no tools), or "play" (act in a
 	// simulated world — built-in coding tools off, extension/MCP tools kept).

@@ -65,7 +65,7 @@ func TestToolGenerationReclassifiesSameName(t *testing.T) {
 				if state != "removed" {
 					r.MergeExtensionTools(generationSource{[]ExtensionToolInfo{info}})
 				}
-				r.PublishTools(ag, gate)
+				r.PublishTools(ag, nil, gate, nil)
 				ctx, _, exists := ag.ToolForCall(context.Background(), "echo")
 				wantExists := state != "removed" && (mode != permission.ApprovalPlan || state == "read")
 				if exists != wantExists {

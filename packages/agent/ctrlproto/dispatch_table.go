@@ -491,6 +491,21 @@ var dispatch = map[Method]handler{
 		return c.TimerList(ctx)
 	}),
 
+	// ------------------------------------------------------------------------ goal
+
+	MethodGoalStart: ask(noGoals, func(c GoalController, ctx context.Context, f Frame, p GoalStartParams) (GoalResult, error) {
+		return c.GoalStart(ctx, f.Sess, p)
+	}),
+	MethodGoalStop: get(noGoals, func(c GoalController, ctx context.Context, f Frame) (GoalResult, error) {
+		return c.GoalStop(ctx, f.Sess)
+	}),
+	MethodGoalResume: get(noGoals, func(c GoalController, ctx context.Context, f Frame) (GoalResult, error) {
+		return c.GoalResume(ctx, f.Sess)
+	}),
+	MethodGoalGet: get(noGoals, func(c GoalController, ctx context.Context, f Frame) (GoalResult, error) {
+		return c.GoalGet(ctx, f.Sess)
+	}),
+
 	// ----------------------------------------------------------------- shared files
 
 	MethodSharedList: get(noShared, func(c SharedFilesController, ctx context.Context, f Frame) (SharedFilesResult, error) {
@@ -737,5 +752,29 @@ var dispatch = map[Method]handler{
 	}),
 	MethodTalkootDiscard: act(noTalkoot, func(c TalkootController, ctx context.Context, f Frame, p TalkootRef) error {
 		return c.DiscardTalkootDraft(ctx, p)
+	}),
+	MethodSandboxJail: ask(noSandbox, func(c SandboxController, ctx context.Context, f Frame, p SandboxJailParams) (SandboxJailResult, error) {
+		return c.Jail(ctx, p)
+	}),
+	MethodSandboxUnjail: ask(noSandbox, func(c SandboxController, ctx context.Context, f Frame, p SandboxUnjailParams) (SandboxUnjailResult, error) {
+		return c.Unjail(ctx, p)
+	}),
+	MethodSkillsList: get(noSkills, func(c SkillsController, ctx context.Context, f Frame) (SkillsListResult, error) {
+		return c.ListSkills(ctx, f.Sess)
+	}),
+	MethodSkillsReload: get(noSkills, func(c SkillsController, ctx context.Context, f Frame) (SkillsReloadResult, error) {
+		return c.ReloadSkills(ctx, f.Sess)
+	}),
+	MethodSkillsReloadPrompt: get(noSkills, func(c SkillsController, ctx context.Context, f Frame) (SkillsReloadPromptResult, error) {
+		return c.ReloadSkillsPrompt(ctx, f.Sess)
+	}),
+	MethodLogsTail: ask(noLogs, func(c LogTailController, ctx context.Context, f Frame, p LogsTailParams) (LogsTailResult, error) {
+		return c.ReadLogTail(ctx, p)
+	}),
+	MethodExtensionsInvoke: ask(noExtHost, func(c ExtensionsHostController, ctx context.Context, f Frame, p ExtInvokeParams) (ExtInvokeResult, error) {
+		return c.InvokeExtensionCommand(ctx, f.Sess, p)
+	}),
+	MethodExtensionsReload: get(noExtHost, func(c ExtensionsHostController, ctx context.Context, f Frame) (ExtReloadResult, error) {
+		return c.ReloadExtensions(ctx, f.Sess)
 	}),
 }

@@ -30,14 +30,16 @@ var registeredElsewhere = map[string]string{
 	"task_archive":   "Resolve's task-tool block",
 	"activate_tools": "Resolve, iff LazyTools",
 	"deliver_result": "Resolve, swarm children carrying a deliverable schema",
+	"advisor":        "Resolve, iff the user file names an advisor model that resolves with a credential, in a host session",
 	"generate_image": "BuildToolRegistry, gated on a configured imagegen backend",
-	// The workspace host's injectExtraTools set (workspace_session.go) — the
-	// only registrant of all of these.
+	// The workspace host's injectExtraTools set (workspace_session.go) — for
+	// tools whose types live in packages/agent/tools. Tools defined directly in
+	// package workspace (goal, world_note, world_reveal) register their
+	// PermissionMeta in workspace's init() and are covered by
+	// packages/agent/workspace/workspace_toolmeta_test.go.
 	"swarm_spawn":        "workspace injectExtraTools, iff auto-swarm enabled",
 	"actor_spawn":        "workspace injectExtraTools (play sessions)",
 	"raati_convene":      "workspace injectExtraTools",
-	"world_note":         "workspace injectExtraTools (--play only)",
-	"world_reveal":       "workspace injectExtraTools (--play only)",
 	"terva_restart":      "workspace injectExtraTools, iff relaunch enabled",
 	"terva_arm_restart":  "workspace injectExtraTools, iff relaunch enabled",
 	"chat_send_image":    "workspace injectExtraTools, iff a chat bridge is bound",

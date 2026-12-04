@@ -2,7 +2,10 @@ package workspace
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"terva.sh/terva/packages/agent/build"
 	"terva.sh/terva/packages/agent/ctrlproto"
@@ -66,4 +69,66 @@ func TestWorkspaceSandboxShared(t *testing.T) {
 	if bash.Sandbox.Locked() {
 		t.Fatal("unlocking Workspace.Sandbox() did not unjail the session's bash tool")
 	}
+}
+
+// TestWorkspaceSandboxBroadcastsOnPersistenceError verifies that Jail/Unjail
+// still publish surface_updated("permissions") to subscribers when the live
+// sandbox toggles but Always persistence fails (e.g. corrupt unjailed.json).
+func TestWorkspaceSandboxBroadcastsOnPersistenceError(t *testing.T) {
+	home := testsupport.TempDir(t)
+	t.Setenv("TERVA_HOME", home)
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	cwd := testsupport.TempDir(t)
+	args := build.Args{Provider: "openai", Model: "gpt-5", CWD: cwd, NoExt: true, NoMCP: true}
+
+	w, err := NewWorkspace(args, "test")
+	if err != nil {
+		t.Fatalf("NewWorkspace: %v", err)
+	}
+	defer w.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch, err := w.Subscribe(ctx, ctrlproto.AddrWorkspace)
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+
+	waitPermUpdate := func(label string) {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case ev := <-ch:
+				if ev.Type == ctrlproto.EventSurfaceUpdated && ev.SurfaceID == "permissions" {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("%s: timed out waiting for surface_updated(permissions)", label)
+			}
+		}
+	}
+
+	// Corrupt unjailed.json so both Unjail(Always:true) and Jail(Always:true)
+	// fail persistence after toggling the live sandbox.
+	if err := os.WriteFile(filepath.Join(home, "unjailed.json"), []byte("{corrupt"), 0o600); err != nil {
+		t.Fatalf("write corrupt unjailed.json: %v", err)
+	}
+
+	w.Sandbox().Lock()
+	if _, err := w.Unjail(ctx, ctrlproto.SandboxUnjailParams{Always: true}); err == nil {
+		t.Fatal("Unjail(Always:true) unexpectedly succeeded with corrupt unjailed.json")
+	}
+	if w.Sandbox().Locked() {
+		t.Fatal("Unjail did not unlock live sandbox")
+	}
+	waitPermUpdate("Unjail(Always:true)")
+
+	if _, err := w.Jail(ctx, ctrlproto.SandboxJailParams{Always: true}); err == nil {
+		t.Fatal("Jail(Always:true) unexpectedly succeeded with corrupt unjailed.json")
+	}
+	if !w.Sandbox().Locked() {
+		t.Fatal("Jail did not lock live sandbox")
+	}
+	waitPermUpdate("Jail(Always:true)")
 }

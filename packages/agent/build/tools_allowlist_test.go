@@ -68,13 +68,14 @@ func TestBuildToolRegistryWarnsUnknownTools(t *testing.T) {
 		t.Errorf("expected an unknown-tool note naming edt, got %q", out)
 	}
 
-	// skill is added to the registry by the caller AFTER this --tools filter, so
-	// listing it must not read as a typo.
+	// Stage-2 built-ins added by Resolve AFTER this --tools filter must not
+	// read as typos when named in --tools.
+	stage2 := []string{"skill", "activate_tools", "advisor", "deliver_result", "task_list", "task_create", "task_update", "task_archive"}
 	out = captureStderr(t, func() {
-		BuildToolRegistry(Args{Tools: []string{"read", "skill"}}, permission.ApprovalWorkspace, cwd, nil, "", "", false, nil)
+		BuildToolRegistry(Args{Tools: append([]string{"read"}, stage2...)}, permission.ApprovalWorkspace, cwd, nil, "", "", false, nil)
 	})
 	if strings.Contains(out, "unknown") {
-		t.Errorf("--tools skill must not warn (skill is added by the caller), got %q", out)
+		t.Errorf("--tools with Stage-2 built-ins must not warn, got %q", out)
 	}
 
 	// write is a real tool name that plan mode drops — not a typo, so no warning.

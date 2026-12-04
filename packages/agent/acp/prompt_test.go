@@ -1,5 +1,3 @@
-//go:build terva_acp
-
 package acp
 
 // promptToProvider is the whole client -> terva half of the ACP translation

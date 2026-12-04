@@ -4,7 +4,7 @@ import { t, tn } from '../../i18n'
 import { copyToClipboard, downloadExport, fileToBase64 } from '../../ui/browser'
 import { panelHref } from '../../ui/navlinks'
 import type { ClientLike } from '../../platform/ctrlproto/client'
-import type { SessionInfo, BackgroundView, BackgroundsListResult, CardView, DoctorProposal, DoctorResult, LoreView, SessionExport, Surface, UserPersonaView, UserPersonasListResult } from '../../platform/ctrlproto/types'
+import type { SessionInfo, BackgroundView, BackgroundsListResult, CardView, DoctorDecision, DoctorProposal, DoctorResult, LoreView, SessionExport, Surface, UserPersonaView, UserPersonasListResult } from '../../platform/ctrlproto/types'
 import { ModelPick } from './ModelPick'
 import { applyCardFields } from './cardraw'
 import { SessionDoctor } from './SessionDoctor'
@@ -340,7 +340,7 @@ export function Steering(props: {
     setEnrichSteer('')
     setError('')
   }
-  const runEnrich = (target: { ref: string; name: string }, decisions?: unknown[]) => {
+  const runEnrich = (target: { ref: string; name: string }, decisions?: DoctorDecision[]) => {
     setEnrich(target)
     setEnrichRunning(true)
     setError('')

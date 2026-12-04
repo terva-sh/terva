@@ -22,7 +22,6 @@ import (
 	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/modes"
 	"terva.sh/terva/packages/agent/permissions"
-	"terva.sh/terva/packages/agent/skills"
 	"terva.sh/terva/packages/agent/tools"
 	"terva.sh/terva/packages/agent/workspace"
 	"terva.sh/terva/packages/auth"
@@ -395,51 +394,9 @@ func runInteractiveCtrlproto(ctx context.Context, args build.Args, version strin
 		// route through the settings dialog; these honor the persisted values).
 		RecursiveFileSuggest: initialCfg.RecursiveFileSuggest,
 		RespectGitignore:     initialCfg.RespectGitignore,
-		// The workspace-shared sandbox: /jail + /unjail toggle it, the status
-		// bar reads its lock, and the local `!`-shell escape enforces it. Every
-		// session's file tools already point at this same object.
-		Sandbox: w.Sandbox(),
-		// Extension-bundled themes in the /settings theme picker (reads the
-		// current session's extension manager; nil pre-login).
+		// Extension-bundled themes in the /settings theme picker (client-only
+		// boundary: reads local theme JSON files on disk; nil pre-login).
 		ExtensionThemes: func() []tui.ThemeOption { return w.ExtensionThemes(iv.CarrierSessionID()) },
-		// Extension slash-commands, status segments, /context detail, panel
-		// input, and /reload-ext — resolved against whichever session the TUI
-		// is currently bound to (see carrierExtHost). Extension TOOLS already
-		// run daemon-side; this restores the interactive/command surface.
-		Extensions: workspace.NewCarrierExtHost(w, func() string { return iv.CarrierSessionID() }),
-		// /skills picker + /skill <name> priming + completions, resolved
-		// against the current session's skill tool. Skill EXECUTION is the
-		// model's daemon-side `skill` tool; these are the discovery/refresh
-		// reads the picker + autocomplete need.
-		SkillSnapshot: func() []*skills.Skill { return w.SkillSnapshot(iv.CarrierSessionID()) },
-		ReloadSkills:  func() []*skills.Skill { return w.ReloadSkills(iv.CarrierSessionID()) },
-		// /reload-skills: the same rescan, plus a system-prompt rebuild when the
-		// manifest changed. Flattened into the modes-local type so the TUI stays
-		// independent of the workspace package.
-		ReloadSkillsAndPrompt: func() modes.SkillReload {
-			st := w.ReloadSkillsAndPrompt(iv.CarrierSessionID())
-			return modes.SkillReload{
-				Available:     st.Available,
-				Added:         st.Added,
-				Removed:       st.Removed,
-				PromptRebuilt: st.PromptRebuilt,
-			}
-		},
-		SkillCompletions: func() []modes.SkillCompletion {
-			// VisibleSkills carries the built-ins and folds in the skills
-			// they shadowed, so a name lost to a higher tier is still
-			// completable — under its qualified spelling, which is the
-			// only form that resolves back to it. Completions answer
-			// "what resolves if I type it?", and `/skill handoff` has
-			// always reached the built-in, so leaving them out made the
-			// popup understate what was valid.
-			vis := skills.VisibleSkills(w.SessionSkills(iv.CarrierSessionID()))
-			out := make([]modes.SkillCompletion, 0, len(vis))
-			for _, sk := range vis {
-				out = append(out, modes.SkillCompletion{Name: sk.Ref(), Desc: sk.Description, Source: sk.Source, Hint: sk.ArgumentHint})
-			}
-			return out
-		},
 		// Update-available banner + changelog-on-upgrade overlay.
 		UpdateInfoChan: updateCh,
 		ChangelogChan:  changelogCh,
@@ -455,7 +412,6 @@ func runInteractiveCtrlproto(ctx context.Context, args build.Args, version strin
 		AutoSwarmEnabled:    initialCfg.AutoSwarmEnabled,
 		CWD:                 w.CWD(),
 		TervaHome:           config.TervaHome(),
-		AuthStore:           config.AuthStoreFor(),
 		Version:             version,
 		BootNotice:          bootNotice,
 		LoginNotice:         loginNotice,
@@ -563,7 +519,11 @@ func runInteractiveCtrlproto(ctx context.Context, args build.Args, version strin
 			return w.DeleteSession(ctx, build.SessionIDFromPath(path))
 		},
 		ListArchivedSessions: func() []session.ArchivedSession {
-			return session.ListArchivedSessions(config.TervaHome(), w.CWD())
+			infos, err := w.ArchivedSessions(ctx)
+			if err != nil {
+				return nil
+			}
+			return workspace.ArchivedSessionsFromInfos(infos)
 		},
 		RestoreArchivedSession: func(id string) error {
 			_, err := w.RestoreSession(ctx, ctrlproto.RestoreSessionParams{ID: id})
@@ -639,21 +599,8 @@ func runInteractiveCtrlproto(ctx context.Context, args build.Args, version strin
 		// re-render the system prompt for every open session, so /trust has
 		// nothing left to do — and must not tell the user to restart.
 		TrustAppliesLive: true,
-
-		// --- extension log viewer + config form ---
-		// In-process affordances the wire only flags (ExtensionInfo.HasLog/
-		// HasConfig): the log tail and the form schema/values are local disk
-		// reads, and the persist half writes the project config — same
-		// helpers the legacy entry wires. Only APPLYING a saved config to the
-		// running extension is daemon work, so that rides the extensions
-		// surface's "config" action (which the web client shares).
-		// The config form is NOT wired here any more: it rides the extensions
-		// surface, so the terminal reads and submits it exactly the way the
-		// browser does. Keeping a local-disk shortcut for the in-process case
-		// would be a second implementation of the same form — and the one that
-		// only ran here is precisely the one that would rot.
-		ReadLogTail: build.ReadLogTail,
 	})
+	iv.SetCarrierJailed(w.Sandbox().Locked())
 
 	// From here on the TUI owns the screen: route daemon diagnostics into the
 	// ext-notes block instead of stderr, which would corrupt the frame.
@@ -685,9 +632,3 @@ func peerRootJailNotice(posture string, sandbox *tools.Sandbox) string {
 	}
 	return posture
 }
-
-// carrierExtHost satisfies modes.ExtensionHost. Asserted here, not in the
-// workspace package: the assertion is what would force workspace to import
-// modes, and cli_ctrlproto.go is the composition root that bridges the two —
-// the same reason cli.go holds the modes.Carrier assertion.
-var _ modes.ExtensionHost = workspace.CarrierExtHost{}

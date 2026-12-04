@@ -164,6 +164,59 @@ func ToolEssential(t Tool) bool {
 	return false
 }
 
+// ToolPermissionMeta declares a tool's static permission classification for the
+// approval-mode ladder. A tool that does not implement ToolPermissionMetadata
+// fails closed with the zero value (foreign, mutating, not an editor, not
+// interactive, not plan-kept, not personal).
+//
+// Unstable: the permission-metadata contract carries no promise before 1.0.
+type ToolPermissionMeta struct {
+	// ReadOnly marks side-effect-free local reads and tools whose writes are
+	// confined to terva's own host-managed data dir ($TERVA_HOME). Auto-allowed
+	// in auto-edit and workspace; permitted in plan mode.
+	ReadOnly bool
+	// Builtin marks first-party tools trusted by workspace approval mode.
+	// First-party tools deliberately kept outside the trusted origin
+	// (generate_image, terva_restart, terva_arm_restart, watch) leave this
+	// false so workspace mode prompts for them as foreign.
+	Builtin bool
+	// PlanKeep marks side-effecting tools that plan mode still permits (such
+	// as advisor and Talkoot coordination envelopes). Unlike Interactive,
+	// deny and ask rules still stop them.
+	PlanKeep bool
+	// Edit marks file-editing tools auto-allowed in auto-edit mode (write/edit).
+	Edit bool
+	// Interactive marks tools whose only effect is asking the user
+	// (ask_user_question). Permitted in every mode, plan included, without
+	// prompting.
+	Interactive bool
+	// Personal marks tools whose every call a person must answer: no session
+	// grant and no classifier answers for the person (watch).
+	Personal bool
+}
+
+// ToolPermissionMetadata is an optional interface implemented by a Tool that
+// declares its static permission classification. Hosts and policy builders
+// consult it via PermissionMetaOf; tools that do not implement it fail closed
+// with the zero ToolPermissionMeta.
+//
+// Unstable: the permission-metadata contract carries no promise before 1.0.
+type ToolPermissionMetadata interface {
+	PermissionMeta() ToolPermissionMeta
+}
+
+// PermissionMetaOf returns t's declared ToolPermissionMeta, or the zero
+// (fail-closed) value when t is nil or does not implement
+// ToolPermissionMetadata.
+//
+// Unstable: the permission-metadata contract carries no promise before 1.0.
+func PermissionMetaOf(t Tool) ToolPermissionMeta {
+	if m, ok := t.(ToolPermissionMetadata); ok {
+		return m.PermissionMeta()
+	}
+	return ToolPermissionMeta{}
+}
+
 // Get looks up a tool by name.
 func (r Registry) Get(name string) (Tool, error) {
 	t, ok := r[name]

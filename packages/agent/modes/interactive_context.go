@@ -37,36 +37,45 @@ func (i *Interactive) slashContext() {
 }
 
 // buildContextExtensions renders the per-extension injected context (the
-// transparency view) as styled body lines for the Extensions tab.
+// transparency view) as styled body lines for the Extensions tab, fetched
+// from the daemon's context nodes so local TUI and `terva attach` match.
 func (i *Interactive) buildContextExtensions(th tui.Theme) []string {
-	if i.cfg.Extensions == nil {
-		if i.cfg.Carrier != nil {
-			// Extensions run daemon-side in ctrlproto mode; their injected-text
-			// detail has no surface yet (the byte totals are in the Overview).
-			return []string{th.FG256(th.Muted, "  "+i18n.T("extension context detail is not available over the control plane yet"))}
-		}
+	if i.cfg.Carrier == nil {
 		return []string{th.FG256(th.Muted, "  "+i18n.T("extensions are not enabled"))}
 	}
-	items := i.cfg.Extensions.ContextSnapshot()
-	if len(items) == 0 {
-		return []string{th.FG256(th.Muted, "  "+i18n.T("no extension is contributing context to the model"))}
-	}
+	sess := i.carrierSession()
 	var out []string
-	for _, it := range items {
-		head := it.Source
-		if it.Kind == "static" {
-			head = i18n.T("%s (system guidance)", head)
-		} else {
-			label := it.Label
-			if label == "" {
-				label = it.ID
+	appendNodes := func(nodes []ctrlproto.ContextNode, prefix, kind string) {
+		var walk func([]ctrlproto.ContextNode)
+		walk = func(list []ctrlproto.ContextNode) {
+			for _, n := range list {
+				if strings.HasPrefix(n.ID, prefix) {
+					head := n.Label
+					if kind == "static" {
+						head = i18n.T("%s (system guidance)", head)
+					} else {
+						head = i18n.T("%s (card)", head)
+					}
+					out = append(out, th.FG256(th.Accent, "  "+head))
+					for _, line := range strings.Split(strings.TrimRight(n.Content, "\n"), "\n") {
+						out = append(out, th.FG256(th.Muted, "    "+line))
+					}
+				}
+				if len(n.Children) > 0 {
+					walk(n.Children)
+				}
 			}
-			head = i18n.T("%s (card %q)", head, label)
 		}
-		out = append(out, th.FG256(th.Accent, "  "+head))
-		for _, line := range strings.Split(strings.TrimRight(it.Text, "\n"), "\n") {
-			out = append(out, th.FG256(th.Muted, "    "+line))
-		}
+		walk(nodes)
+	}
+	if sysNode, err := i.cfg.Carrier.Node(context.Background(), sess, "sys", "expand"); err == nil {
+		appendNodes(sysNode.Children, "sys/xg/", "static")
+	}
+	if xtNode, err := i.cfg.Carrier.Node(context.Background(), sess, "xt", "expand"); err == nil {
+		appendNodes(xtNode.Children, "xt/card/", "card")
+	}
+	if len(out) == 0 {
+		return []string{th.FG256(th.Muted, "  "+i18n.T("no extension is contributing context to the model"))}
 	}
 	return out
 }

@@ -1,22 +1,45 @@
 package modes
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/tui"
 )
 
+type fakeSkillsCarrier struct {
+	Carrier
+	reloadPrompt func() ctrlproto.SkillsReloadPromptResult
+}
+
+func (f *fakeSkillsCarrier) ListSkills(context.Context, string) (ctrlproto.SkillsListResult, error) {
+	return ctrlproto.SkillsListResult{}, nil
+}
+
+func (f *fakeSkillsCarrier) ReloadSkills(context.Context, string) (ctrlproto.SkillsReloadResult, error) {
+	return ctrlproto.SkillsReloadResult{}, nil
+}
+
+func (f *fakeSkillsCarrier) ReloadSkillsPrompt(context.Context, string) (ctrlproto.SkillsReloadPromptResult, error) {
+	return f.reloadPrompt(), nil
+}
+
 // newReloadSkillsInteractive is the smallest Interactive that can dispatch
-// /reload-skills: the handler only reads its config closure and writes a status
-// line.
-func newReloadSkillsInteractive(reload func() SkillReload) *Interactive {
+// /reload-skills: the handler calls ctrlproto.SkillsController on Carrier and
+// writes a status line.
+func newReloadSkillsInteractive(reload func() ctrlproto.SkillsReloadPromptResult) *Interactive {
+	var carrier Carrier
+	if reload != nil {
+		carrier = &fakeSkillsCarrier{reloadPrompt: reload}
+	}
 	return &Interactive{
 		turns: newTurnEngine(),
 		dirty: make(chan struct{}, 1),
 		cfg: InteractiveConfig{
-			Theme:                 tui.Dark,
-			ReloadSkillsAndPrompt: reload,
+			Theme:   tui.Dark,
+			Carrier: carrier,
 		},
 	}
 }
@@ -25,8 +48,8 @@ func newReloadSkillsInteractive(reload func() SkillReload) *Interactive {
 // hide a real cost they just paid, and leave the difference between a free
 // reload and an expensive one invisible.
 func TestReloadSkillsReportsTheRebuildItPaidFor(t *testing.T) {
-	i := newReloadSkillsInteractive(func() SkillReload {
-		return SkillReload{
+	i := newReloadSkillsInteractive(func() ctrlproto.SkillsReloadPromptResult {
+		return ctrlproto.SkillsReloadPromptResult{
 			Available:     12,
 			Added:         []string{"terva:sys-health"},
 			PromptRebuilt: true,
@@ -52,8 +75,8 @@ func TestReloadSkillsReportsTheRebuildItPaidFor(t *testing.T) {
 // The common authoring beat: edit a body, reload, retry. Nothing was added and
 // no cache was dropped, so the status must not claim a cost that was not paid.
 func TestReloadSkillsStaysQuietWhenNothingChanged(t *testing.T) {
-	i := newReloadSkillsInteractive(func() SkillReload {
-		return SkillReload{Available: 12}
+	i := newReloadSkillsInteractive(func() ctrlproto.SkillsReloadPromptResult {
+		return ctrlproto.SkillsReloadPromptResult{Available: 12}
 	})
 
 	i.runReloadSkills()
@@ -72,8 +95,8 @@ func TestReloadSkillsStaysQuietWhenNothingChanged(t *testing.T) {
 }
 
 func TestReloadSkillsReportsARemovedSkill(t *testing.T) {
-	i := newReloadSkillsInteractive(func() SkillReload {
-		return SkillReload{Available: 11, Removed: []string{"terva:sys-health"}, PromptRebuilt: true}
+	i := newReloadSkillsInteractive(func() ctrlproto.SkillsReloadPromptResult {
+		return ctrlproto.SkillsReloadPromptResult{Available: 11, Removed: []string{"terva:sys-health"}, PromptRebuilt: true}
 	})
 
 	i.runReloadSkills()
@@ -83,8 +106,7 @@ func TestReloadSkillsReportsARemovedSkill(t *testing.T) {
 	}
 }
 
-// A session with no skill source (--no-skill) must degrade to a note rather
-// than panic on the nil closure.
+// A session with no skill controller must degrade to a note rather than panic.
 func TestReloadSkillsWithoutASkillSourceDegrades(t *testing.T) {
 	i := newReloadSkillsInteractive(nil)
 

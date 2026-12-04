@@ -42,6 +42,9 @@ type SessionInspectTool struct {
 	Sandbox *Sandbox
 }
 
+// SetSandbox replaces the sandbox SessionInspectTool checks transcript paths against.
+func (t *SessionInspectTool) SetSandbox(s *Sandbox) { t.Sandbox = s }
+
 // sessionInspectArgs is the wire shape. Every optional field here is INERT at
 // its zero value, and that is load-bearing rather than incidental.
 //

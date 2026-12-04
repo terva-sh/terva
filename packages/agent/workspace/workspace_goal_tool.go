@@ -35,6 +35,13 @@ type goalTool struct{ s *wsSession }
 
 func (t *goalTool) Name() string { return "goal" }
 
+// PermissionMeta classifies goal as read-only and built-in: it records the
+// model's report (done, blocked, or wait) without touching files or granting
+// authority, so it runs unasked and stays available in plan mode.
+func (t *goalTool) PermissionMeta() core.ToolPermissionMeta {
+	return core.ToolPermissionMeta{ReadOnly: true, Builtin: true}
+}
+
 func (t *goalTool) Description() string {
 	return i18n.D("tool.goal.description", goalToolDesc)
 }

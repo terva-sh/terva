@@ -350,13 +350,14 @@ func TestNetworkIsOff(t *testing.T) {
 func TestNilSandboxFailsClosed(t *testing.T) {
 	s := newShell(t)
 	r := New(s.ws, nil)
-	if r.sb == nil {
+	sb := r.sb.Load()
+	if sb == nil {
 		t.Fatal("a runner built without a Sandbox has none")
 	}
-	if err := r.sb.CheckPath(filepath.Join(s.out, "w.txt")); err == nil {
+	if err := sb.CheckPath(filepath.Join(s.out, "w.txt")); err == nil {
 		t.Error("the fallback Sandbox lets a write outside its root through, so it is not locked")
 	}
-	if err := r.sb.CheckPath(filepath.Join(s.ws, "ok.txt")); err != nil {
+	if err := sb.CheckPath(filepath.Join(s.ws, "ok.txt")); err != nil {
 		t.Errorf("the fallback Sandbox refuses a write inside its root: %v", err)
 	}
 }

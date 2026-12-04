@@ -45,6 +45,12 @@ type worldNoteTool struct{ s *wsSession }
 
 func (t *worldNoteTool) Name() string { return "world_note" }
 
+// PermissionMeta classifies world_note as a trusted built-in tool (mutates
+// narrative lore state, so not read-only).
+func (t *worldNoteTool) PermissionMeta() core.ToolPermissionMeta {
+	return core.ToolPermissionMeta{Builtin: true}
+}
+
 func (t *worldNoteTool) Description() string {
 	// The world_reveal cross-reference is load-bearing: live play showed the
 	// director writing a fresh entry for a fact an existing entry already
@@ -158,6 +164,12 @@ func (t *worldNoteTool) Execute(_ context.Context, raw json.RawMessage, _ func(s
 type worldRevealTool struct{ s *wsSession }
 
 func (t *worldRevealTool) Name() string { return "world_reveal" }
+
+// PermissionMeta classifies world_reveal as a trusted built-in tool (mutates
+// narrative lore state, so not read-only).
+func (t *worldRevealTool) PermissionMeta() core.ToolPermissionMeta {
+	return core.ToolPermissionMeta{Builtin: true}
+}
 
 func (t *worldRevealTool) Description() string {
 	return i18n.D("tool.world_reveal.description", "A character learns a piece of world knowledge that has a target audience. Use this tool immediately when the scene shows a secret to a new person. The character joins the audience of the entry, and a later generation for that character can then use the knowledge. The tool records the moment. You can reveal an entry with a target audience only, because all the characters already know the knowledge that the world shares.")

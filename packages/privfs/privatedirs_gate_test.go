@@ -62,6 +62,7 @@ var exemptFromOwnerOnly = map[string]exemption{
 	filepath.Join("cmd", "terva-i18n-lint", "main.go"):                  {"rewrites locale files in the repo", 1},
 	filepath.Join("cmd", "terva-ste-lint", "baseline.go"):               {"writes the .ste baseline in the repo", 1},
 	filepath.Join("cmd", "terva-apidiff", "snapshot.go"):                {"writes the .api snapshots in the repo", 1},
+	filepath.Join("cmd", "terva-ctrlproto-gen", "main.go"):              {"writes generated ctrlproto Go/TS files in the repo", 1},
 	filepath.Join("examples", "extensions", "chat-loopback", "main.go"): {"example extension writing its own inbox", 1},
 }
 

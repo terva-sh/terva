@@ -71,16 +71,7 @@ const clientOnly: Record<string, string[]> = {
 // claim the test enforces in reverse too: if the type gains a mirror, the
 // entry must go.
 const notMirrored: Record<string, string> = {
-  Answer: 'ask answers are sent as literals, like every request payload',
-  AttachmentRef: 'a bare staged-file id, sent inline inside prompt params (like Image)',
-  AuthFlowRef: 'a single-field flow handle, echoed back inside auth params',
   Error: 'mirrored inline as Frame.error',
-  Image: 'a prompt attachment, sent inline inside prompt params',
-  RealizeWorld: 'mirrored inline as RealizeProposal.world',
-  Resolved: 'mirrored inline as WireEvent.resolved',
-  SharedFileRef: 'a bare share id, sent inline as shared.fetch params (like AttachmentRef)',
-  SideChatTurn: 'side chat is a TUI-only surface today; no web caller names it',
-  UserPersonaRef: 'a single-field ref, sent inline inside userpersonas params',
 
   // The tenants group is the `terva serve` SUPERVISOR's surface, and this
   // client talks to a workspace daemon — which serves those verbs nowhere and

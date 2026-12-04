@@ -46,6 +46,15 @@ type BashTool struct {
 	Runner ShellRunner
 }
 
+// SetSandbox replaces the sandbox BashTool checks commands against, and
+// forwards to Runner when the runner also implements SandboxBinder.
+func (t *BashTool) SetSandbox(s *Sandbox) {
+	t.Sandbox = s
+	if b, ok := t.Runner.(SandboxBinder); ok {
+		b.SetSandbox(s)
+	}
+}
+
 func (t *BashTool) runner() ShellRunner {
 	if t.Runner != nil {
 		return t.Runner

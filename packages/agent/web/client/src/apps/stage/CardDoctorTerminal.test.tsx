@@ -88,7 +88,7 @@ describe('a terminal doctor pass', () => {
     fireEvent.click(await screen.findByText('Save & ask again'))
 
     await waitFor(() => expect(client.sent('cards.doctor').length).toBe(2))
-    const second = (client.sent('cards.doctor')[1] as { params: Record<string, unknown> }).params
+    const second = client.sent('cards.doctor')[1].params
     expect(second.steer).toBe('try a harsher read')
     // The model override travels alongside it, empty here = the card's default.
     expect(second).toHaveProperty('provider')

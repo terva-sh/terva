@@ -16,6 +16,7 @@ import (
 	"terva.sh/terva/packages/agent/config"
 	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/extensions"
+	"terva.sh/terva/packages/agent/hooks"
 	"terva.sh/terva/packages/agent/imagegen"
 	"terva.sh/terva/packages/agent/lore"
 	"terva.sh/terva/packages/agent/modelreg"
@@ -56,6 +57,7 @@ type wsSession struct {
 	agent      *core.Agent
 	sess       *session.Session
 	gate       *permission.ConfirmGate // nil in pure-yolo (no confirmation needed)
+	hookEng    *hooks.Engine           // workspace hook engine, shared across tool-call doors and rebuilds
 	// policyNotice holds the permission-policy warnings not yet shown to a
 	// client, such as a project config that could not be parsed and so lost
 	// its deny rules. Guarded by mu. See setPolicyWarnings.
@@ -211,6 +213,10 @@ type wsSession struct {
 	swarmStallLoop  bool
 	swarmClock      func() time.Time
 	swarmStallAfter func() time.Duration
+	// swarmStepRoute is the host route and the ladder that a step to the next
+	// rung resolves against (workspace_swarm_step.go). Nil until swarm_spawn
+	// is wired, and no step runs while it is nil.
+	swarmStepRoute atomic.Pointer[tools.StepUpRoute]
 
 	// sidechat holds this session's open /btw snapshots — frozen system + msgs
 	// + client, keyed by an id minted at open. Guarded by its own mutex, and
@@ -323,7 +329,9 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 	}
 	s.setPolicyWarnings(warns)
 
-	r, err := build.Resolve(args, true)
+	resolveArgs := args
+	resolveArgs.ToolDeps = s.toolDeps()
+	r, err := build.Resolve(resolveArgs, true)
 	if err != nil && replayedPersona != "" {
 		// The session names a persona that no longer resolves — deleted from the
 		// user library, or in an extension bundle that is not loaded. Replaying it
@@ -340,10 +348,11 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 		// stays in exactly one place (build's own resolution, extension bundles
 		// and namespacing included). If the persona was NOT the problem the retry
 		// fails the same way, and the original error is what the caller sees.
-		retry := args
+		retry := resolveArgs
 		retry.Persona = w.args.Persona
 		if rr, rerr := build.Resolve(retry, true); rerr == nil {
-			args, r, err = retry, rr, nil
+			args.Persona = w.args.Persona
+			r, err = rr, nil
 			s.diag(fmt.Sprintf("note: %s", i18n.T(
 				"persona %q is no longer available, so this session opened with the default one instead; recreate it, or pick another, to change that",
 				replayedPersona)))
@@ -428,9 +437,6 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 		})
 		r.AdoptReadOnlySet(pol.ReadOnly)
 	}
-	// See workspace_toolchannels.go: these live on the tool INSTANCE, so the
-	// identical call has to run again on every rebuild.
-	s.bindResolvedChannels(&r)
 
 	// Per-session extensions, like ACP: each session owns its manager (own
 	// announced session, own host-tool dispatcher, own context), so concurrent
@@ -471,11 +477,6 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 	w.injectExtraTools(s, &r, args)
 	w.narrowMemberTools(id, &r)
 
-	// Re-point this session's file tools at the workspace-shared sandbox so
-	// /jail is one workspace-wide posture (and survives the rebuilds below),
-	// discarding the throwaway per-session sandbox Resolve just built.
-	r.UseSandbox(w.sandbox)
-
 	// Canonical tool-call ladder (hooks → gate → ext intercept), built before
 	// the agent because core.New requires it. The gate hands the call id
 	// straight to the confirmer (ConfirmWithCall), so no "current call" session
@@ -489,6 +490,7 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 		append(build.ExtensionFilters(w.ctx, extMgr), core.WithComponent(goalTurnGate{s: s}))...)
 	s.agent = ag
 	s.gate = gate
+	s.hookEng = hookEng
 	// The tool-refresh seam: a tool that changes what registration itself can
 	// offer (ticket_init provisioning a .tickets store) asks for the same
 	// re-resolve an extension reload gets, so the ten ticket_* tools land on the
@@ -821,14 +823,16 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 	// so the tool must exist to match.
 	if build.HasBaseWorkspaceTools(args) && config.AutoSwarmEnabled() {
 		cfg, _ := config.LoadConfig()
+		delegate := promptHoldsDelegate(r)
 		spawnTool := &tools.SwarmSpawnTool{
-			Swarm:           w.swarm,
-			Enabled:         config.AutoSwarmEnabled,
-			HostProvider:    r.Provider,
-			HostModel:       r.Model,
-			Tiers:           build.SwarmTierMap(cfg.SwarmTiers),
-			CheckRoute:      build.CheckTierRoute(s.cwd),
-			DefaultTier:     config.SwarmDefaultTier, // live, as Enabled is
+			Swarm:        w.swarm,
+			Enabled:      config.AutoSwarmEnabled,
+			HostProvider: r.Provider,
+			HostModel:    r.Model,
+			Tiers:        build.SwarmTierMap(cfg.SwarmTiers),
+			CheckRoute:   build.CheckTierRoute(s.cwd),
+			// Live, as Enabled is. The delegate fallback follows the prompt.
+			DefaultTier:     func() string { return tools.SpawnDefaultTier(config.SwarmDefaultTier(), delegate) },
 			PersonaResolver: build.ResolveDispatchPersona,
 			Personas:        build.DispatchablePersonaNames(),
 			Trusted:         w.Trusted, // live: a Trust/Untrust flip applies to the next spawn
@@ -856,21 +860,12 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 		// turn on a prompt that can never be answered.
 		spawnTool.ConfirmUntrusted = build.UntrustedSpawnConfirmer(s.gate)
 		r.ToolRegistry["swarm_spawn"] = spawnTool
-	}
-	// terva_status reports spend by sub-agents that are still RUNNING, which the
-	// session's delegated total cannot include (a child is booked only when its
-	// recap flushes). Bound here rather than in Resolve because the swarm belongs
-	// to the workspace, and bound on every rebuild for the same reason
-	// swarm_spawn is: a rebuilt registry mints a fresh StatusTool, and a status
-	// tool that silently lost its swarm would under-report during exactly the
-	// window this exists for.
-	//
-	// Not gated on AutoSwarmEnabled: agents dispatched manually through /swarm
-	// spend real money too, and a nil swarm reports nothing anyway.
-	// A read of a watcher's output or an outside event's file comes back
-	// inside the mark of outside data, in every session (TKT-01M7N389B).
-	if rt, ok := r.ToolRegistry["read"].(*tools.ReadTool); ok {
-		rt.OutsideData = w.outsideDataFile
+		s.setSwarmStepRoute(tools.StepUpRoute{
+			HostProvider: spawnTool.HostProvider,
+			HostModel:    spawnTool.HostModel,
+			Tiers:        spawnTool.Tiers,
+			CheckRoute:   spawnTool.CheckRoute,
+		})
 	}
 	// The watch tools: while the person's configuration turns session
 	// watchers on, in a session that holds no talkoot seat. A member has
@@ -885,17 +880,6 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 	// The goal tool, while the session's goal runs (workspace_goal_tool.go).
 	if s != nil && s.goalToolWanted(args) {
 		r.ToolRegistry["goal"] = &goalTool{s: s}
-	}
-	if st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool); ok {
-		if w.swarm != nil {
-			st.Swarm = w.swarm
-		}
-		// Bound only where this session can build swarm_spawn, and read at
-		// each call, as the spawn tool reads it. The report then names a
-		// default exactly when a spawn would use one.
-		if build.HasBaseWorkspaceTools(args) {
-			st.SwarmDefaultTier = sessionSwarmDefaultTier
-		}
 	}
 	// The model's World hands (Worlds W4b): the play director records world
 	// knowledge (world_note) and marks characters learning secrets
@@ -930,11 +914,13 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 	}
 	// raati_convene: convene a deliberation panel on a decisive question
 	// (docs/proposals/raati-deliberation.md). Opt-in via the user config's
-	// raati.convene_tool — a convening spends real sub-agent turns — and
-	// left unclassified in permissions so it always hits the approval gate.
-	// Base workspace sessions only (the skin-gate lesson: no deliberation
-	// tool inside --chat/--play). The Board hook mirrors the run onto the
-	// live raati pane, so an agent's deliberation is watchable.
+	// raati.convene_tool — a convening spends real sub-agent turns. Classified
+	// as a built-in (non-read-only) tool in permissions/permissions.go
+	// (decision 2026-07-27): auto-admitted in workspace mode once opted in,
+	// still approval-gated in ask/auto-edit and absent in plan mode. Base
+	// workspace sessions only (the skin-gate lesson: no deliberation tool
+	// inside --chat/--play). The Board hook mirrors the run onto the live
+	// raati pane, so an agent's deliberation is watchable.
 	if build.HasBaseWorkspaceTools(args) {
 		if cfg, _ := config.LoadConfig(); cfg.Raati.ConveneTool {
 			r.ToolRegistry["raati_convene"] = &tools.RaatiConveneTool{
@@ -1703,6 +1689,7 @@ func (s *wsSession) rebuildTools(reason string) {
 		return
 	}
 	args := s.argsSnapshot()
+	args.ToolDeps = s.toolDeps()
 	rr, err := build.Resolve(args, true)
 	if err != nil {
 		return
@@ -1718,35 +1705,8 @@ func (s *wsSession) rebuildTools(reason string) {
 	}
 	s.ws.injectExtraTools(s, &rr, args)
 	s.ws.narrowMemberTools(s.id, &rr)
-	// Keep the workspace-shared sandbox (and its live /jail state) across the
-	// rebuild — Resolve just minted a fresh unlocked one for the new tools.
-	rr.UseSandbox(s.ws.sandbox)
-	// Same treatment for the session's task board, and the same reason. The pane,
-	// the status glance, and the model's per-turn task card all read the
-	// controller bound at session build; adopting this resolve's fresh one would
-	// point the task tools at a store none of them render — so the board would
-	// exist, never change, and the model would lose sight of its own open work.
-	rr.UseTasks(s.tasks)
-	rr.UseMemory(s.memory)
-	rr.UseFiles(s.files)
-	// And the ticket card, for the sharpest version of the same reason: the
-	// ephemeral tail was wired once at session build, so a fresh core's fresh
-	// card would be invalidated by every write and rendered by nobody.
-	rr.UseTicketCard(s.ticketCard)
-	// Re-bind the channels that live on a TOOL INSTANCE rather than on a
-	// long-lived object (the confirmer, by contrast, lives on the gate and
-	// survives a rebuild untouched). Resolve just minted fresh tools with nil
-	// channels; without this they fail for the rest of the session with the
-	// front end sitting right there. See workspace_toolchannels.go for the full
-	// list and why it is a list.
-	//
-	// Not a corner case: a rebuild fires before the first turn whenever an
-	// extension asserts its tool policy, and again on entering plan mode — the
-	// one mode that deliberately keeps ask_user_question, precisely so the agent
-	// can ask when requirements are unclear.
-	s.bindResolvedChannels(&rr)
 	// Publication includes classification and fully bound script dispatchers.
-	toolsChanged := rr.PublishTools(s.agent, s.gate)
+	toolsChanged := rr.PublishTools(s.agent, s.hookEng, s.gate, s.extMgr, s.rungs()...)
 	// The system prompt carries view state too — the prompt's tool list, the
 	// auto-swarm nudge, an extension's static context — so install the
 	// freshly-resolved render alongside the tools (same fidelity as

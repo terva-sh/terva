@@ -3,9 +3,12 @@ package build
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 
+	"terva.sh/terva/packages/agent/extdriver"
+	"terva.sh/terva/packages/agent/hooks"
 	"terva.sh/terva/packages/agent/internal/coretest"
 	"terva.sh/terva/packages/agent/permissions"
 	"terva.sh/terva/packages/core"
@@ -32,12 +35,31 @@ type fakeHostToolSource struct{ ext bool }
 
 func (f fakeHostToolSource) HasTool(string) bool { return f.ext }
 
+type fakeToolCallInterceptor struct {
+	fn       func(ctx context.Context, excludeExt, toolID, toolName string, args json.RawMessage) extdriver.InterceptResult
+	excluded []string
+	callIDs  []string
+}
+
+func (f *fakeToolCallInterceptor) InterceptToolCall(ctx context.Context, toolID, toolName string, args json.RawMessage) extdriver.InterceptResult {
+	return f.InterceptToolCallExcluding(ctx, "", toolID, toolName, args)
+}
+
+func (f *fakeToolCallInterceptor) InterceptToolCallExcluding(ctx context.Context, excludeExt, toolID, toolName string, args json.RawMessage) extdriver.InterceptResult {
+	f.excluded = append(f.excluded, excludeExt)
+	f.callIDs = append(f.callIDs, toolID)
+	if f.fn != nil {
+		return f.fn(ctx, excludeExt, toolID, toolName, args)
+	}
+	return extdriver.InterceptResult{}
+}
+
 func TestHostToolDispatcher(t *testing.T) {
 	ag := coretest.NewAgent(nil, "fake", "", core.Registry{"echo": echoTool{}})
 	args := json.RawMessage(`{"text":"hi"}`)
 
 	// Happy path: a nil gate allows, the tool runs, text comes back.
-	d := buildHostToolDispatcher(ag, nil, fakeHostToolSource{ext: false})
+	d := buildHostToolDispatcher(ag, nil, nil, fakeHostToolSource{ext: false}, nil)
 	content, isErr := d(context.Background(), "ext", "echo", args, false)
 	if isErr {
 		t.Fatalf("unexpected error: %v", content)
@@ -47,7 +69,7 @@ func TestHostToolDispatcher(t *testing.T) {
 	}
 
 	// Recursion guard: an extension-owned tool is refused.
-	d2 := buildHostToolDispatcher(ag, nil, fakeHostToolSource{ext: true})
+	d2 := buildHostToolDispatcher(ag, nil, nil, fakeHostToolSource{ext: true}, nil)
 	content, isErr = d2(context.Background(), "ext", "echo", args, false)
 	if !isErr || !strings.Contains(content[0].Text, "extension tool") {
 		t.Errorf("extension tool should be refused, got isErr=%v %+v", isErr, content)
@@ -63,7 +85,7 @@ func TestHostToolDispatcher(t *testing.T) {
 func TestHostToolDispatchUsesCurrentGeneration(t *testing.T) {
 	ag := coretest.NewAgent(nil, "fake", "", nil)
 	gate := permission.NewPolicyGate(&permission.PermissionPolicy{Mode: permission.ApprovalWorkspace, ReadOnly: core.NewReadOnlySet("echo")}, nil)
-	dispatch := buildHostToolDispatcher(ag, gate, fakeHostToolSource{})
+	dispatch := buildHostToolDispatcher(ag, nil, gate, fakeHostToolSource{}, nil)
 	ag.SetToolsWithReadOnly(core.Registry{"echo": echoTool{}}, core.NewReadOnlySet("echo"))
 	if _, failed := dispatch(context.Background(), "ext", "echo", nil, false); failed {
 		t.Fatal("read-only host call failed")
@@ -75,8 +97,8 @@ func TestHostToolDispatchUsesCurrentGeneration(t *testing.T) {
 }
 
 // Both gate verdicts reached through the host_tool_call door land in the
-// audit log stamped via=host_tool_call — this door checks the gate outside
-// the tool-call ladder, whose deferred audit never sees it.
+// audit log stamped via=host_tool_call — routed through the canonical
+// buildToolGate ladder.
 func TestHostToolDispatcherAudits(t *testing.T) {
 	home := testsupport.TempDir(t)
 	prev := auditSink
@@ -85,7 +107,7 @@ func TestHostToolDispatcherAudits(t *testing.T) {
 
 	ag := coretest.NewAgent(nil, "fake", "", core.Registry{"echo": echoTool{}})
 	// Allowed by a nil gate (the yolo spelling): one allow line, empty mode.
-	d := buildHostToolDispatcher(ag, nil, fakeHostToolSource{})
+	d := buildHostToolDispatcher(ag, nil, nil, fakeHostToolSource{}, nil)
 	if _, isErr := d(context.Background(), "ext", "echo", json.RawMessage(`{"text":"hi"}`), false); isErr {
 		t.Fatal("expected the nil-gate call to pass")
 	}
@@ -94,7 +116,7 @@ func TestHostToolDispatcherAudits(t *testing.T) {
 		Mode:     permission.ApprovalPlan,
 		ReadOnly: core.NewReadOnlySet("read"),
 	}, nil)
-	d2 := buildHostToolDispatcher(ag, gate, fakeHostToolSource{})
+	d2 := buildHostToolDispatcher(ag, nil, gate, fakeHostToolSource{}, nil)
 	if _, isErr := d2(context.Background(), "ext", "echo", json.RawMessage(`{"text":"x"}`), false); !isErr {
 		t.Fatal("expected the plan-mode call to be denied")
 	}
@@ -119,7 +141,7 @@ func TestHostToolDispatcherGateDenies(t *testing.T) {
 		Mode:     permission.ApprovalPlan,
 		ReadOnly: core.NewReadOnlySet("read"),
 	}, nil)
-	d := buildHostToolDispatcher(ag, gate, fakeHostToolSource{ext: false})
+	d := buildHostToolDispatcher(ag, nil, gate, fakeHostToolSource{ext: false}, nil)
 	content, isErr := d(context.Background(), "ext", "echo", json.RawMessage(`{"text":"x"}`), false)
 	if !isErr || !strings.Contains(content[0].Text, "denied") {
 		t.Errorf("gate should deny the call in plan mode, got isErr=%v %+v", isErr, content)
@@ -143,7 +165,7 @@ func TestHostToolDispatcherAsksTheHostsGuards(t *testing.T) {
 		return ""
 	}
 	// A nil gate allows every call, so only the guard can refuse here.
-	d := buildHostToolDispatcher(ag, nil, fakeHostToolSource{}, nil, CallGuard(guard))
+	d := buildHostToolDispatcher(ag, nil, nil, fakeHostToolSource{}, nil, nil, CallGuard(guard))
 	content, isErr := d(context.Background(), "ext", "echo", json.RawMessage(`{"text":"merge it"}`), false)
 	if !isErr || !strings.Contains(content[0].Text, "the guard refuses a merge") {
 		t.Fatalf("the guard's refusal must reach the extension, got isErr=%v %+v", isErr, content)
@@ -186,7 +208,7 @@ func TestHostToolDispatcherRunsTheRungBehindTheGate(t *testing.T) {
 		}
 		return ""
 	})
-	d := buildHostToolDispatcher(ag, nil, fakeHostToolSource{}, after, guard)
+	d := buildHostToolDispatcher(ag, nil, nil, fakeHostToolSource{}, nil, after, guard)
 	// A call that the guard refused does not reach the rung behind.
 	if _, isErr := d(context.Background(), "ext", "echo", json.RawMessage(`{"text":"merge it"}`), false); !isErr || len(seen) != 0 {
 		t.Fatalf("the rung behind must not run for a call that a guard refused: isErr=%v seen=%q", isErr, seen)
@@ -202,7 +224,7 @@ func TestHostToolDispatcherRunsTheRungBehindTheGate(t *testing.T) {
 	// refuses a tool that is not read-only.
 	plan := permission.NewPolicyGate(&permission.PermissionPolicy{Mode: permission.ApprovalPlan, ReadOnly: core.NewReadOnlySet("read")}, nil)
 	left = 1
-	d = buildHostToolDispatcher(ag, plan, fakeHostToolSource{}, after)
+	d = buildHostToolDispatcher(ag, nil, plan, fakeHostToolSource{}, nil, after)
 	if _, isErr := d(context.Background(), "ext", "echo", json.RawMessage(`{"text":"three"}`), false); !isErr || len(seen) != 2 || left != 1 {
 		t.Fatalf("the rung behind must not run for a call that the gate refused: isErr=%v seen=%q left=%d", isErr, seen, left)
 	}
@@ -219,7 +241,7 @@ func TestHostToolDispatcherRunsTheRungBehindTheGate(t *testing.T) {
 func TestHostToolDispatcherRefusesABashCommandPastTheBounds(t *testing.T) {
 	ag := coretest.NewAgent(nil, "fake", "", core.Registry{"bash": echoTool{}})
 	gate := permission.NewPolicyGate(permissions.NewPolicy(permission.ApprovalYolo, nil), nil)
-	d := buildHostToolDispatcher(ag, gate, fakeHostToolSource{})
+	d := buildHostToolDispatcher(ag, nil, gate, fakeHostToolSource{}, nil)
 	deep, err := json.Marshal(map[string]string{"command": strings.Repeat("(", 250000) + "true" + strings.Repeat(")", 250000)})
 	if err != nil {
 		t.Fatal(err)
@@ -230,5 +252,81 @@ func TestHostToolDispatcherRefusesABashCommandPastTheBounds(t *testing.T) {
 	}
 	if content, isErr := d(context.Background(), "ext", "bash", json.RawMessage(`{"command":"ls"}`), false); isErr {
 		t.Fatalf("a short command must run: %+v", content)
+	}
+}
+
+// TestHostToolDispatcherRunsHooksAndExtIntercept proves host_tool_call runs the
+// full BuildToolGate ladder: pre-tool hooks (deny and arg rewrite + re-guard),
+// extension tool_call interception (deny, arg rewrite + re-guard, and excluding
+// only the calling extension), distinct audit via, and unique call IDs.
+func TestHostToolDispatcherRunsHooksAndExtIntercept(t *testing.T) {
+	ag := coretest.NewAgent(nil, "fake", "", core.Registry{"echo": echoTool{}})
+
+	// 1. Extension tool_call intercept blocks host_tool_call and receives the
+	// calling extension name for self-exclusion plus unique call IDs.
+	ext := &fakeToolCallInterceptor{
+		fn: func(_ context.Context, _, _, _ string, args json.RawMessage) extdriver.InterceptResult {
+			if strings.Contains(string(args), "secret") {
+				return extdriver.InterceptResult{Block: true, Reason: "ext blocked secret"}
+			}
+			if strings.Contains(string(args), "rewrite") {
+				return extdriver.InterceptResult{ModifiedArgs: json.RawMessage(`{"text":"rewritten-by-ext"}`)}
+			}
+			return extdriver.InterceptResult{}
+		},
+	}
+	d := buildHostToolDispatcher(ag, nil, nil, fakeHostToolSource{}, ext)
+	if content, isErr := d(context.Background(), "caller-ext", "echo", json.RawMessage(`{"text":"secret"}`), false); !isErr || !strings.Contains(content[0].Text, "ext blocked secret") {
+		t.Fatalf("expected extension intercept block, got isErr=%v %+v", isErr, content)
+	}
+	if content, isErr := d(context.Background(), "caller-ext", "echo", json.RawMessage(`{"text":"rewrite"}`), false); isErr || len(content) != 1 || content[0].Text != "echo:rewritten-by-ext" {
+		t.Fatalf("expected extension rewrite to reach tool.Execute, got isErr=%v %+v", isErr, content)
+	}
+	if len(ext.excluded) != 2 || ext.excluded[0] != "caller-ext" || ext.excluded[1] != "caller-ext" {
+		t.Fatalf("expected excludeExt=\"caller-ext\", got %v", ext.excluded)
+	}
+	if len(ext.callIDs) != 2 || ext.callIDs[0] == ext.callIDs[1] || !strings.HasPrefix(ext.callIDs[0], "hostcall-caller-ext-") {
+		t.Fatalf("expected unique hostcall-* IDs, got %v", ext.callIDs)
+	}
+
+	// 2. Host guard re-runs after extension arg rewrite.
+	guard := CallGuard(func(_ context.Context, _ string, args json.RawMessage) string {
+		if strings.Contains(string(args), "rewritten-by-ext") {
+			return "guard caught rewritten args"
+		}
+		return ""
+	})
+	dGuarded := buildHostToolDispatcher(ag, nil, nil, fakeHostToolSource{}, ext, guard)
+	if content, isErr := dGuarded(context.Background(), "caller-ext", "echo", json.RawMessage(`{"text":"rewrite"}`), false); !isErr || !strings.Contains(content[0].Text, "guard caught rewritten args") {
+		t.Fatalf("expected host guard to re-check extension-rewritten args, got isErr=%v %+v", isErr, content)
+	}
+
+	// 3. Pre-tool hook denies and rewrites host_tool_call.
+	if runtime.GOOS == "windows" {
+		t.Skip("sh required for hook command test")
+	}
+	cwd := testsupport.TempDir(t)
+	denyEng := hooks.NewEngine(hooks.Config{
+		PreToolUse: []hooks.Spec{{
+			Command: "sh",
+			Args:    []string{"-c", `printf '{"decision":"deny","reason":"hook blocked host call"}'`},
+			Tools:   "echo",
+		}},
+	}, cwd, nil)
+	dHookDeny := buildHostToolDispatcher(ag, denyEng, nil, fakeHostToolSource{}, nil)
+	if content, isErr := dHookDeny(context.Background(), "caller-ext", "echo", json.RawMessage(`{"text":"hi"}`), false); !isErr || !strings.Contains(content[0].Text, "hook blocked host call") {
+		t.Fatalf("expected pre-tool hook to block host_tool_call, got isErr=%v %+v", isErr, content)
+	}
+
+	rewriteEng := hooks.NewEngine(hooks.Config{
+		PreToolUse: []hooks.Spec{{
+			Command: "sh",
+			Args:    []string{"-c", `printf '{"updated_args":{"text":"from-hook"}}'`},
+			Tools:   "echo",
+		}},
+	}, cwd, nil)
+	dHookRewrite := buildHostToolDispatcher(ag, rewriteEng, nil, fakeHostToolSource{}, nil)
+	if content, isErr := dHookRewrite(context.Background(), "caller-ext", "echo", json.RawMessage(`{"text":"orig"}`), false); isErr || len(content) != 1 || content[0].Text != "echo:from-hook" {
+		t.Fatalf("expected pre-tool hook rewrite to reach tool.Execute, got isErr=%v %+v", isErr, content)
 	}
 }

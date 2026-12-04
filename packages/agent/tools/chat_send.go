@@ -45,6 +45,9 @@ type ChatSendImageTool struct {
 	Sender  ChatSender
 }
 
+// SetSandbox replaces the sandbox ChatSendImageTool checks read paths against.
+func (t *ChatSendImageTool) SetSandbox(s *Sandbox) { t.Sandbox = s }
+
 type chatSendImageArgs struct {
 	Path    string `json:"path"`
 	Caption string `json:"caption,omitempty"`
@@ -120,6 +123,9 @@ type ChatSendFileTool struct {
 	Sandbox *Sandbox
 	Sender  ChatSender
 }
+
+// SetSandbox replaces the sandbox ChatSendFileTool checks read paths against.
+func (t *ChatSendFileTool) SetSandbox(s *Sandbox) { t.Sandbox = s }
 
 type chatSendFileArgs struct {
 	Path    string `json:"path"`

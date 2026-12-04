@@ -466,9 +466,8 @@ func (i *Interactive) redraw() {
 	// when the editor starts with "/" and no dialog is already open.
 	// Feed extension-registered commands into the suggester first so
 	// they show up in tab-complete + the popup alongside the built-ins.
-	i.suggest.SetJailed(i.cfg.Sandbox.Locked())
-	if i.cfg.Extensions != nil {
-		catalog := i.cfg.Extensions.Commands()
+	i.suggest.SetJailed(snap.carrierJailed)
+	if catalog := i.carrierCommandsSnapshot(); len(catalog) > 0 {
 		extra := make([]slashCommand, 0, len(catalog))
 		for _, c := range catalog {
 			// The popup renders extension commands under a dedicated
@@ -477,7 +476,7 @@ func (i *Interactive) redraw() {
 			// fall back to the extension name so the row isn't blank.
 			desc := c.Description
 			if strings.TrimSpace(desc) == "" {
-				desc = "(" + c.Extension + ")"
+				desc = "(" + c.Ext + ")"
 			}
 			extra = append(extra, slashCommand{
 				Name: "/" + c.Name,
@@ -485,13 +484,11 @@ func (i *Interactive) redraw() {
 			})
 		}
 		i.suggest.SetExtra(extra)
+	} else {
+		i.suggest.SetExtra(nil)
 	}
 	// Feed the live skill names so `/skill <name>` completes its argument.
-	// SkillCompletions reads the in-memory catalog (cheap), so this is safe
-	// per-render and reflects a reload immediately.
-	if i.cfg.SkillCompletions != nil {
-		i.suggest.SetSkills(i.cfg.SkillCompletions())
-	}
+	i.suggest.SetSkills(i.carrierSkillCompletionsSnapshot())
 	var suggest []string
 	currentInput := i.ed.Value()
 	// Slash popup renders even while the agent is busy so the user
@@ -588,9 +585,12 @@ func (i *Interactive) redraw() {
 		Busy:             ts.busy,
 		BusyPrefix:       snap.busyPrefix,
 		CWD:              i.cfg.CWD,
-		Locked:           i.cfg.Sandbox.Locked() || snap.carrierJailed,
+		Locked:           snap.carrierJailed,
 		ApprovalMode:     i.approvalModeLabel(),
 		ClassifierMode:   i.classifierModeLabel(),
+		Advisor:          i.advisorLabel(),
+		TierProviders:    i.tierProvidersLabel(),
+		SwarmPosture:     i.swarmPostureLabel(),
 		Usage:            snap.cumUsage,
 		Subscription:     i.cfg.AuthMethod == "oauth" || snap.carrierSubscription,
 		ContextUsed:      snap.lastCtxInput,

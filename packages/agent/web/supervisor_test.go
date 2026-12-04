@@ -1,5 +1,3 @@
-//go:build terva_web
-
 package web
 
 import (

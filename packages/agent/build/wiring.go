@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"terva.sh/terva/packages/agent/config"
+	"terva.sh/terva/packages/agent/extdriver"
 	"terva.sh/terva/packages/agent/extensions"
 	"terva.sh/terva/packages/agent/extproto"
 	"terva.sh/terva/packages/agent/exttool"
@@ -806,6 +807,55 @@ func hostRungs(rungs []Rung) (guarded, counted func(ctx context.Context, tool st
 	return guarded, counted
 }
 
+// toolCallInterceptor is the slice of extensions.Manager consulted by the
+// tool-call gate ladder. Narrow so secondary-door tests can verify extension
+// interception without spawning subprocesses.
+type toolCallInterceptor interface {
+	InterceptToolCall(ctx context.Context, toolID, toolName string, args json.RawMessage) extdriver.InterceptResult
+}
+
+// excludingToolCallInterceptor is the slice of extensions.Manager required by
+// host_tool_call so it excludes the calling extension from interception
+// (avoiding single-threaded self-deadlock) while every other guard extension
+// still intercepts. Typed rather than an optional assertion so a caller cannot
+// silently fall back to self-interception.
+type excludingToolCallInterceptor interface {
+	toolCallInterceptor
+	InterceptToolCallExcluding(ctx context.Context, excludeExt, toolID, toolName string, args json.RawMessage) extdriver.InterceptResult
+}
+
+var _ excludingToolCallInterceptor = (*extensions.Manager)(nil)
+
+func nonNilInterceptor(extMgr *extensions.Manager) toolCallInterceptor {
+	if extMgr == nil {
+		return nil
+	}
+	return extMgr
+}
+
+func nonNilExcludingInterceptor(extMgr *extensions.Manager) excludingToolCallInterceptor {
+	if extMgr == nil {
+		return nil
+	}
+	return extMgr
+}
+
+type excludingToolCallAdapter struct {
+	mgr        excludingToolCallInterceptor
+	excludeExt string
+}
+
+func (e excludingToolCallAdapter) InterceptToolCall(ctx context.Context, toolID, toolName string, args json.RawMessage) extdriver.InterceptResult {
+	return e.mgr.InterceptToolCallExcluding(ctx, e.excludeExt, toolID, toolName, args)
+}
+
+func excludeExtInterceptor(ext excludingToolCallInterceptor, excludeExt string) toolCallInterceptor {
+	if ext == nil || excludeExt == "" {
+		return ext
+	}
+	return excludingToolCallAdapter{mgr: ext, excludeExt: excludeExt}
+}
+
 // BuildToolGate composes the tool-call ladder in its canonical order —
 // pre-hooks (may rewrite args; allow/deny are final), the confirm gate
 // (sees post-rewrite args), then the extension intercept — as the
@@ -837,6 +887,10 @@ func hostRungs(rungs []Rung) (guarded, counted func(ctx context.Context, tool st
 // An AfterAllow is the host's rung behind all three. It runs one time, for a
 // call that the rest of the ladder allowed, and its refusal is final too.
 func BuildToolGate(hookEng *hooks.Engine, gate *permission.ConfirmGate, extMgr *extensions.Manager, rungs ...Rung) core.Gate {
+	return buildToolGate(auditViaToolCall, hookEng, gate, nonNilInterceptor(extMgr), rungs...)
+}
+
+func buildToolGate(via string, hookEng *hooks.Engine, gate *permission.ConfirmGate, ext toolCallInterceptor, rungs ...Rung) core.Gate {
 	guarded, counted := hostRungs(rungs)
 	return core.GateFunc(func(ctx context.Context, call provider.ToolCallBlock, tool core.Tool) (allowed bool, reason string, modArgs json.RawMessage) {
 		args := call.Arguments
@@ -850,7 +904,7 @@ func BuildToolGate(hookEng *hooks.Engine, gate *permission.ConfirmGate, extMgr *
 			if gate != nil {
 				mode = string(gate.Mode())
 			}
-			auditSink.Record(time.Now(), auditViaToolCall, call.Name, args, mode, allowed, reason)
+			auditSink.Record(time.Now(), via, call.Name, args, mode, allowed, reason)
 		}()
 
 		if why := guarded(ctx, call.Name, args); why != "" {
@@ -886,8 +940,8 @@ func BuildToolGate(hookEng *hooks.Engine, gate *permission.ConfirmGate, extMgr *
 			}
 		}
 		rewritten := hookModified
-		if extMgr != nil {
-			res := extMgr.InterceptToolCall(ctx, call.ID, call.Name, args)
+		if ext != nil {
+			res := ext.InterceptToolCall(ctx, call.ID, call.Name, args)
 			if res.Block {
 				return false, res.Reason, nil
 			}

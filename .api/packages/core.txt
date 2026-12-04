@@ -363,6 +363,7 @@ ParkTable.CancelAll	method unstable	func(T)
 ParkTable.Deliver	method unstable	func(string, T) bool
 ParkTable.Len	method unstable	func() int
 ParkTable.Park	method unstable	func(string) (<-chan T, func(), bool)
+PermissionMetaOf	func unstable	func(Tool) ToolPermissionMeta
 PrefixDivergence	type	struct
 PrefixDivergence.Appended	field	bool
 PrefixDivergence.CachedTokens	field	int
@@ -492,6 +493,15 @@ Tool.Schema	method	func() json.RawMessage
 ToolEssential	func	func(Tool) bool
 ToolGroup	func	func(Tool) string
 ToolImageMirrorPrefix	const	untyped string
+ToolPermissionMeta	type unstable	struct
+ToolPermissionMeta.Builtin	field unstable	bool
+ToolPermissionMeta.Edit	field unstable	bool
+ToolPermissionMeta.Interactive	field unstable	bool
+ToolPermissionMeta.Personal	field unstable	bool
+ToolPermissionMeta.PlanKeep	field unstable	bool
+ToolPermissionMeta.ReadOnly	field unstable	bool
+ToolPermissionMetadata	type unstable	interface
+ToolPermissionMetadata.PermissionMeta	method unstable	func() ToolPermissionMeta
 ToolResult	type	struct
 ToolResult.Content	field	[]provider.Content
 ToolResult.Details	field	any

@@ -27,6 +27,9 @@ type EditTool struct {
 	Tickets *TicketEditWarner
 }
 
+// SetSandbox replaces the sandbox EditTool checks edits against.
+func (t *EditTool) SetSandbox(s *Sandbox) { t.Sandbox = s }
+
 type editOp struct {
 	OldText    string `json:"oldText"`
 	NewText    string `json:"newText"`

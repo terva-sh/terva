@@ -1,5 +1,3 @@
-//go:build terva_acp
-
 package acp
 
 // A session/load that rebinds an id while a turn is running on it.

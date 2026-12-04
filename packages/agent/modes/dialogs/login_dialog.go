@@ -112,14 +112,24 @@ func (d *LoginDialog) Notice(text string, isErr bool) {
 }
 
 // Open starts the dialog from scratch and captures the current
-// login status for each provider so the picker can show it.
-// store is the shared auth store (config.AuthStoreFor()); passing it in
-// (instead of importing the agent package to call AuthPath()) avoids a
-// cyclic import between agent and agent/modes, and — unlike the path this
-// used to take — hands the dialog a store that can decrypt an
-// encrypted-at-rest auth.json instead of misreading it as logged-out.
+// login status for each provider from a local auth store.
+// Prefer OpenWithStatus when a ctrlproto carrier is available so remote
+// attach reflects the daemon's credential state rather than local disk.
 // A nil store simply leaves the status column empty.
 func (d *LoginDialog) Open(store *auth.Store) {
+	status := map[string]string{}
+	if store != nil {
+		creds, _ := store.Load()
+		for id, st := range auth.Describe(creds) {
+			status[id] = st.Method
+		}
+	}
+	d.OpenWithStatus(status)
+}
+
+// OpenWithStatus starts the dialog from scratch with a precomputed provider
+// login status map (provider ID -> "apikey" | "oauth" | "").
+func (d *LoginDialog) OpenWithStatus(status map[string]string) {
 	d.step = loginStepMethod
 	d.method = ""
 	d.provider = ""
@@ -131,21 +141,9 @@ func (d *LoginDialog) Open(store *auth.Store) {
 	d.edIdx = 0
 	d.flowErr = ""
 	d.offerProvider, d.offerModel = "", ""
-	// Best-effort: if the auth file can't be read, auth.Describe still returns
-	// every loggable provider as not-logged-in. The status line just won't show
-	// anything useful in that case, which is fine — the user was about to log
-	// in anyway.
-	//
-	// The openai/openai-codex split (one store slot, two independent logins)
-	// used to be reconstructed here by hand, and again in the logout dialog.
-	// Describe owns it now.
-	d.status = map[string]string{}
-	if store == nil {
-		return
-	}
-	creds, _ := store.Load()
-	for id, st := range auth.Describe(creds) {
-		d.status[id] = st.Method
+	d.status = make(map[string]string, len(status))
+	for id, method := range status {
+		d.status[id] = method
 	}
 }
 

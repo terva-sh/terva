@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	gobash "github.com/mark3labs/go-bash"
@@ -43,7 +44,7 @@ const notesDesc = "This shell runs inside terva. It runs bash syntax, but it sta
 // the way the host /tmp is.
 type Runner struct {
 	root string
-	sb   *tools.Sandbox
+	sb   atomic.Pointer[tools.Sandbox]
 
 	once sync.Once
 	fs   gobashfs.FileSystem
@@ -56,11 +57,20 @@ type Runner struct {
 // the host shell without a Sandbox is unjailed, and this runner is never.
 func New(root string, sb *tools.Sandbox) *Runner {
 	root = filepath.Clean(root)
+	r := &Runner{root: root}
+	r.SetSandbox(sb)
+	return r
+}
+
+// SetSandbox replaces the sandbox guardFS checks workspace paths against.
+// A nil sandbox falls back to a locked sandbox rooted at r.root so the
+// in-process runner never runs open.
+func (r *Runner) SetSandbox(sb *tools.Sandbox) {
 	if sb == nil {
-		sb = tools.NewSandbox(root)
+		sb = tools.NewSandbox(r.root)
 		sb.Lock()
 	}
-	return &Runner{root: root, sb: sb}
+	r.sb.Store(sb)
 }
 
 func (r *Runner) ShellName() string { return "terva's in-process shell" }
@@ -82,7 +92,7 @@ func (r *Runner) filesystem() (gobashfs.FileSystem, error) {
 		}
 		r.fs, r.err = mountfs.New(mountfs.Options{
 			Base:   &devFS{FileSystem: base},
-			Mounts: []mountfs.Mount{{Path: filepath.ToSlash(r.root), FileSystem: &guardFS{FileSystem: ws, root: r.root, sb: r.sb}}},
+			Mounts: []mountfs.Mount{{Path: filepath.ToSlash(r.root), FileSystem: &guardFS{FileSystem: ws, root: r.root, sb: r.sb.Load}}},
 		})
 	})
 	return r.fs, r.err

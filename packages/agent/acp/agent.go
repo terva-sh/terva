@@ -1,5 +1,8 @@
-//go:build terva_acp
-
+// Package acp is the Agent Client Protocol run mode.
+//
+// This package itself is untagged so plain `go test ./...` always compiles and
+// verifies it. Linker wiring lives behind -tags terva_acp in packages/agent
+// (acp_mode.go), so default and terva-min builds never import or link it.
 package acp
 
 import (

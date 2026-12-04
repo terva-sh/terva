@@ -121,12 +121,24 @@ const interceptTimeout = 5 * time.Second
 // flow into later ones, so a chain of guards can successively redact
 // / patch the args.
 func (d *Driver) InterceptToolCall(ctx context.Context, toolID, toolName string, args json.RawMessage) InterceptResult {
+	return d.InterceptToolCallExcluding(ctx, "", toolID, toolName, args)
+}
+
+// InterceptToolCallExcluding runs the tool_call interceptor chain while
+// skipping any subscriber whose manifest name equals excludeExt. Used by
+// host_tool_call so a single-threaded extension issuing a host tool call does
+// not self-deadlock or self-recurse on its own tool_call subscription while
+// every other guard extension still inspects the call.
+func (d *Driver) InterceptToolCallExcluding(ctx context.Context, excludeExt, toolID, toolName string, args json.RawMessage) InterceptResult {
 	subs := d.interceptSubsFor("tool_call")
 	if len(subs) == 0 {
 		return InterceptResult{}
 	}
 	current := args
 	for _, ext := range subs {
+		if excludeExt != "" && ext.Manifest.Name == excludeExt {
+			continue
+		}
 		r := d.askIntercept(ctx, ext, extproto.EventInterceptFromHost{
 			Event:    "tool_call",
 			ToolID:   toolID,

@@ -15,32 +15,37 @@
 // one way: build asks permissions what is allowed, never the reverse. A back
 // edge would be an import cycle, so the compiler is the guard.
 //
-// # Classifications are functions, not maps
+// # Classifications come from the tools themselves
 //
-// Which tools are read-only, first-party, editors, or interactive is what the
-// ladder trusts. Those tables stay unexported and are reached through
-// RegisterReadOnly/RegisterBuiltin to write and IsReadOnly/IsBuiltin (plus the
-// *Names and *Set accessors) to read — because an exported map would let any
-// importer silently reclassify a mutating tool as read-only, which is the one
-// mistake the classification exists to prevent.
+// Which tools are read-only, first-party, editors, interactive, plan-kept, or
+// personal is declared on each built-in core.Tool via
+// core.ToolPermissionMetadata and read through core.PermissionMetaOf (failing
+// closed with the zero value for unknown/external tools). The catalog stays
+// unexported and is written only through RegisterTool/RegisterTools and read
+// through predicates (IsReadOnly/IsBuiltin/...) and fresh-copy *Set/*Names
+// accessors — because an exported map would let any importer silently
+// reclassify a mutating tool as read-only, which is the one mistake the
+// classification exists to prevent.
 package permissions
 
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"terva.sh/terva/packages/agent/config"
 	"terva.sh/terva/packages/agent/mcp"
 	"terva.sh/terva/packages/agent/mcpbridge"
 	"terva.sh/terva/packages/agent/mode"
+	"terva.sh/terva/packages/agent/skills"
 	"terva.sh/terva/packages/agent/talkoot"
 	"terva.sh/terva/packages/agent/tools"
+	"terva.sh/terva/packages/agent/tools/tasks/tasktool"
 	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/core/permission"
 	"terva.sh/terva/packages/envcompat"
@@ -53,256 +58,15 @@ import (
 // confirm gate evaluates. The evaluation ladder itself lives in
 // packages/core/permission/policy.go.
 
-// readOnly names the built-in tools with no side effects. This
-// is the explicit classification the approval modes consume — plan
-// permits only these, auto-edit auto-allows them. Tools not listed
-// here (including every extension/MCP tool) are treated as mutating;
-// a new built-in must be added deliberately.
-var readOnly = map[string]bool{
-	"read":            true,
-	"grep":            true,
-	"glob":            true,
-	"terva_status":    true,
-	"session_inspect": true,
-	// Cross-session search reads this project's own transcripts and writes
-	// nothing — the same class as session_inspect, and the same reason it must
-	// survive plan-mode pruning: recalling what a previous session decided is
-	// exactly the work plan mode exists to do.
-	"session_search": true,
-	// Enumeration of terva's own session store. It opens no transcript beyond
-	// one bounded meta row per listed session and writes nothing, so it is the
-	// same class as the two above. Plan mode needs it most of all: finding
-	// which earlier session decided a thing is the work plan mode exists to do,
-	// and a plan-mode agent that cannot list sessions cannot start.
-	"session_list": true,
-	"skill":        true,
-	// The task tools mutate only terva's own task board under $TERVA_HOME — never
-	// the workspace — so they auto-admit and stay available in plan mode like a
-	// read-only tool (the built-in equivalent of the former extension's
-	// AuthorityLocalData). task_list is a pure read; create/update/archive touch
-	// only that board, which never appears in a workspace diff.
-	"task_list":    true,
-	"task_create":  true,
-	"task_update":  true,
-	"task_archive": true,
-	// memory is the same case as the task board: it writes ONLY terva's own
-	// durable memory files under $TERVA_HOME, never the workspace, so it never
-	// appears in a diff and auto-admits. Staying available in plan mode is the
-	// point rather than an accident — a model that cannot record what it just
-	// learned, in the mode meant for investigation, loses exactly the findings
-	// that mode exists to produce.
-	"memory": true,
-	// watchers lists and cancels this session's own watchers. A cancel only
-	// takes authority away, and the records live under $TERVA_HOME, never in
-	// the workspace. So it runs unasked and stays in plan mode, where a
-	// session that waits on nothing should still be able to stop a check.
-	"watchers": true,
-	// activate_tools only changes which tool schemas are advertised this session
-	// (lazy tool visibility, retro H2·b) — visibility, never authority — so it
-	// auto-admits without a confirm, like session_inspect. Each tool it reveals
-	// still faces its own gate when actually called.
-	"activate_tools": true,
-	// deliver_result writes only the swarm state dir under the terva home —
-	// never the workspace — the same AuthorityLocalData rationale as the task
-	// tools above. Read-only classification also keeps it alive in plan mode,
-	// where a dispatched reviewer must still deliver its findings.
-	"deliver_result": true,
-	// share_file copies a file the agent could ALREADY read into terva's own
-	// share area under $TERVA_HOME — never the workspace, never a diff — so the
-	// same AuthorityLocalData rationale holds. Its reach is the sandbox's read
-	// set, and its audience is the single user who owns the daemon; it grants no
-	// authority the agent did not already have, it only makes the bytes
-	// clickable. Alive in plan mode for deliver_result's reason: a session that
-	// has drafted something for the user should be able to hand it over.
-	"share_file": true,
-	// worktree_list joins git's own worktree bookkeeping with the managed
-	// registry and mutates neither beyond reconciling entries git already
-	// dropped — the read-only pre-decision call. Its four siblings
-	// (create/claim/release/remove) mutate git state and stay out of this map
-	// on purpose: they classify like write/edit, not like reads.
-	"worktree_list": true,
-	// The five ticket_* read tools read the .tickets store through
-	// git-ticket's ticket package and write nothing — the read half of
-	// docs/plans/git-ticket.md. Their six write siblings (create/update/
-	// transition/claim/comment/fix) stay out of this map on purpose: a ticket
-	// store lives in the user's repository and lands in their next commit,
-	// so they classify like write/edit, not like reads.
-	//
-	// ticket_fix is the trap in that list. It is ticket_check's other half
-	// and it reads like one more validator, but it moves and rewrites files
-	// in the store. A name that rhymes with a read is not a reason to grant
-	// it a read's authority.
-	"ticket_list":   true,
-	"ticket_search": true,
-	"ticket_get":    true,
-	"ticket_ready":  true,
-	"ticket_check":  true,
-	// ticket_store selects which configured store the tools above and their
-	// write siblings reach. It classifies like activate_tools: it changes what
-	// the tools reach and grants no authority of its own. User configuration
-	// already named every store it can select, and each write to the selected
-	// store still faces its own gate. See docs/permissions.md.
-	"ticket_store": true,
-	// talkoot_roster reads the roster and each member's status. Its siblings
-	// talkoot_send and talkoot_handoff are not here: an envelope starts
-	// another member's turn, which spends that member's budget. Plan mode
-	// still permits them, through planKeeps.
-	"talkoot_roster": true,
-	// talkoot_teams lists the daemon's talkoots for the team manager. It reads
-	// rosters and states, as talkoot_roster does.
-	"talkoot_teams": true,
-	// talkoot_templates lists the team templates for the team manager, or
-	// returns the text of one. It reads the files the builder reads.
-	"talkoot_templates": true,
-	// The two note tools read and write only the talkoot's notes under
-	// $TERVA_HOME, never the workspace: the AuthorityLocalData rationale of
-	// the task tools and memory above. A note wakes nobody and spends
-	// nothing, so no router guard is skipped. A planning member's plan note
-	// is the work plan mode exists to produce.
-	"talkoot_note_write": true,
-	"talkoot_note_read":  true,
-}
+var (
+	toolMetaMu sync.RWMutex
+	toolMeta   = map[string]core.ToolPermissionMeta{}
+)
 
-// editTools names the file editors auto-edit additionally allows:
-// their effects show up in diffs and the session transcript, unlike
-// arbitrary shell commands.
-var editTools = map[string]bool{
-	"write": true,
-	"edit":  true,
-}
-
-// interactive names tools whose only effect is asking the user
-// (permission.AuthUserInteraction). They are permitted in every mode, plan
-// included, and never prompt — and they are exempt from plan mode's
-// registry pruning so the model can still ask while planning.
-var interactive = map[string]bool{
-	"ask_user_question": true,
-}
-
-// personal names tools whose every call a person answers
-// (permission.PermissionPolicy.Personal): no session grant and no classifier
-// answers for the person.
-//
-// watch is outside the first-party trusted set, so workspace mode asks for
-// it as it asks for a foreign tool, and plan refuses it. A watcher runs a
-// command on a timer and starts turns that no person typed, so each one is a
-// new grant of authority (TKT-01M8JK186).
-var personal = map[string]bool{
-	"watch": true,
-}
-
-// planKeeps names side-effecting tools that plan mode still permits. A
-// talkoot member in plan posture only plans, and its plan reaches the team as
-// an envelope: without these tools it could not reply at all. They are not
-// interactive, so a deny or ask rule still stops them. Plan itself never
-// prompts, so with no rule they run unasked. The router's spend, turn, hop,
-// and rate guards bound every send.
-//
-// ⚠️ An envelope starts the recipient's turn in the recipient's own posture.
-// A planning member can wake a member that writes. A person who wants each
-// send approved writes an ask rule for talkoot_send and talkoot_handoff.
-//
-// talkoot_propose writes a proposal and changes no roster. Only a person's
-// approval applies it, so a planning member may propose.
-var planKeeps = map[string]bool{
-	"talkoot_send":    true,
-	"talkoot_handoff": true,
-	"talkoot_propose": true,
-	// talkoot_draft saves a draft under $TERVA_HOME and writes no roster. Only
-	// the person's Create makes the team, so a planning manager may draft.
-	"talkoot_draft": true,
-	// talkoot_workspace moves a workspace: either member into its worktree.
-	// Outside the worktree the member runs in plan, so without this it could
-	// never enter.
-	"talkoot_workspace": true,
-	// talkoot_wake plans one later turn of the member itself, in its own
-	// posture, so a planning member that waits on a result may set one. The
-	// person's talkoot_wakes caps bound it, and a deny or ask rule stops it.
-	"talkoot_wake": true,
-	// talkoot_routine writes a proposal, as talkoot_propose does. Only a
-	// person's approval stores the routine, so a planning member may ask.
-	// memberAskKeeps gives ask and auto-edit the same answer for it.
-	"talkoot_routine": true,
-}
-
-// builtin names the first-party tools workspace mode trusts (alongside
-// read-only tools); it asks only for foreign extension/MCP tools — and for
-// the three first-party names deliberately kept OUT of this set (see
-// toolclass_test.go's outside-trusted-origin list: generate_image and the
-// restart pair prompt on purpose). Lists names that may not be registered in
-// a given session (swarm_spawn, chat_send_*, the play tools) so they
-// classify correctly whenever they are; anything not listed is treated as
-// foreign.
-var builtin = map[string]bool{
-	"read":               true,
-	"write":              true,
-	"edit":               true,
-	"bash":               true,
-	"grep":               true,
-	"glob":               true,
-	"terva_status":       true,
-	"session_inspect":    true,
-	"session_search":     true,
-	"session_list":       true,
-	"skill":              true,
-	"task_list":          true,
-	"task_create":        true,
-	"task_update":        true,
-	"task_archive":       true,
-	"memory":             true,
-	"activate_tools":     true,
-	"deliver_result":     true,
-	"swarm_spawn":        true,
-	"chat_send_image":    true,
-	"chat_send_file":     true,
-	"talkoot_send":       true,
-	"talkoot_handoff":    true,
-	"talkoot_roster":     true,
-	"talkoot_teams":      true,
-	"talkoot_templates":  true,
-	"talkoot_draft":      true,
-	"talkoot_note_write": true,
-	"talkoot_note_read":  true,
-	"talkoot_propose":    true,
-	"talkoot_workspace":  true,
-	"talkoot_wake":       true,
-	"talkoot_routine":    true,
-	"watchers":           true,
-	"share_file":         true,
-	"ask_user_question":  true,
-	"worktree_list":      true,
-	"worktree_create":    true,
-	"worktree_claim":     true,
-	"worktree_release":   true,
-	"worktree_remove":    true,
-	"ticket_list":        true,
-	"ticket_search":      true,
-	"ticket_get":         true,
-	"ticket_ready":       true,
-	"ticket_check":       true,
-	"ticket_create":      true,
-	"ticket_update":      true,
-	"ticket_transition":  true,
-	"ticket_claim":       true,
-	"ticket_comment":     true,
-	"ticket_fix":         true,
-	"ticket_store":       true,
-	// ticket_init creates the store the other eleven work. It is first-party
-	// and it is a write: it puts .tickets/, .gitattributes and AGENTS.md in
-	// the user's repository, so it stays out of readOnly with its six write
-	// siblings and is pruned in plan mode with them.
-	"ticket_init": true,
-	// The play-and-deliberation four, trusted by decision (2026-07-27) after
-	// the classification audit found them prompting as foreign while
-	// swarm_spawn — which spawns TOOL-BEARING children at yolo — was trusted.
-	// world_note/world_reveal touch only narrative state (append + reveal;
-	// edits stay user verbs); actor_spawn voices a cast the user declared at
-	// session creation, which WAS the consent; raati_convene spends model
-	// calls but holds no tool authority and has swarm_spawn's live opt-in.
-	"world_note":    true,
-	"world_reveal":  true,
-	"actor_spawn":   true,
-	"raati_convene": true,
+func init() {
+	RegisterTools(tools.BuiltinTools()...)
+	RegisterTools(tasktool.BuiltinTools()...)
+	RegisterTool(&skills.Tool{})
 }
 
 // Inputs is everything the permission resolvers read out of Args: seven
@@ -1039,102 +803,202 @@ func extensionPermissionRules(cwd string, trustProject bool) ([]permission.Permi
 	return rules, warns
 }
 
+// RegisterTool records a built-in tool's declared core.ToolPermissionMeta
+// (read via core.PermissionMetaOf) under t.Name(). Tools that do not implement
+// core.ToolPermissionMetadata fail closed with the zero value.
+func RegisterTool(t core.Tool) {
+	if t == nil {
+		return
+	}
+	name := t.Name()
+	if name == "" {
+		return
+	}
+	meta := core.PermissionMetaOf(t)
+	toolMetaMu.Lock()
+	toolMeta[name] = meta
+	toolMetaMu.Unlock()
+}
+
+// RegisterTools records each built-in tool's declared core.ToolPermissionMeta.
+func RegisterTools(ts ...core.Tool) {
+	toolMetaMu.Lock()
+	defer toolMetaMu.Unlock()
+	for _, t := range ts {
+		if t == nil {
+			continue
+		}
+		if name := t.Name(); name != "" {
+			toolMeta[name] = core.PermissionMetaOf(t)
+		}
+	}
+}
+
+// ToolMeta returns the registered permission classification for name, or the
+// zero (fail-closed) value when name is unknown or external.
+func ToolMeta(name string) core.ToolPermissionMeta {
+	toolMetaMu.RLock()
+	meta := toolMeta[name]
+	toolMetaMu.RUnlock()
+	return meta
+}
+
 // BuiltinReadOnlySet seeds the policy's dynamic read-only registry
 // with the built-in classification. Extension/MCP tools that declare
 // read_only join later via Resolved.MergeExtensionTools.
 func BuiltinReadOnlySet() *core.ReadOnlySet {
-	names := make([]string, 0, len(readOnly))
-	for n := range readOnly {
-		names = append(names, n)
-	}
-	return core.NewReadOnlySet(names...)
+	return core.NewReadOnlySet(ReadOnlyNames()...)
 }
 
-// The classification tables are maps, and a map is not an API.
-//
-// scripting_on.go (a build-tagged file in package build) adds code_execution to
-// two of them at registration time. While everything lived in one package that
-// was a map write; across a package boundary it would have to be an EXPORTED
-// map write, which hands every importer the ability to reclassify any tool —
-// including silently marking a mutating tool read-only, which is the one
-// mistake this classification exists to prevent. So the mutation gets a name
-// and the reads get predicates, and the maps stay unexported.
-//
-// Registration happens during package init and is not safe to call afterwards:
-// the tables are read without synchronization by every gate check.
-
-// RegisterReadOnly classifies a tool as having no side effects — plan mode
-// permits it and auto-edit auto-allows it. The claim must follow the tool's
-// actual capability: a tool that gains a mutating path has to lose this entry
-// in the same commit.
-func RegisterReadOnly(name string) { readOnly[name] = true }
-
-// RegisterBuiltin marks a tool as first-party, so workspace mode trusts it
-// instead of prompting the way it does for extension and MCP tools.
-func RegisterBuiltin(name string) { builtin[name] = true }
-
-// IsReadOnly reports the read-only classification. Plan mode's registry pruning
-// asks this; so does the policy ladder, through BuiltinReadOnlySet.
-func IsReadOnly(name string) bool { return readOnly[name] }
+// IsReadOnly reports the read-only classification declared by name's tool.
+// Unknown and external tools fail closed (false).
+func IsReadOnly(name string) bool { return ToolMeta(name).ReadOnly }
 
 // IsInteractive reports whether a tool's only effect is asking the user
-// (permission.AuthUserInteraction). Those are permitted in every mode, plan included,
-// and are exempt from plan mode's pruning so the model can still ask.
-func IsInteractive(name string) bool { return interactive[name] }
-
-// The name accessors exist for one caller: build's tool-classification census,
-// which checks that every registered tool is classified and that no
-// classification outlives its tool. That check needs the registry (build's) and
-// the tables (this package's), and package permissions must not import build —
-// so the tables come to it, as sorted copies rather than the live maps.
+// (permission.AuthUserInteraction). Those are permitted in every mode, plan
+// included, and are exempt from plan mode's pruning so the model can still ask.
+func IsInteractive(name string) bool { return ToolMeta(name).Interactive }
 
 // IsBuiltin reports whether a tool is first-party and therefore trusted by
-// workspace approval mode.
-func IsBuiltin(name string) bool { return builtin[name] }
+// workspace approval mode. Unknown and external tools fail closed (false).
+func IsBuiltin(name string) bool { return ToolMeta(name).Builtin }
 
-// BuiltinNames, ReadOnlyNames and EditToolNames return each classification's
-// members, sorted, as a fresh slice.
-func BuiltinNames() []string     { return sortedKeys(builtin) }
-func ReadOnlyNames() []string    { return sortedKeys(readOnly) }
-func EditToolNames() []string    { return sortedKeys(editTools) }
-func InteractiveNames() []string { return sortedKeys(interactive) }
+// IsEdit reports whether a tool is a file editor auto-allowed in auto-edit mode.
+func IsEdit(name string) bool { return ToolMeta(name).Edit }
 
-func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
+// IsPlanKeep reports whether a side-effecting tool is still permitted in plan
+// mode (subject to deny and ask rules).
+func IsPlanKeep(name string) bool { return ToolMeta(name).PlanKeep }
+
+// IsPersonal reports whether every call to name must be answered by a person
+// (no session grant and no classifier).
+func IsPersonal(name string) bool { return ToolMeta(name).Personal }
+
+func matchingNames(match func(core.ToolPermissionMeta) bool) []string {
+	toolMetaMu.RLock()
+	out := make([]string, 0, len(toolMeta))
+	for name, meta := range toolMeta {
+		if match(meta) {
+			out = append(out, name)
+		}
 	}
+	toolMetaMu.RUnlock()
 	sort.Strings(out)
 	return out
 }
 
-// EditToolSet and BuiltinSet return a classification as a fresh map, for a
-// caller assembling a permission.PermissionPolicy by hand — acp_mode.go does, and so
-// do the ladder tests. Copies, so a hand-built policy cannot reclassify the
-// real one, which an exported map would have allowed.
-func EditToolSet() map[string]bool {
-	out := make(map[string]bool, len(editTools))
-	for k, v := range editTools {
-		out[k] = v
+func matchingSet(match func(core.ToolPermissionMeta) bool) map[string]bool {
+	toolMetaMu.RLock()
+	out := make(map[string]bool)
+	for name, meta := range toolMeta {
+		if match(meta) {
+			out[name] = true
+		}
 	}
+	toolMetaMu.RUnlock()
 	return out
+}
+
+// BuiltinNames returns the sorted names of all registered tools with Builtin set.
+func BuiltinNames() []string {
+	return matchingNames(func(m core.ToolPermissionMeta) bool { return m.Builtin })
+}
+
+// ReadOnlyNames returns the sorted names of all registered tools with ReadOnly set.
+func ReadOnlyNames() []string {
+	return matchingNames(func(m core.ToolPermissionMeta) bool { return m.ReadOnly })
+}
+
+// EditToolNames returns the sorted names of all registered tools with Edit set.
+func EditToolNames() []string {
+	return matchingNames(func(m core.ToolPermissionMeta) bool { return m.Edit })
+}
+
+// InteractiveNames returns the sorted names of all registered tools with Interactive set.
+func InteractiveNames() []string {
+	return matchingNames(func(m core.ToolPermissionMeta) bool { return m.Interactive })
+}
+
+// PlanKeepNames returns the sorted names of all registered tools with PlanKeep set.
+func PlanKeepNames() []string {
+	return matchingNames(func(m core.ToolPermissionMeta) bool { return m.PlanKeep })
+}
+
+// PersonalNames returns the sorted names of all registered tools with Personal set.
+func PersonalNames() []string {
+	return matchingNames(func(m core.ToolPermissionMeta) bool { return m.Personal })
+}
+
+// EditToolSet returns the file-editor classification as a fresh map.
+func EditToolSet() map[string]bool {
+	return matchingSet(func(m core.ToolPermissionMeta) bool { return m.Edit })
 }
 
 // InteractiveSet returns the ask-the-user classification as a fresh map.
-//
-// It did not exist, and its absence is why a policy built elsewhere was missing
-// the field: acp_mode.go had accessors for ReadOnly, EditTools and Builtin and
-// reached for all three, because those were the ones on offer.
 func InteractiveSet() map[string]bool {
-	out := make(map[string]bool, len(interactive))
-	for k, v := range interactive {
-		out[k] = v
+	return matchingSet(func(m core.ToolPermissionMeta) bool { return m.Interactive })
+}
+
+// BuiltinSet returns the first-party classification as a fresh map.
+func BuiltinSet() map[string]bool {
+	return matchingSet(func(m core.ToolPermissionMeta) bool { return m.Builtin })
+}
+
+// PlanKeepSet returns the plan-kept classification as a fresh map.
+func PlanKeepSet() map[string]bool {
+	return matchingSet(func(m core.ToolPermissionMeta) bool { return m.PlanKeep })
+}
+
+// PersonalSet returns the person-only classification as a fresh map.
+func PersonalSet() map[string]bool {
+	return matchingSet(func(m core.ToolPermissionMeta) bool { return m.Personal })
+}
+
+func policyFromMetaMap(mode permission.ApprovalMode, rules []permission.PermissionRule, catalog map[string]core.ToolPermissionMeta) *permission.PermissionPolicy {
+	var readOnlyNames []string
+	editSet := make(map[string]bool)
+	builtinSet := make(map[string]bool)
+	interactiveSet := make(map[string]bool)
+	planKeepsSet := make(map[string]bool)
+	personalSet := make(map[string]bool)
+
+	for name, meta := range catalog {
+		if meta.ReadOnly {
+			readOnlyNames = append(readOnlyNames, name)
+		}
+		if meta.Edit {
+			editSet[name] = true
+		}
+		if meta.Builtin {
+			builtinSet[name] = true
+		}
+		if meta.Interactive {
+			interactiveSet[name] = true
+		}
+		if meta.PlanKeep {
+			planKeepsSet[name] = true
+		}
+		if meta.Personal {
+			personalSet[name] = true
+		}
 	}
-	return out
+
+	return &permission.PermissionPolicy{
+		Mode:             mode,
+		Rules:            rules,
+		ReadOnly:         core.NewReadOnlySet(readOnlyNames...),
+		EditTools:        editSet,
+		Builtin:          builtinSet,
+		Interactive:      interactiveSet,
+		PlanKeeps:        planKeepsSet,
+		Personal:         personalSet,
+		DecomposeCommand: decomposeBashForPolicy,
+	}
 }
 
 // NewPolicy returns a PermissionPolicy in mode carrying rules, plus EVERY
-// static field the evaluator needs.
+// static field the evaluator needs, derived from the registered built-in tools'
+// declared core.ToolPermissionMeta.
 //
 // It exists because those fields were chosen in two places, and the second
 // place set four of the seven. acp_mode.go's synthYoloPolicy omitted:
@@ -1147,29 +1011,20 @@ func InteractiveSet() map[string]bool {
 //     unit against rules written per command. An allow rule scoped to `git *`
 //     covers the whole line, which is the exact attack that field's doc
 //     describes.
-//
-// Its comment claimed the maps were "the same ones buildPermissionPolicy uses,
-// so a later switch to ask/auto-edit/workspace evaluates tools the same way".
-// Three of them were; the two that decide what a rule MEANS were absent.
 func NewPolicy(mode permission.ApprovalMode, rules []permission.PermissionRule) *permission.PermissionPolicy {
-	return &permission.PermissionPolicy{
-		Mode:             mode,
-		Rules:            rules,
-		ReadOnly:         BuiltinReadOnlySet(),
-		EditTools:        EditToolSet(),
-		Builtin:          BuiltinSet(),
-		Interactive:      InteractiveSet(),
-		PlanKeeps:        maps.Clone(planKeeps),
-		Personal:         maps.Clone(personal),
-		DecomposeCommand: decomposeBashForPolicy,
-	}
+	toolMetaMu.RLock()
+	defer toolMetaMu.RUnlock()
+	return policyFromMetaMap(mode, rules, toolMeta)
 }
 
-// BuiltinSet returns the first-party classification as a fresh map.
-func BuiltinSet() map[string]bool {
-	out := make(map[string]bool, len(builtin))
-	for k, v := range builtin {
-		out[k] = v
+// PolicyForRegistry builds a PermissionPolicy whose tool classifications are
+// read directly from the core.ToolPermissionMetadata declared on each tool in
+// reg. Tools that do not implement core.ToolPermissionMetadata — and names not
+// present in reg — fail closed with the zero classification.
+func PolicyForRegistry(mode permission.ApprovalMode, rules []permission.PermissionRule, reg core.Registry) *permission.PermissionPolicy {
+	catalog := make(map[string]core.ToolPermissionMeta, len(reg))
+	for name, t := range reg {
+		catalog[name] = core.PermissionMetaOf(t)
 	}
-	return out
+	return policyFromMetaMap(mode, rules, catalog)
 }

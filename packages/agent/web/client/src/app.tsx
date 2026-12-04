@@ -5,6 +5,7 @@ import type { ComponentChildren, VNode } from 'preact'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { ADDR_WORKSPACE, Client } from './ctrlproto'
 import type { ClientLike, ConnectableClient } from './ctrlproto'
+import { SLASH_BY_NAME, formatSlashHelpList } from './platform/ctrlproto/slash_gen'
 import { restartRejection } from './restart'
 import type {
   AskRequest,
@@ -35,6 +36,7 @@ import type {
   ReasoningRungInfo,
   AuthFlowStep,
   PanelView,
+  ParamsFor,
   PermissionRequest,
   PermissionsView,
   ProviderInfo,
@@ -1989,7 +1991,7 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
   // to, which can differ from what was asked for — pinning only a level leaves
   // the model to the family rule, and the row must show which model that is.
   const writeModelTier = useCallback(
-    async (verb: 'models.tiers.set' | 'models.tiers.reset', params: Record<string, unknown>, provider: string) => {
+    async <V extends 'models.tiers.set' | 'models.tiers.reset'>(verb: V, params: ParamsFor<V>, provider: string) => {
       const c = clientRef.current
       if (!c) return
       setModelTiersBusy(true)
@@ -2163,164 +2165,135 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
       .catch((e) => notify.error(errText(e)))
   }, [])
 
+  // Populate canonical slash-command metadata (name, aliases, hint, desc) from
+  // the generated mirror of packages/agent/slash/slash.go so web help and
+  // autocomplete never drift from the canonical registry.
+  const canonicalSlash = (name: string, run: SlashCommand['run']): SlashCommand => {
+    const spec = SLASH_BY_NAME[name]
+    return {
+      name: spec?.name ?? name,
+      aliases: spec?.aliases,
+      arg: spec?.hint,
+      desc: spec ? tr(spec.desc) : '',
+      run,
+    }
+  }
+
   const slashCommands: SlashCommand[] = [
+    canonicalSlash('compact', () => {
+      const label = t('Compacting…')
+      notify.note(label)
+      clientRef.current
+        ?.send('compact', null, curRef.current)
+        // Compact is synchronous server-side, so the resp lands after the
+        // transcript is replaced: clear the progress toast on ack. clearIf
+        // guards on the label so a newer toast set meanwhile isn't clobbered.
+        .then(() => notify.clearIf(label))
+        .catch((e) => notify.error(errText(e)))
+    }),
+    canonicalSlash('clear', () => {
+      clientRef.current?.send('clear', null, curRef.current).catch((e) => notify.error(errText(e)))
+    }),
+    // The same verb the ResumeBar button sends, and the same name the TUI uses.
+    // The bar is the discoverable path; this is for anyone who already knows.
+    canonicalSlash('continue', resumeTurn),
+    canonicalSlash('nextstep', () => {
+      // A command the user typed is not unbidden, so the suppressions that
+      // exist to stop terva spending money on its own initiative do not
+      // apply: not the setting, not the idle window, not an empty composer.
+      // Only a turn already in flight survives being asked.
+      if (busyRef.current) {
+        notify.note(t('Finish the current turn first.'))
+        return
+      }
+      askNextStep(true)
+    }),
+    // The TUI's /goal, with the same grammar (docs/goals.md).
+    canonicalSlash('goal', (arg) => {
+      let cmd
+      try {
+        cmd = parseGoalCommand(arg)
+      } catch (e) {
+        notify.error(e instanceof Error ? e.message : String(e))
+        return false
+      }
+      switch (cmd.kind) {
+        case 'status':
+          goalStatus()
+          break
+        case 'stop':
+          goalVerb('goal.stop', null, t('goal stopped'))
+          break
+        case 'resume':
+          goalVerb('goal.resume', null, t('goal resumed'))
+          break
+        case 'start':
+          goalVerb('goal.start', cmd.params, t('goal started'))
+          break
+      }
+      return true
+    }),
+    canonicalSlash('skill', (arg) => {
+      const m = /^(\S+)\s*([\s\S]*)$/.exec(arg.trim())
+      if (!m) {
+        notify.note(t('Usage: /skill <name> [task]'))
+        return
+      }
+      const name = m[1]
+      const task = m[2].trim()
+      // Prime the model to load the skill (it then calls the `skill` tool),
+      // mirroring the TUI's /skill directive.
+      return sendPrompt(task ? `Use the "${name}" skill for: ${task}` : `Use the "${name}" skill.`)
+    }),
+    canonicalSlash('model', (arg) => {
+      const id = arg.trim()
+      if (!id) {
+        setPickerOpen(true)
+        return
+      }
+      // A bare id can exist under several providers (an api-key twin and a
+      // subscription one); prefer the current provider's entry so /model
+      // never silently hops backends the way a global first-match would.
+      const cur = models.find((m) => m.current)
+      const match =
+        models.find((m) => m.id === id && m.provider === cur?.provider) ||
+        models.find((m) => m.id === id)
+      switchModel(id, match?.provider)
+    }),
+    // Canonical name is /thinking, with aliases /reasoning and /think from slash.go.
+    canonicalSlash('thinking', (arg) => {
+      const lv = arg.trim().toLowerCase()
+      if (!lv) {
+        setReasoningOpen(true)
+        return
+      }
+      // 'inherit' is spelled out here rather than mapped to '' by the caller:
+      // the daemon accepts both, and typing the word is how someone clears an
+      // override without guessing that an empty argument would do it.
+      setSessionReasoning(lv === 'inherit' || lv === 'default' ? '' : lv)
+    }),
+    // The TUI's /login opens a dialog; here the Providers pane IS that dialog,
+    // so this opens the pane rather than inventing a second login surface. Like
+    // the tab, it opens even when the daemon serves no login (no
+    // --web-allow-login): the pane then explains why it is read-only, which is
+    // exactly when someone types /login and needs an answer.
+    canonicalSlash('login', () => openPane('providers')),
+    canonicalSlash('context', () => openPane('context')),
     {
-      name: 'compact',
-      desc: t('Summarize the conversation to reclaim context'),
-      run: () => {
-        const label = t('Compacting…')
-        notify.note(label)
-        clientRef.current
-          ?.send('compact', null, curRef.current)
-          // Compact is synchronous server-side, so the resp lands after the
-          // transcript is replaced: clear the progress toast on ack. clearIf
-          // guards on the label so a newer toast set meanwhile isn't clobbered.
-          .then(() => notify.clearIf(label))
-          .catch((e) => notify.error(errText(e)))
-      },
-    },
-    {
-      name: 'clear',
-      desc: t('Wipe the conversation (no summary)'),
-      run: () => {
-        clientRef.current?.send('clear', null, curRef.current).catch((e) => notify.error(errText(e)))
-      },
-    },
-    {
-      // The same verb the ResumeBar button sends, and the same name the TUI uses.
-      // The bar is the discoverable path; this is for anyone who already knows.
-      name: 'continue',
-      desc: t('Ask for the reply again when a turn died without one'),
-      run: resumeTurn,
-    },
-    {
-      name: 'nextstep',
-      desc: t('Ask what to type next; the answer is offered above the composer'),
-      run: () => {
-        // A command the user typed is not unbidden, so the suppressions that
-        // exist to stop terva spending money on its own initiative do not
-        // apply: not the setting, not the idle window, not an empty composer.
-        // Only a turn already in flight survives being asked.
-        if (busyRef.current) {
-          notify.note(t('Finish the current turn first.'))
-          return
-        }
-        askNextStep(true)
-      },
-    },
-    {
-      // The TUI's /goal, with the same grammar (docs/goals.md).
-      name: 'goal',
-      arg: '<objective> [--check CMD] [--max-time D] [--max-cost N] | status | stop | resume',
-      desc: t('Keep working toward an objective until a check passes'),
-      run: (arg) => {
-        let cmd
-        try {
-          cmd = parseGoalCommand(arg)
-        } catch (e) {
-          notify.error(e instanceof Error ? e.message : String(e))
-          return false
-        }
-        switch (cmd.kind) {
-          case 'status':
-            goalStatus()
-            break
-          case 'stop':
-            goalVerb('goal.stop', null, t('goal stopped'))
-            break
-          case 'resume':
-            goalVerb('goal.resume', null, t('goal resumed'))
-            break
-          case 'start':
-            goalVerb('goal.start', cmd.params, t('goal started'))
-            break
-        }
-        return true
-      },
-    },
-    {
-      name: 'skill',
-      arg: '<name> [task]',
-      desc: t('Invoke a skill by name'),
-      run: (arg) => {
-        const m = /^(\S+)\s*([\s\S]*)$/.exec(arg.trim())
-        if (!m) {
-          notify.note(t('Usage: /skill <name> [task]'))
-          return
-        }
-        const name = m[1]
-        const task = m[2].trim()
-        // Prime the model to load the skill (it then calls the `skill` tool),
-        // mirroring the TUI's /skill directive.
-        return sendPrompt(task ? `Use the "${name}" skill for: ${task}` : `Use the "${name}" skill.`)
-      },
-    },
-    {
-      name: 'model',
-      arg: '[id]',
-      desc: t('Switch model, or open the model picker'),
-      run: (arg) => {
-        const id = arg.trim()
-        if (!id) {
-          setPickerOpen(true)
-          return
-        }
-        // A bare id can exist under several providers (an api-key twin and a
-        // subscription one); prefer the current provider's entry so /model
-        // never silently hops backends the way a global first-match would.
-        const cur = models.find((m) => m.current)
-        const match =
-          models.find((m) => m.id === id && m.provider === cur?.provider) ||
-          models.find((m) => m.id === id)
-        switchModel(id, match?.provider)
-      },
-    },
-    {
-      name: 'reasoning',
-      arg: '[level]',
-      desc: t("Set this session's thinking depth, or open the picker"),
-      run: (arg) => {
-        const lv = arg.trim().toLowerCase()
-        if (!lv) {
-          setReasoningOpen(true)
-          return
-        }
-        // 'inherit' is spelled out here rather than mapped to '' by the caller:
-        // the daemon accepts both, and typing the word is how someone clears an
-        // override without guessing that an empty argument would do it.
-        setSessionReasoning(lv === 'inherit' || lv === 'default' ? '' : lv)
-      },
-    },
-    {
-      name: 'login',
-      desc: t('Open the Providers pane to sign in'),
-      // The TUI's /login opens a dialog; here the Providers pane IS that dialog,
-      // so this opens the pane rather than inventing a second login surface. Like
-      // the tab, it opens even when the daemon serves no login (no
-      // --web-allow-login): the pane then explains why it is read-only, which is
-      // exactly when someone types /login and needs an answer.
-      run: () => openPane('providers'),
-    },
-    {
-      name: 'context',
-      desc: t('Open the usage & context breakdown'),
-      run: () => openPane('context'),
-    },
-    {
+      // Web-only surface shortcut (not in packages/agent/slash/slash.go).
       name: 'raati',
       desc: t('Open the deliberation board'),
       run: () => openPane('raati'),
     },
-    {
-      name: 'new',
-      desc: t('Start a new session'),
-      run: () => void newSession(),
-    },
-    {
-      name: 'help',
-      desc: t('List slash commands'),
-      run: () => localNotice(t('Slash commands: /compact, /clear, /goal, /skill, /model, /login, /context, /raati, /new. Type / in the composer to autocomplete.')),
-    },
+    canonicalSlash('new', () => void newSession()),
+    canonicalSlash('help', () =>
+      localNotice(
+        t(
+          'Slash commands: %s. Type / in the composer to autocomplete.',
+          formatSlashHelpList(slashCommands),
+        ),
+      ),
+    ),
   ]
 
   // onSubmit is the composer's send path: a leading "/<known command>" is
@@ -2334,7 +2307,7 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
     if (trimmed.startsWith('/') && !(images && images.length) && !(attachments && attachments.length)) {
       const sp = trimmed.indexOf(' ')
       const head = (sp === -1 ? trimmed.slice(1) : trimmed.slice(1, sp)).toLowerCase()
-      const cmd = slashCommands.find((c) => c.name === head)
+      const cmd = slashCommands.find((c) => c.name === head || Boolean(c.aliases?.includes(head)))
       if (cmd) {
         return cmd.run(sp === -1 ? '' : trimmed.slice(sp + 1)) ?? true
       }
@@ -4333,7 +4306,7 @@ export function SurfaceView({
     case 'worktrees':
       return (
         <WorktreesBody
-          v={surface.worktrees ?? { repo_key: '' }}
+          v={surface.worktrees ?? { repo_key: '', items: [] }}
           onRefresh={onRefresh ? () => onRefresh(surface.id) : undefined}
         />
       )

@@ -121,7 +121,7 @@ func TestASkillWrittenAfterARebuildIsLoadableByTheModel(t *testing.T) {
 	// Discovery itself is not in question: the picker rescans disk every call
 	// and would show this skill either way. Pin that, so a failure below can
 	// only be the swap landing on an orphaned tool.
-	if found := w.ReloadSkills(id); skills.FindByName(found, "sys-health") == nil {
+	if found := w.reloadSkills(id); skills.FindByName(found, "sys-health") == nil {
 		t.Fatalf("precondition: discovery did not see the new skill at all")
 	}
 
@@ -140,7 +140,7 @@ func TestSessionSkillsTracksTheLiveCatalogAcrossARebuild(t *testing.T) {
 
 	s.rebuildTools("extensions-ready")
 	writeGlobalSkill(t, home, "sys-health")
-	w.ReloadSkills(id)
+	w.reloadSkills(id)
 
 	if skills.FindByName(w.SessionSkills(id), "sys-health") == nil {
 		t.Error("SessionSkills does not show a reloaded skill, so /skill completions " +
@@ -273,7 +273,7 @@ func TestTheSkillCatalogSurvivesRepeatedRebuilds(t *testing.T) {
 		s.rebuildTools(reason)
 		name := "fixture-" + string(rune('a'+i))
 		writeGlobalSkill(t, home, name)
-		w.ReloadSkills(id)
+		w.reloadSkills(id)
 		if text, ok := loadSkill(t, s, name); !ok {
 			t.Fatalf("after a %q rebuild the model cannot load %q: %s", reason, name, text)
 		}

@@ -46,12 +46,13 @@ func newAskSession(t *testing.T, id string) *wsSession {
 		args:   build.Args{Model: "claude-sonnet-4-5"},
 	}
 
-	// Build the registry the way buildSession does: asker bound.
-	r, err := build.Resolve(s.args, true)
+	// Build the registry the way buildSession does: tool deps bound at Resolve.
+	resolveArgs := s.args
+	resolveArgs.ToolDeps = s.toolDeps()
+	r, err := build.Resolve(resolveArgs, true)
 	if err != nil {
 		t.Skipf("resolve unavailable here: %v", err)
 	}
-	r.SetAsker(&webAsker{s: s})
 	s.agent = coretest.NewAgent(nil, "claude-sonnet-4-5", "", r.ToolRegistry)
 	return s
 }

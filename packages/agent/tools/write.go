@@ -26,6 +26,9 @@ type WriteTool struct {
 	Tickets *TicketEditWarner
 }
 
+// SetSandbox replaces the sandbox WriteTool checks writes against.
+func (t *WriteTool) SetSandbox(s *Sandbox) { t.Sandbox = s }
+
 type writeArgs struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`

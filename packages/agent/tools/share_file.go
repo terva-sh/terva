@@ -44,6 +44,9 @@ type ShareFileTool struct {
 	Publisher FilePublisher
 }
 
+// SetSandbox replaces the sandbox ShareFileTool checks read paths against.
+func (t *ShareFileTool) SetSandbox(s *Sandbox) { t.Sandbox = s }
+
 type shareFileArgs struct {
 	Path    string `json:"path"`
 	Name    string `json:"name,omitempty"`

@@ -1,5 +1,3 @@
-//go:build terva_acp
-
 // Package acp implements terva's Agent Client Protocol (ACP) run mode —
 // an editor (the *client*, e.g. Zed) spawns terva and drives it over
 // JSON-RPC 2.0 on stdio. terva runs the model in-process and narrates a

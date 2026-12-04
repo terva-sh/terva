@@ -54,6 +54,11 @@ func (t *Tool) Skills() []*Skill {
 // Name is the LLM-facing tool name.
 func (*Tool) Name() string { return "skill" }
 
+// PermissionMeta classifies skill as a read-only built-in tool.
+func (*Tool) PermissionMeta() core.ToolPermissionMeta {
+	return core.ToolPermissionMeta{ReadOnly: true, Builtin: true}
+}
+
 // Description tells the model what this tool does. Kept blunt so the
 // model reliably uses it instead of guessing what a "skill" is.
 func (*Tool) Description() string {

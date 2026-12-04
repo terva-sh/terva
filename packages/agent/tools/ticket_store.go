@@ -48,6 +48,7 @@ func (c *TicketCore) BindCard() {
 	if c == nil || c.Card == nil {
 		return
 	}
+	c.Card.mu.Lock()
 	c.Card.Open = c.open
 	c.Card.StoreName = func() string {
 		sel := c.ActiveStore()
@@ -56,6 +57,7 @@ func (c *TicketCore) BindCard() {
 		}
 		return sel.DisplayName()
 	}
+	c.Card.mu.Unlock()
 }
 
 // ActiveStore returns the current selection.

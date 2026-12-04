@@ -29,6 +29,9 @@ type GenerateImageTool struct {
 	Registry *imagegen.Registry
 }
 
+// SetSandbox replaces the sandbox GenerateImageTool checks output paths against.
+func (t *GenerateImageTool) SetSandbox(s *Sandbox) { t.Sandbox = s }
+
 type generateImageArgs struct {
 	Prompt         string `json:"prompt"`
 	Path           string `json:"path,omitempty"`

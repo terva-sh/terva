@@ -3,11 +3,22 @@ package build
 import (
 	"testing"
 
+	ticket "github.com/terva-sh/git-ticket/ticket"
+
 	"terva.sh/terva/packages/agent/tools"
 	"terva.sh/terva/packages/agent/tools/tasks/tasktool"
 	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/testsupport"
 )
+
+func initTicketDir(t *testing.T) string {
+	t.Helper()
+	dir := gitRepoDir(t)
+	if _, err := ticket.Init(dir, ticket.InitOptions{}); err != nil {
+		t.Fatalf("ticket.Init: %v", err)
+	}
+	return dir
+}
 
 // claimBoard returns the task board that reg's ticket_claim is bound to.
 func claimBoard(t *testing.T, reg core.Registry) tools.TaskBoard {
@@ -149,33 +160,55 @@ func TestFreshTasksRegistryRebindsTicketClaim(t *testing.T) {
 	}
 }
 
-// UseTasks carries the board across a tool rebuild, which fires on any
-// extension policy assertion and on entering plan mode. ticket_claim has to
-// travel with it, or a claim would report tasks that task_list never shows.
-func TestUseTasksRebindsTicketClaim(t *testing.T) {
-	r, shared := sharedTicketResolved(t)
+// SessionToolDeps.Tasks carries the board across a tool rebuild, which fires
+// on any extension policy assertion and on entering plan mode. ticket_claim has
+// to travel with it, or a claim would report tasks that task_list never shows.
+func TestSessionToolDepsTasksBindsTicketClaim(t *testing.T) {
+	t.Setenv("TERVA_HOME", testsupport.TempDir(t))
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	cwd := initTicketDir(t)
 
 	_, replacement := sharedTasksResolved()
-	if replacement == shared {
-		t.Fatal("setup: wanted a distinct controller")
+	r, err := Resolve(Args{
+		Provider: "openai",
+		Model:    "gpt-5",
+		CWD:      cwd,
+		NoExt:    true,
+		NoMCP:    true,
+		ToolDeps: &SessionToolDeps{Tasks: replacement},
+	}, true)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
 	}
-	r.UseTasks(replacement)
-
+	if r.Tasks != replacement {
+		t.Fatal("Resolve did not adopt SessionToolDeps.Tasks")
+	}
 	if got := claimBoard(t, r.ToolRegistry); got != tools.TaskBoard(replacement.Store()) {
-		t.Error("ticket_claim kept the board from before the rebuild")
+		t.Error("ticket_claim did not construct bound to SessionToolDeps.Tasks")
 	}
 }
 
-// A --tools allowlist or plan mode can drop ticket_claim. Rebinding must not
-// resurrect it.
-func TestBindTaskBoardDoesNotResurrectADroppedClaim(t *testing.T) {
-	r, _ := sharedTicketResolved(t)
-	delete(r.ToolRegistry, "ticket_claim")
+// A --tools allowlist or plan mode can drop ticket_claim. Passing
+// SessionToolDeps.Tasks into Resolve must not resurrect it.
+func TestSessionToolDepsTasksDoesNotResurrectADroppedClaim(t *testing.T) {
+	t.Setenv("TERVA_HOME", testsupport.TempDir(t))
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	cwd := initTicketDir(t)
 
 	_, replacement := sharedTasksResolved()
-	r.UseTasks(replacement)
-
+	r, err := Resolve(Args{
+		Provider: "openai",
+		Model:    "gpt-5",
+		CWD:      cwd,
+		Tools:    []string{"read", "task_list"},
+		NoExt:    true,
+		NoMCP:    true,
+		ToolDeps: &SessionToolDeps{Tasks: replacement},
+	}, true)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
 	if _, err := r.ToolRegistry.Get("ticket_claim"); err == nil {
-		t.Error("rebinding put a dropped ticket_claim back in the registry")
+		t.Error("SessionToolDeps.Tasks put a --tools-excluded ticket_claim back in the registry")
 	}
 }

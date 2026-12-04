@@ -168,6 +168,7 @@ func runRPCMode(ctx context.Context, args build.Args, version string) error {
 		askerBinding.rebuild(build.LiveToolSet{
 			Args:    rebuildArgs,
 			Gate:    confirmGate,
+			Hooks:   hookEng, // rpc wires no host rungs at startup (see BuildToolGate above).
 			Tasks:   r.Tasks,
 			Memory:  memTool,
 			Files:   fileState,

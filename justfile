@@ -324,7 +324,7 @@ web-check:
     @echo "== web-check: prod-dep audit =="
     npm --prefix packages/agent/web/client audit --omit=dev --audit-level=high
     @echo "== web-check: tagged Go embed test =="
-    go test -tags terva_web ./packages/agent/web
+    go test ./packages/agent/web
     @echo "== web-check: whitespace =="
     git diff --check
     @echo "== web-check: OK =="
@@ -364,14 +364,18 @@ release-snapshot:
     @command -v goreleaser >/dev/null 2>&1 || { echo "installing goreleaser..."; go install github.com/goreleaser/goreleaser/v2@latest; }
     goreleaser release --snapshot --clean --skip=sign
 
-# Run the full test suite with the race detector. Extra args pass through: `just test -run TestFoo`.
+# Run the full test suite with the race detector, including every tag-gated
+# registration seam. Extra args pass through: `just test -run TestFoo`.
+# packages/agent/acp and packages/agent/web are untagged and run directly inside
+# `go test -race ./...`; the filtered lines below cover the tag-gated wiring tests.
 test *ARGS:
     go test -race ./... {{ARGS}}
-    # The acp/web surfaces are tag-gated: without these lines the everyday
-    # test run silently skips them ("[no test files]") and only `just ci`
-    # or the CI workflow would catch a regression.
-    go test -tags terva_acp -race ./packages/agent/acp/... {{ARGS}}
-    go test -tags terva_web -race ./packages/agent/web/ {{ARGS}}
+    go test -tags terva_acp -race -run '^TestACP' ./packages/agent/ {{ARGS}}
+    go test -tags terva_web -race -run '^TestWebMode' ./packages/agent/ {{ARGS}}
+    go test -tags terva_desktop,terva_web -race -run '^TestDesktop' ./packages/agent/ {{ARGS}}
+    go test -tags terva_workflows -race -run '^TestWorkflow' ./packages/agent/ {{ARGS}}
+    go test -tags terva_scripting -race -run 'CodeExecution|Script|MutatingTool|Disclosure|TestTervasCompactionTextIsUnchanged|TestTheWireRequestIsUnchangedByteForByte' ./packages/agent/tools/ ./packages/agent/build/ {{ARGS}}
+    go test -tags terva_scripting -race -run 'ToolChannel|RebuildTools' ./packages/agent/workspace/ {{ARGS}}
 
 # Faster tests without the race detector.
 test-fast *ARGS:
@@ -391,17 +395,19 @@ test-pkg-v PKG *ARGS:
 # files, unlike `go build`). This is the missing rung between `test-pkg` (one
 # untagged package) and `ci` (everything, race, minutes): it catches an interface
 # change that breaks a tag-gated implementer the everyday `go test ./…` never
-# compiles — e.g. a ctrlproto.WorkspaceService method added without updating the
-# terva_web-only fakeWS, or the terva_acp carrier. Vet, not test, so it's seconds,
-# not a race suite. `just ci` remains the full gate before a push.
+# compiles. Vet, not test, so it's seconds, not a race suite. `just ci` remains
+# the full gate before a push.
 #
-# Fast pre-commit sanity across the build-tag surfaces (seconds, no race).
+# Fast pre-commit sanity across all build-tag surfaces (seconds, no race).
 check:
-    go vet ./packages/agent/...
-    go vet -tags terva_web ./packages/agent/web/ ./packages/agent/
-    go vet -tags terva_acp ./packages/agent/acp/ ./packages/agent/
+    go vet ./...
+    go vet -tags terva_web ./packages/agent/
+    go vet -tags terva_acp ./packages/agent/
     go vet -tags terva_desktop,terva_web ./packages/agent/
     go vet -tags terva_workflows ./packages/agent/
+    go vet -tags terva_scripting ./packages/agent/tools/ ./packages/agent/build/ ./packages/agent/workspace/
+    go vet -tags terva_pprof ./cmd/terva
+    go vet -tags terva_no_telegram,terva_no_discord,terva_no_mcp_http ./...
 
 # End-to-end harness only: builds the real binary, drives print/json
 # modes against a fake provider. Included in `just test` / `just ci`
@@ -439,6 +445,19 @@ lint:
     # .api/. Fails when the code no longer matches, so an API change always
     # shows up in review as a diff under .api/. `just api-snapshot` rewrites it.
     go run ./cmd/terva-apidiff -snapshot-dir .api -check
+    # Generated ctrlproto TypeScript wire types, canonical slash metadata, and
+    # ctrlclient optional-controller forwarders must stay fresh against Go
+    # sources. Regenerate with `just ctrlproto-gen` and commit the result.
+    go run ./cmd/terva-ctrlproto-gen -check
+
+# Regenerate ctrlproto TS types, canonical slash metadata, and ctrlclient
+# optional-controller forwarders from Go sources.
+ctrlproto-gen:
+    go run ./cmd/terva-ctrlproto-gen
+
+# Fail when generated ctrlproto outputs drift from Go sources (part of `lint`).
+ctrlproto-check:
+    go run ./cmd/terva-ctrlproto-gen -check
 
 # Rewrite the API snapshots under .api/ from the code. Commit the result: the
 # diff is how a reviewer sees an API change. .api/packages.txt says which
@@ -541,9 +560,9 @@ models-sync:
 models-check:
     go run ./cmd/terva-models-sync
 
-# ACP run mode (behind -tags terva_acp): build/vet/test it. The default
-# build only compiles the no-tag stub, so `test` can't cover the real
-# package — this guards it from silent breakage.
+# ACP run mode seam (behind -tags terva_acp): build/vet/test the registration
+# wiring in packages/agent. packages/agent/acp itself is untagged and already
+# runs in `go test -race ./...`.
 # The -run filter on packages/agent mirrors the workflow step, and is a speed
 # filter rather than a coverage cut: the vet line above still type-checks every
 # _test.go under the tag, and `go test` compiles the whole binary whatever -run
@@ -551,21 +570,18 @@ models-check:
 # places, because a -run that matches nothing exits 0.
 ci-acp:
     go build -tags terva_acp ./...
-    go vet -tags terva_acp ./packages/agent/...
-    go test -tags terva_acp -race ./packages/agent/acp/...
+    go vet -tags terva_acp ./packages/agent/
     go test -tags terva_acp -race -run '^TestACP' ./packages/agent/
 
-# Web control panel (behind -tags terva_web): build/vet/test it. The default
-# build only compiles the no-tag stub, so `test` can't cover the WS carrier —
-# this guards it, same discipline as ci-acp. Uses the committed client dist
-# (no Node.js needed); rebuild that with `just web-build`.
+# Web control panel seam (behind -tags terva_web): build/vet/test the
+# registration wiring in packages/agent. packages/agent/web itself is untagged
+# and already runs in `go test -race ./...`.
 # Same -run filter as ci-acp, for the same reason. TestWebMode rather than
 # TestWeb: webtokencmd_test.go is untagged and its TestWebToken* tests would
 # otherwise ride along.
 ci-web:
     go build -tags terva_web ./...
-    go vet -tags terva_web ./packages/agent/web/
-    go test -tags terva_web -race ./packages/agent/web/
+    go vet -tags terva_web ./packages/agent/
     go test -tags terva_web -race -run '^TestWebMode' ./packages/agent/
 
 # The jsengine scripting consumer (behind -tags terva_scripting): build/
@@ -596,7 +612,7 @@ ci-desktop:
 ci-scripting:
     go build -tags terva_scripting ./...
     go vet -tags terva_scripting ./packages/agent/tools/ ./packages/agent/build/ ./packages/agent/workspace/
-    go test -tags terva_scripting -race -run 'CodeExecution|Scripting|TestTervasCompactionTextIsUnchanged|TestTheWireRequestIsUnchangedByteForByte' ./packages/agent/tools/ ./packages/agent/build/
+    go test -tags terva_scripting -race -run 'CodeExecution|Script|MutatingTool|Disclosure|TestTervasCompactionTextIsUnchanged|TestTheWireRequestIsUnchangedByteForByte' ./packages/agent/tools/ ./packages/agent/build/
     go test -tags terva_scripting -race -run 'ToolChannel|RebuildTools' ./packages/agent/workspace/
 
 # The workflow engine's CLI seam (behind -tags terva_workflows): build/vet/
@@ -732,7 +748,8 @@ boundary-guard BASE="":
 # (Node-gated) + the Playwright smokes (Node-, browser- and CI-gated) +
 # terva_pprof tag build + public packaging drift check, as a pre-push gate.
 ci: lint test ci-acp ci-web ci-desktop ci-scripting ci-workflows ci-web-client ci-web-smoke
-    go build -tags terva_no_telegram,terva_no_discord ./...
+    go build -tags terva_no_telegram,terva_no_discord,terva_no_mcp_http ./...
+    go vet -tags terva_no_telegram,terva_no_discord,terva_no_mcp_http ./...
     # The engine's boundary baselines only shrink. The remote lane's Engine
     # boundary guard job runs this against the pull request's base.
     @just boundary-guard

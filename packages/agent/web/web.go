@@ -1,12 +1,12 @@
-//go:build terva_web
-
 // Package web is the WebSocket carrier + HTTP server for `terva web`: it binds
 // a ctrlproto.WorkspaceService to a browser control panel. Each WebSocket
 // connection is one ctrlproto peer, served by ctrlproto.ServeConn over a
 // gorilla-websocket FrameConn. The panel PWA is embedded via go:embed.
 //
-// This whole package is gated behind the terva_web build tag (see web_stub.go
-// for the no-tag placeholder), so the min binary never carries it.
+// This package itself is untagged so plain `go test ./...` always compiles and
+// verifies it against ctrlproto.WorkspaceService. Linker wiring lives behind
+// -tags terva_web in packages/agent (web_mode.go / serve_mode.go), so default
+// and terva-min builds never import or link this package.
 package web
 
 import (

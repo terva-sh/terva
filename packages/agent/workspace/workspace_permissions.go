@@ -28,7 +28,8 @@ func (s *wsSession) permissionsView() *ctrlproto.PermissionsView {
 		CWD:     s.cwd,
 		Trusted: s.trusted.Load(),
 	}
-	if s.ws != nil && s.ws.sandbox.Locked() {
+	if s.ws != nil && s.ws.sandbox != nil && s.ws.sandbox.Locked() {
+		v.Jailed = true
 		v.WritableRoots = s.ws.sandbox.Roots()
 	}
 	if s.gate == nil {

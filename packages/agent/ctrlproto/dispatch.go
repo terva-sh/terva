@@ -180,12 +180,19 @@ var (
 	noArchive      = plain("session archiving is not available here")
 	noWorkflows    = plain("workflow runs are not available here")
 	noTimers       = plain("this host runs no timer service")
+	noGoals        = plain("this host runs no goal driver")
 	noTalkoot      = plain("talkoots are not available here")
 	// Localized rather than plain(): the TUI's /shared dialog reaches this
 	// through the in-process carrier and through `terva attach`, so a user can
 	// meet this answer in a terminal — the same reason noSecrets is localized.
 	noShared = unsupportedMsg(func() string { return i18n.T("shared files are not available here") })
 	noReplay = plain("replay not supported")
+
+	// Localized rather than plain(): reachable from both local TUI and `terva attach`.
+	noSandbox = unsupportedMsg(func() string { return i18n.T("sandbox is not available here") })
+	noSkills  = unsupportedMsg(func() string { return i18n.T("skills are not available here") })
+	noLogs    = unsupportedMsg(func() string { return i18n.T("log viewing is not available here") })
+	noExtHost = unsupportedMsg(func() string { return i18n.T("extensions are not available here") })
 
 	// DoctorController's four, one per verb.
 	noCardDoctor    = plain("the card doctor is not available here")

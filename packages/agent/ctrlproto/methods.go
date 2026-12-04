@@ -90,6 +90,13 @@ const (
 	// this shows a person what the daemon will do by itself. See timers.go.
 	MethodTimersList Method = "timers.list" // result TimersResult; read-only
 
+	// A session's goal (optional; served only by a GoalController). Start and
+	// resume spend as a prompt does, because each queues a turn. See goal.go.
+	MethodGoalStart  Method = "goal.start"  // params GoalStartParams, result GoalResult
+	MethodGoalStop   Method = "goal.stop"   // no params, result GoalResult
+	MethodGoalResume Method = "goal.resume" // no params, result GoalResult
+	MethodGoalGet    Method = "goal.get"    // no params, result GoalResult; read-only
+
 	// The files this session's agent handed to the user with share_file
 	// (optional; served only by a SharedFilesController). Read-only, and in the
 	// session group because a share is scoped to the conversation that produced
@@ -233,7 +240,18 @@ const (
 	MethodSessionReasoning Method = "models.reasoning" // params ReasoningSetParams (sess in frame)
 	MethodTrust            Method = "control.trust"    // params TrustParams; grant Workspace Trust to cwd
 	MethodUntrust          Method = "control.untrust"  // no params; revoke Workspace Trust for cwd
+	MethodSandboxJail      Method = "control.jail"     // params SandboxJailParams, result SandboxJailResult; confine tools to workspace roots
+	MethodSandboxUnjail    Method = "control.unjail"   // params SandboxUnjailParams, result SandboxUnjailResult; lift workspace sandbox
 	MethodRestart          Method = "control.restart"  // no params; re-execs the daemon (Tier-1 self-restart)
+	// Session skills inspection & reload (optional; served by a SkillsController).
+	MethodSkillsList         Method = "skills.list"          // result SkillsListResult (sess in frame)
+	MethodSkillsReload       Method = "skills.reload"        // result SkillsReloadResult (sess in frame)
+	MethodSkillsReloadPrompt Method = "skills.reload_prompt" // result SkillsReloadPromptResult (sess in frame)
+	// Extension and MCP stderr log tail (optional; served by a LogTailController).
+	MethodLogsTail Method = "logs.tail" // params LogsTailParams, result LogsTailResult
+	// Interactive extension command invocation and reload (optional; served by an ExtensionsHostController).
+	MethodExtensionsInvoke Method = "extensions.invoke" // params ExtInvokeParams, result ExtInvokeResult (sess in frame)
+	MethodExtensionsReload Method = "extensions.reload" // result ExtReloadResult (sess in frame)
 	// MethodResetsConsume redeems a usage-reset credit — irreversible and spends
 	// a scarce provider grant, so it sits in the control group (categorically
 	// higher authority than the read-only usage.resets.list in the session
@@ -477,12 +495,15 @@ func (m Method) Group() Group {
 		MethodSessionsNextScene, MethodSessionsRealize, MethodSessionsExport,
 		MethodWorkflowsList, MethodWorkflowsGet,
 		MethodTimersList,
+		MethodGoalStart, MethodGoalStop, MethodGoalResume, MethodGoalGet,
 		MethodSharedList, MethodSharedFetch:
 		return GroupSession
 	case MethodModelsList, MethodModelSwitch, MethodModelFavorite, MethodModelHide, MethodModelSetDefault, MethodSessionReasoning,
 		MethodModelParams, MethodModelParamsSet, MethodModelParamsReset, MethodModelAdd,
 		MethodModelTiers, MethodModelTiersSet, MethodModelTiersReset,
-		MethodTrust, MethodUntrust, MethodRestart, MethodResetsConsume,
+		MethodTrust, MethodUntrust, MethodSandboxJail, MethodSandboxUnjail, MethodRestart, MethodResetsConsume,
+		MethodSkillsList, MethodSkillsReload, MethodSkillsReloadPrompt,
+		MethodLogsTail, MethodExtensionsInvoke, MethodExtensionsReload,
 		MethodCardsList, MethodCardsGet, MethodCardsImport, MethodCardsEdit, MethodCardsDelete, MethodCardsExport, MethodCardsLint, MethodCardsFavorite, MethodCardsDoctor,
 		MethodCardsHistory, MethodCardsRestore, MethodCardsRevision, MethodCardsDuplicate,
 		MethodPersonasList, MethodPersonasGet, MethodPersonasCreate, MethodPersonasEdit, MethodPersonasDelete,

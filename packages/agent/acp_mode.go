@@ -545,7 +545,7 @@ func (f *acpFactory) buildAgentWithRoots(ctx context.Context, cwd string, additi
 	// ladder, and nothing collides when a host_tool_call approval parks
 	// concurrently with a model call's.
 	ag := r.NewAgent(build.BuildToolGate(hookEng, confirmGate, extMgr), build.ExtensionFilters(ctx, extMgr)...)
-	build.WireHostToolDispatcher(ag, extMgr, confirmGate)
+	build.WireHostToolDispatcher(ag, hookEng, confirmGate, extMgr)
 	// Apply the subset of the non-interactive extension hooks that make sense
 	// under ACP. The turn and message intercepts are already on the agent, as
 	// build.ExtensionFilters above. Here: the frame's tail (live context cards)
@@ -631,6 +631,7 @@ func (f *acpFactory) buildAgentWithRoots(ctx context.Context, cwd string, additi
 		build.LiveToolSet{
 			Args:       args,
 			Gate:       confirmGate,
+			Hooks:      hookEng, // acp wires no host rungs at startup (see BuildToolGate above).
 			Tasks:      r.Tasks,
 			Memory:     memTool,
 			Files:      fileState,

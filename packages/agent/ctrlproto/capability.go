@@ -66,15 +66,18 @@ var readOnlyMethods = map[Method]bool{
 	// details is a fact that a read-only caller may see. That holds today:
 	// the session's file path is in sessions.list, the spend is in
 	// usage.get, the loaded extensions are a surface, and what the context
-	// holds is in context.get. A key that a read-only caller must not see
-	// does not belong in the status details, and its reviewer checks it
-	// against this list.
+	// holds is in context.get. The default tier is a setting of the person
+	// beside the tier ladder, which model.tiers gives. The advisor's route
+	// is an item of the settings surface. A key that a read-only caller
+	// must not see does not belong in the status details, and its reviewer
+	// checks it against this list.
 	MethodStatusGet:  true,
 	MethodContextGet: true, MethodContextNode: true,
 	MethodSurfacesList: true, MethodSurfaceGet: true,
 	MethodFilesList:     true,
 	MethodWorkflowsList: true, MethodWorkflowsGet: true,
 	MethodTimersList:         true,
+	MethodGoalGet:            true,
 	MethodConversationReveal: true, MethodConversationHistory: true,
 	MethodSharedList: true, MethodSharedFetch: true,
 	MethodAuthProviders: true,
@@ -100,6 +103,8 @@ var readOnlyMethods = map[Method]bool{
 	MethodTalkootTemplates: true, MethodTalkootPreview: true,
 	// A draft is a roster nobody created. It reads as a template does.
 	MethodTalkootDrafts: true,
+	// Listing the session's active skill catalog mutates nothing and reaches no provider.
+	MethodSkillsList: true,
 }
 
 // spendingMethods reach a model or an image backend. Membership is a claim that
@@ -123,6 +128,9 @@ var spendingMethods = map[Method]bool{
 	MethodPrompt:     true, MethodQueue: true, MethodCompact: true,
 	// queue.send starts a turn on an entry that waited, as a prompt does.
 	MethodQueueSend: true,
+	// A goal start or resume queues the goal's message, and the turn it
+	// starts reaches the provider.
+	MethodGoalStart: true, MethodGoalResume: true,
 	MethodTurnSwipe: true, MethodTurnRetry: true, MethodTurnContinue: true,
 	MethodApprove: true, MethodAnswer: true,
 	MethodPostLine: true, MethodDirectTurn: true, MethodTurnAdvance: true,
@@ -195,6 +203,8 @@ var writeOnlyMethods = map[Method]bool{
 	MethodModelAdd: true, MethodModelHide: true, MethodModelTiersSet: true,
 	MethodModelTiersReset: true, MethodSessionSetComposer: true,
 	MethodCancel: true, MethodClear: true, MethodQueueSet: true,
+	// A stop ends the goal and cancels its turn, as cancel does.
+	MethodGoalStop:    true,
 	MethodMessageEdit: true, MethodMessageDelete: true,
 	// Write rather than spend: it ARMS the next request with a command's output
 	// and reaches no provider itself. The prompt that carries it is the verb
@@ -247,6 +257,13 @@ var writeOnlyMethods = map[Method]bool{
 	MethodTalkootDiscard: true,
 	// A cancel removes a turn that a member planned. It starts none.
 	MethodTalkootWakeCancel: true,
+	// Sandbox toggle, skill reload, extension reload/invoke mutate host or
+	// session state without directly billing a provider. logs.tail reads host
+	// stderr log files, so it stays out of readOnlyMethods like talkoot.ref.
+	MethodSandboxJail: true, MethodSandboxUnjail: true,
+	MethodSkillsReload: true, MethodSkillsReloadPrompt: true,
+	MethodLogsTail:         true,
+	MethodExtensionsInvoke: true, MethodExtensionsReload: true,
 }
 
 // steerMethods change or wake a talkoot. Membership adds [CapSteer] to the

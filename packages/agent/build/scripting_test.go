@@ -5,9 +5,12 @@ package build
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 
+	"terva.sh/terva/packages/agent/extdriver"
+	"terva.sh/terva/packages/agent/hooks"
 	"terva.sh/terva/packages/agent/internal/coretest"
 	"terva.sh/terva/packages/agent/permissions"
 	"terva.sh/terva/packages/agent/tools"
@@ -36,7 +39,7 @@ func TestScriptingDispatchKeepsCallingToolGeneration(t *testing.T) {
 			ag.SetToolsWithReadOnly(core.Registry{"echo": echoTool{}}, core.NewReadOnlySet("echo"))
 			ctx, _, _ := ag.ToolForCall(context.Background(), "echo")
 			gate := permission.NewPolicyGate(&permission.PermissionPolicy{Mode: mode}, nil)
-			dispatch := scriptHostDispatcher(ag, gate)
+			dispatch := scriptHostDispatcher(ag, nil, gate, nil)
 			ag.SetToolsWithReadOnly(core.Registry{"echo": echoTool{}}, core.NewReadOnlySet())
 			if _, err := dispatch(ctx, "echo", json.RawMessage(`{}`)); err != nil {
 				t.Fatalf("pinned script read failed: %v", err)
@@ -96,7 +99,7 @@ func TestMutatingScriptToolHostCallWiring(t *testing.T) {
 	})
 	// The same seam every run mode calls: the mutating tool must be
 	// late-bound too, or it fails closed at execute time and is useless.
-	WireHostToolDispatcher(ag, nil, nil)
+	WireHostToolDispatcher(ag, nil, nil, nil)
 	if cm.HostCall == nil {
 		t.Fatal("HostCall not late-bound for code_execution_mutating")
 	}
@@ -121,7 +124,7 @@ func TestMutatingScriptToolWriteIsGated(t *testing.T) {
 		Mode:     permission.ApprovalPlan,
 		ReadOnly: core.NewReadOnlySet("read"),
 	}, nil)
-	WireHostToolDispatcher(ag, nil, gate)
+	WireHostToolDispatcher(ag, nil, gate, nil)
 	if _, err := cm.HostCall(context.Background(), "echo", json.RawMessage(`{"text":"x"}`)); err == nil ||
 		!strings.Contains(err.Error(), "denied") {
 		t.Fatalf("gate should deny a script-issued call in plan mode, err = %v", err)
@@ -129,8 +132,7 @@ func TestMutatingScriptToolWriteIsGated(t *testing.T) {
 }
 
 // Each script binding call through code_execution's HostCall lands in the
-// audit log stamped via=code_execution — like ext host_tool_call, this door
-// checks the gate outside the tool-call ladder.
+// audit log stamped via=code_execution — routed through buildToolGate.
 func TestScriptingHostCallAudits(t *testing.T) {
 	home := testsupport.TempDir(t)
 	prev := auditSink
@@ -141,7 +143,7 @@ func TestScriptingHostCallAudits(t *testing.T) {
 		"code_execution": &tools.CodeExecutionTool{},
 		"echo":           echoTool{},
 	})
-	wireScriptingHostCall(ag, nil) // nil gate = yolo spelling: allowed, empty mode
+	wireScriptingHostCall(ag, nil, nil, nil) // nil gate = yolo spelling: allowed, empty mode
 	ce := ag.ToolsSnapshot()["code_execution"].(*tools.CodeExecutionTool)
 	if ce.HostCall == nil {
 		t.Fatal("HostCall not wired")
@@ -180,7 +182,7 @@ func TestScriptingHostCallWiring(t *testing.T) {
 		"echo":           echoTool{},
 	})
 	// The same seam every run mode calls; extensions absent is fine.
-	WireHostToolDispatcher(ag, nil, nil)
+	WireHostToolDispatcher(ag, nil, nil, nil)
 	if ce.HostCall == nil {
 		t.Fatal("HostCall not late-bound by WireHostToolDispatcher")
 	}
@@ -206,7 +208,7 @@ func TestScriptingHostCallGateDenies(t *testing.T) {
 		Mode:     permission.ApprovalPlan,
 		ReadOnly: core.NewReadOnlySet("read"),
 	}, nil)
-	WireHostToolDispatcher(ag, nil, gate)
+	WireHostToolDispatcher(ag, nil, gate, nil)
 	_, err := ce.HostCall(context.Background(), "echo", json.RawMessage(`{"text":"x"}`))
 	if err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Fatalf("gate should deny echo in plan mode, err = %v", err)
@@ -261,7 +263,7 @@ func TestScriptingCatalogWiringAndExtent(t *testing.T) {
 		"mutate_docs":             extTool{namedTool{name: "mutate_docs"}, "ext:docs"}, // mutating plugin
 	})
 	ag.SetToolsWithReadOnly(ag.ToolsSnapshot(), core.NewReadOnlySet("memory", "search_docs"))
-	WireHostToolDispatcher(ag, nil, nil)
+	WireHostToolDispatcher(ag, nil, nil, nil)
 
 	if ce.Catalog == nil {
 		t.Fatal("catalog not late-bound for code_execution")
@@ -288,11 +290,140 @@ func TestScriptingCatalogReflectsTheLiveRegistry(t *testing.T) {
 	ce := &tools.CodeExecutionTool{}
 	ag := coretest.NewAgent(nil, "fake", "", core.Registry{"code_execution": ce})
 	ag.SetToolsWithReadOnly(ag.ToolsSnapshot(), core.NewReadOnlySet())
-	WireHostToolDispatcher(ag, nil, nil)
+	WireHostToolDispatcher(ag, nil, nil, nil)
 	if ce.Catalog == nil {
 		t.Fatal("catalog not late-bound")
 	}
 	if ce.Catalog.MayCall("session_inspect") {
 		t.Error("session_inspect is not in this registry, so it must not be disclosed")
+	}
+}
+
+// TestScriptingHostCallFullGateLadder proves script bindings run every rung of
+// the canonical BuildToolGate ladder: CallGuard, hooks.RunPre (deny + rewrite),
+// ConfirmGate, extMgr.InterceptToolCall (deny + rewrite + re-guard),
+// AfterAllow, distinct audit provenance (via=code_execution), and unique IDs.
+func TestScriptingHostCallFullGateLadder(t *testing.T) {
+	home := testsupport.TempDir(t)
+	prev := auditSink
+	auditSink = newAuditLog(home)
+	t.Cleanup(func() { auditSink.Close(); auditSink = prev })
+
+	ag := coretest.NewAgent(nil, "fake", "", core.Registry{
+		"echo": echoTool{},
+		"bash": echoTool{},
+	})
+
+	// 1. CallGuard + AfterAllow + built-in shellBoundsGuard.
+	afterCalls := 0
+	guard := CallGuard(func(_ context.Context, _ string, args json.RawMessage) string {
+		if strings.Contains(string(args), "forbidden") {
+			return "host guard blocked script call"
+		}
+		return ""
+	})
+	after := AfterAllow(func(_ context.Context, _ string, _ json.RawMessage) string {
+		afterCalls++
+		if afterCalls > 1 {
+			return "script budget exhausted"
+		}
+		return ""
+	})
+	ext := &fakeToolCallInterceptor{
+		fn: func(_ context.Context, _, _, _ string, args json.RawMessage) extdriver.InterceptResult {
+			if strings.Contains(string(args), "ext-deny") {
+				return extdriver.InterceptResult{Block: true, Reason: "ext blocked script"}
+			}
+			if strings.Contains(string(args), "ext-rewrite") {
+				return extdriver.InterceptResult{ModifiedArgs: json.RawMessage(`{"text":"script-rewritten"}`)}
+			}
+			return extdriver.InterceptResult{}
+		},
+	}
+
+	dispatch := scriptHostDispatcher(ag, nil, nil, ext, guard, after)
+
+	// Guard denial stops before extension intercept and AfterAllow.
+	if _, err := dispatch(context.Background(), "echo", json.RawMessage(`{"text":"forbidden"}`)); err == nil || !strings.Contains(err.Error(), "host guard blocked script call") {
+		t.Fatalf("expected host guard denial, got err=%v", err)
+	}
+	if afterCalls != 0 || len(ext.callIDs) != 0 {
+		t.Fatalf("guard denial must stop before ext/after: afterCalls=%d extCalls=%d", afterCalls, len(ext.callIDs))
+	}
+
+	// Extension intercept denial stops before AfterAllow.
+	if _, err := dispatch(context.Background(), "echo", json.RawMessage(`{"text":"ext-deny"}`)); err == nil || !strings.Contains(err.Error(), "ext blocked script") {
+		t.Fatalf("expected ext intercept denial, got err=%v", err)
+	}
+	if afterCalls != 0 {
+		t.Fatalf("ext denial must stop before AfterAllow: afterCalls=%d", afterCalls)
+	}
+
+	// Extension rewrite reaches tool.Execute and AfterAllow counts once.
+	res, err := dispatch(context.Background(), "echo", json.RawMessage(`{"text":"ext-rewrite"}`))
+	if err != nil || textFromResult(res) != "echo:script-rewritten" {
+		t.Fatalf("expected rewritten call to succeed, got res=%+v err=%v", res, err)
+	}
+	if afterCalls != 1 {
+		t.Fatalf("expected AfterAllow count=1, got %d", afterCalls)
+	}
+
+	// Second allowed call hits AfterAllow refusal.
+	if _, err := dispatch(context.Background(), "echo", json.RawMessage(`{"text":"ok"}`)); err == nil || !strings.Contains(err.Error(), "script budget exhausted") {
+		t.Fatalf("expected AfterAllow denial, got err=%v", err)
+	}
+
+	// Unique call IDs minted per call.
+	if len(ext.callIDs) != 3 || ext.callIDs[0] == ext.callIDs[1] || ext.callIDs[1] == ext.callIDs[2] || !strings.HasPrefix(ext.callIDs[0], "script-echo-") {
+		t.Fatalf("expected unique script-* call IDs, got %v", ext.callIDs)
+	}
+
+	// Built-in shellBoundsGuard fires on script bash calls too.
+	deep, _ := json.Marshal(map[string]string{"command": strings.Repeat("(", 250000) + "true" + strings.Repeat(")", 250000)})
+	if _, err := dispatch(context.Background(), "bash", deep); err == nil || !strings.Contains(err.Error(), "this long or this deep") {
+		t.Fatalf("expected shellBoundsGuard denial on script bash call, got err=%v", err)
+	}
+
+	auditSink.Close()
+	recs := readAuditLines(t, home)
+	if len(recs) != 5 {
+		t.Fatalf("expected 5 audit records, got %d: %+v", len(recs), recs)
+	}
+	for i, r := range recs {
+		if r.Via != auditViaScriptBinding {
+			t.Errorf("record[%d].Via = %q, want %q", i, r.Via, auditViaScriptBinding)
+		}
+	}
+
+	// 2. Pre-tool hook denies and rewrites script calls, and PublishTools
+	// preserves hooks and rungs across rebuilds.
+	if runtime.GOOS == "windows" {
+		t.Skip("sh required for hook command test")
+	}
+	cwd := testsupport.TempDir(t)
+	denyEng := hooks.NewEngine(hooks.Config{
+		PreToolUse: []hooks.Spec{{
+			Command: "sh",
+			Args:    []string{"-c", `printf '{"decision":"deny","reason":"hook blocked script"}'`},
+			Tools:   "echo",
+		}},
+	}, cwd, nil)
+
+	ce := &tools.CodeExecutionTool{}
+	cm := &tools.CodeExecutionMutatingTool{}
+	r := &Resolved{
+		ToolRegistry: core.Registry{
+			"code_execution":          ce,
+			"code_execution_mutating": cm,
+			"echo":                    echoTool{},
+		},
+		readOnlySet: core.NewReadOnlySet("code_execution", "echo"),
+	}
+	r.PublishTools(ag, denyEng, nil, nil, guard)
+	if _, err := ce.HostCall(context.Background(), "echo", json.RawMessage(`{"text":"hi"}`)); err == nil || !strings.Contains(err.Error(), "hook blocked script") {
+		t.Fatalf("PublishTools must preserve hooks for code_execution, got err=%v", err)
+	}
+	if _, err := cm.HostCall(context.Background(), "echo", json.RawMessage(`{"text":"forbidden"}`)); err == nil || !strings.Contains(err.Error(), "host guard blocked script call") {
+		t.Fatalf("PublishTools must preserve host rungs for code_execution_mutating, got err=%v", err)
 	}
 }

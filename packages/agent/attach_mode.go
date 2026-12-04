@@ -403,7 +403,6 @@ func runAttachMode(ctx context.Context, args build.Args, version string) error {
 		Trusted:                  cur.Trusted,
 		CWD:                      cwd,
 		TervaHome:                config.TervaHome(),
-		AuthStore:                config.AuthStoreFor(),
 		Version:                  version,
 		BootNotice:               i18n.T("attached to %s — terva v%s", endpoint.String(), hello.Version),
 		Ready:                    true,
@@ -457,6 +456,24 @@ func runAttachMode(ctx context.Context, args build.Args, version string) error {
 		// daemon, so the picker's `g` reports unavailability instead of
 		// firing a method the daemon can't serve.
 		GenerateSessionTitle: generateTitleFn,
+		ArchiveSession: func(path string) error {
+			_, aerr := svc.ArchiveSession(ctx, build.SessionIDFromPath(path))
+			return aerr
+		},
+		DeleteSession: func(path string) error {
+			return svc.DeleteSession(ctx, build.SessionIDFromPath(path))
+		},
+		ListArchivedSessions: func() []session.ArchivedSession {
+			list, lerr := svc.ArchivedSessions(ctx)
+			if lerr != nil {
+				return nil
+			}
+			return workspace.ArchivedSessionsFromInfos(list)
+		},
+		RestoreArchivedSession: func(id string) error {
+			_, rerr := svc.RestoreSession(ctx, ctrlproto.RestoreSessionParams{ID: id})
+			return rerr
+		},
 		ListSessions: func() []session.SessionSummary {
 			list, lerr := svc.Sessions(ctx)
 			if lerr != nil {

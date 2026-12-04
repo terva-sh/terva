@@ -307,7 +307,7 @@ func (i *Interactive) handleKey(ctx context.Context, k tui.Key) (done bool) {
 				// Try extensions before giving up. Extensions register
 				// commands by bare name (no leading slash); strip it here.
 				extName := strings.TrimPrefix(head, "/")
-				if i.cfg.Extensions != nil && i.cfg.Extensions.HasCommand(extName) {
+				if i.hasExtensionCommand(extName) {
 					go i.invokeExtensionCommand(ctx, extName, rest)
 					return false
 				}

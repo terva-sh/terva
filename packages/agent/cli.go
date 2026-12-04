@@ -446,7 +446,7 @@ func wireNonInteractiveAgentExtHooks(ctx context.Context, ag *core.Agent, extMgr
 	// rungs are the host's own rungs of that ladder. The door of an
 	// extension's host_tool_call takes the list that the caller gave the
 	// gate, so the two cannot differ.
-	build.WireHostToolDispatcher(ag, extMgr, gate, rungs...)
+	build.WireHostToolDispatcher(ag, hookEng, gate, extMgr, rungs...)
 
 	// The ticket direct-edit warning arms again at every turn boundary. This sits
 	// OUTSIDE the extension gate below on purpose: it has nothing to do with

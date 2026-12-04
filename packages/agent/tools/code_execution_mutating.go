@@ -49,6 +49,13 @@ const codeExecMutatingSchema = `{"type":"object","properties":{"script":{"type":
 
 func (t *CodeExecutionMutatingTool) Name() string { return "code_execution_mutating" }
 
+// PermissionMeta classifies code_execution_mutating as a trusted built-in that
+// is deliberately NOT read-only (its bindings include write/edit), so plan mode
+// drops it from the registry and refuses it.
+func (t *CodeExecutionMutatingTool) PermissionMeta() core.ToolPermissionMeta {
+	return core.ToolPermissionMeta{Builtin: true}
+}
+
 func (t *CodeExecutionMutatingTool) Description() string {
 	return i18n.D("tool.code_execution_mutating.description", "Run a short JavaScript program that can change files.\n\nThe program examines the workspace with read(path[,offset,limit]), grep(pattern[,path]), and glob(pattern[,path]). It changes the workspace with write(path, content[, mode]) and edit(path, edits). Use print(...) to return a result. The program runs inside a function body. Therefore return works as an early exit.\n\nUse this tool for a task that makes many small changes, when each change follows from what the program reads. For a task that only reads, use code_execution instead.\n\nThe program cannot run commands. The tool does not provide bash.\n\nEvery call goes through the usual permission gate. Each change asks for approval in the same way as a direct call.\n\nThe tool examines the program before it runs it, and it reports the calls that the program makes. The tool refuses a program that it cannot account for. Therefore call each function directly by its name. Do not use eval, do not reach the global object, and do not copy a function into a variable.\n\nThe program can make 50 calls to the host and can print 32KB. The default time limit is 30 seconds.")
 }

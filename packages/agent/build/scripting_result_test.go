@@ -34,14 +34,14 @@ func TestScriptingStructuredResultUsesPermissionGate(t *testing.T) {
 	reg := core.Registry{"code_execution": ce, "session_inspect": target}
 	ag.SetToolsWithReadOnly(reg, core.NewReadOnlySet("code_execution", "session_inspect"))
 	gate := permission.NewPolicyGate(&permission.PermissionPolicy{Mode: permission.ApprovalPlan}, nil)
-	WireHostToolDispatcher(ag, nil, gate)
+	WireHostToolDispatcher(ag, nil, gate, nil)
 	args := json.RawMessage(`{"script":"print(callResult(\"session_inspect\",{}).structuredContent.count);"}`)
 	res, err := ce.Execute(context.Background(), args, nil)
 	if err != nil || res.IsError || target.calls != 1 || !strings.Contains(textFromResult(res), "7") {
 		t.Fatalf("allowed structured call failed: %+v, %v", res, err)
 	}
 	ag.SetToolsWithReadOnly(reg, core.NewReadOnlySet("code_execution"))
-	WireHostToolDispatcher(ag, nil, gate)
+	WireHostToolDispatcher(ag, nil, gate, nil)
 	res, err = ce.Execute(context.Background(), args, nil)
 	if err != nil || !res.IsError || target.calls != 1 || !strings.Contains(textFromResult(res), "denied") {
 		t.Fatalf("structured call bypassed plan gate: %+v, %v", res, err)

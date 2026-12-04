@@ -25,6 +25,9 @@ type GlobTool struct {
 	Sandbox *Sandbox
 }
 
+// SetSandbox replaces the sandbox GlobTool checks paths against.
+func (t *GlobTool) SetSandbox(s *Sandbox) { t.Sandbox = s }
+
 type globArgs struct {
 	Pattern        string `json:"pattern"`
 	Path           string `json:"path,omitempty"`

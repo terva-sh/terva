@@ -94,6 +94,13 @@ type guardedRoot struct {
 	guard ReadGuard
 }
 
+// SandboxBinder is implemented by tools that hold a *Sandbox so hosts can
+// re-bind every sandboxed tool on session rebuild (e.g. /jail, /model) without
+// maintaining a concrete type switch that silently misses new tools.
+type SandboxBinder interface {
+	SetSandbox(s *Sandbox)
+}
+
 // NewSandbox returns a Sandbox rooted at cwd. It starts unlocked.
 func NewSandbox(root string) *Sandbox {
 	s := &Sandbox{primary: root}

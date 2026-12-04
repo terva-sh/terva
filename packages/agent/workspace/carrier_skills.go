@@ -76,13 +76,13 @@ func (w *Workspace) SkillSnapshot(sess string) []*skills.Skill {
 	return w.skillsForSession(sess, false)
 }
 
-// ReloadSkills re-discovers and swaps the session's live catalog so a
+// reloadSkills re-discovers and swaps the session's live catalog so a
 // session-authored skill resolves by name (bound to the /skills reload key).
 //
 // Catalog only: it never rebuilds the system prompt, so opening a picker can
 // never cost the user their prompt cache. /reload-skills wants the other
 // trade-off — see ReloadSkillsAndPrompt.
-func (w *Workspace) ReloadSkills(sess string) []*skills.Skill {
+func (w *Workspace) reloadSkills(sess string) []*skills.Skill {
 	return w.skillsForSession(sess, true)
 }
 

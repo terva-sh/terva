@@ -6,42 +6,42 @@ import (
 	"terva.sh/terva/packages/core/permission"
 )
 
-// Everything that lives on a TOOL INSTANCE, and therefore has to be re-bound
-// every time the registry is resolved again.
+// Long-lived session stores, host channels, and status hooks that must survive
+// every build.Resolve call.
 //
 // Most session state hangs off a long-lived object and survives a rebuild
 // untouched: the confirmer lives on the gate, the extension host-tool
-// dispatcher lives on the extension manager. A few channels do not — they are
-// fields on the tool itself. `build.Resolve` mints fresh tools, so a rebuild
-// hands the agent instances whose channels are nil, and the tool then fails
-// for the rest of the session with the front end sitting right there.
+// dispatcher lives on the extension manager. Stores and channels that live on
+// built-in tool instances (Sandbox, Tasks, Memory, Files, TicketCard, Asker,
+// Escalator, OutsideData, Status.Swarm) flow into build.Resolve through
+// wsSession.toolDeps so tools construct bound on both first build and every
+// rebuild, rather than replaying a post-resolve re-binding chain.
 //
-// This has now been shipped three times, once per channel:
+// TestARebuildKeepsEveryToolChannel enforces generically that no function- or
+// interface-valued field bound at session build vanishes after a rebuild.
 //
-//   - the ASKER: ask_user_question answered "no interactive channel" after any
-//     rebuild (fixed with SetAsker in rebuildTools)
-//   - the ESCALATOR: same shape, same fix
-//   - code_execution's HOST CALL: "code_execution is not wired to the approval
-//     gate in this session", because WireHostToolDispatcher ran only at session
-//     build. Reported from the TUI, but it was never surface-specific — every
-//     front end lost it at the first rebuild, and a rebuild fires shortly after
-//     almost every session starts, since extensions load in the background.
-//
-// Each was fixed on its own, next to the last one, without the pairing being
-// made explicit anywhere. So they are collected here, and
-// TestARebuildKeepsEveryToolChannel enforces the rule generically rather than
-// by naming these three — a fourth channel added later fails that test without
-// anyone having to remember this comment exists.
-//
-// Startup binds the Resolved channels, creates the agent, then binds the host
-// dispatcher. Reloads bind Resolved channels and call PublishTools, which binds
-// script dispatchers before publication. The manager's dispatcher survives.
+// Startup passes toolDeps into build.Resolve, creates the agent, then binds
+// the agent-side host dispatcher. Reloads pass the same toolDeps into
+// build.Resolve and call PublishTools, which binds script dispatchers before
+// publication. The manager's dispatcher survives.
 
-// bindResolvedChannels re-points the channels that bind through the Resolved,
-// before its registry is installed on the agent.
-func (s *wsSession) bindResolvedChannels(r *build.Resolved) {
-	r.SetAsker(&webAsker{s: s})
-	r.SetEscalator(&sessionEscalator{s: s})
+// toolDeps assembles the caller-owned SessionToolDeps for build.Resolve on
+// both initial session materialization and every subsequent tool rebuild.
+func (s *wsSession) toolDeps() *build.SessionToolDeps {
+	deps := &build.SessionToolDeps{
+		Tasks:      s.tasks,
+		Memory:     s.memory,
+		Files:      s.files,
+		TicketCard: s.ticketCard,
+		Asker:      &webAsker{s: s},
+		Escalator:  &sessionEscalator{s: s},
+	}
+	if s.ws != nil {
+		deps.Sandbox = s.ws.sandbox
+		deps.OutsideData = s.ws.outsideDataFile
+		deps.Status.Swarm = s.ws.swarm
+	}
+	return deps
 }
 
 // bindAgentChannels re-points the channels that need the live agent, after its
@@ -51,5 +51,5 @@ func (s *wsSession) bindResolvedChannels(r *build.Resolved) {
 // this before it has finished assembling itself; a rebuild passes s.gate, which
 // is the same gate — it outlives every rebuild by design.
 func (s *wsSession) bindAgentChannels(ag *core.Agent, gate *permission.ConfirmGate) {
-	build.WireHostToolDispatcher(ag, s.extMgr, gate, s.rungs()...)
+	build.WireHostToolDispatcher(ag, s.hookEng, gate, s.extMgr, s.rungs()...)
 }

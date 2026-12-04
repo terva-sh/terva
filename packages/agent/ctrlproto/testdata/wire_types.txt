@@ -225,6 +225,7 @@ ChatBridgeState
 	talkoot	string	omitempty
 	error	string	omitempty
 	outbound	*ChatOutbound	omitempty
+	grants	bool	omitempty
 ChatHeld
 	from	string	omitempty
 	text	string
@@ -390,6 +391,28 @@ Event
 	replay	*ReplayState	omitempty
 	auth	*AuthState	omitempty
 	talkoot	*TalkootEvent	omitempty
+	goal	*GoalView	omitempty
+ExtInvokeParams
+	name	string
+	args	string	omitempty
+ExtInvokeResult
+	action	string	omitempty
+	owner	string	omitempty
+	display	string	omitempty
+	insert	string	omitempty
+	prompt	string	omitempty
+	error	string	omitempty
+	open_panel	*ExtPanelSpec	omitempty
+ExtPanelSpec
+	id	string
+	title	string	omitempty
+	lines	[]string	omitempty
+	footer	string	omitempty
+ExtReloadResult
+	stopped	int
+	loaded	int
+	ready	int
+	errors	[]string	omitempty
 ExtensionConfigField
 	key	string
 	label	string	omitempty
@@ -446,6 +469,39 @@ Frame
 	event	*Event	omitempty
 GenerateTitleResult
 	title	string
+GoalResult
+	goal	*GoalView
+GoalStartParams
+	objective	string
+	ticket	string	omitempty
+	check	string	omitempty
+	check_timeout	string	omitempty
+	max_time	string	omitempty
+	max_cost_usd	float64	omitempty
+GoalView
+	objective	string
+	kind	string
+	ticket	string	omitempty
+	criteria_checked	int	omitempty
+	criteria_total	int	omitempty
+	check_kind	string
+	check	string	omitempty
+	tier	string
+	state	string
+	outcome	string	omitempty
+	reason	string	omitempty
+	rev	int
+	attempts	int
+	rung	int
+	started	time.Time
+	deadline	time.Time
+	ended	time.Time	omitzero
+	max_cost_usd	float64	omitempty
+	cost_at_start	float64
+	spent_usd	float64
+	last_output	string	omitempty
+	changed	[]string	omitempty
+	changed_unknown	bool	omitempty
 GrantScope
 	display	string
 	pattern	string
@@ -496,6 +552,11 @@ ListItem
 	note	string	omitempty
 	tone	string	omitempty
 	action_id	string	omitempty
+LogsTailParams
+	kind	string
+	name	string
+LogsTailResult
+	lines	[]string	omitempty
 LoreEntry
 	name	string
 	keys	[]string	omitempty
@@ -684,6 +745,7 @@ PermissionsView
 	grants	[]string	omitempty
 	cwd	string	omitempty
 	trusted	bool	omitempty
+	jailed	bool	omitempty
 	writable_roots	[]string	omitempty
 PersonaDeleteParams
 	ref	string	omitempty
@@ -916,6 +978,17 @@ RevealResult
 	messages	[]core.WireMessage
 	clear	bool	omitempty
 	prev_clear	bool	omitempty
+SandboxJailParams
+	always	bool	omitempty
+SandboxJailResult
+	jailed	bool
+	cwd	string	omitempty
+	roots	[]string	omitempty
+SandboxUnjailParams
+	always	bool	omitempty
+SandboxUnjailResult
+	jailed	bool
+	cwd	string	omitempty
 SecretsComponent
 	scope	string
 	paths	int
@@ -1126,9 +1199,31 @@ SideChatOpenResult
 SideChatTurn
 	user	string
 	assistant	string
+SkillEntry
+	name	string
+	namespace	string	omitempty
+	description	string	omitempty
+	body	string	omitempty
+	path	string	omitempty
+	source	string	omitempty
+	project	bool	omitempty
+	pinned	bool	omitempty
+	builtin	bool	omitempty
+	disable_model_invocation	bool	omitempty
+	argument_hint	string	omitempty
+	shadowed	[]SkillEntry	omitempty
 SkillInfo
 	name	string
 	description	string	omitempty
+SkillsListResult
+	skills	[]SkillEntry	omitempty
+SkillsReloadPromptResult
+	available	int
+	added	[]string	omitempty
+	removed	[]string	omitempty
+	prompt_rebuilt	bool	omitempty
+SkillsReloadResult
+	skills	[]SkillEntry	omitempty
 Snapshot
 	session	SessionInfo
 	messages	[]core.WireMessage

@@ -31,6 +31,9 @@ type GrepTool struct {
 	Sandbox *Sandbox
 }
 
+// SetSandbox replaces the sandbox GrepTool checks searches against.
+func (t *GrepTool) SetSandbox(s *Sandbox) { t.Sandbox = s }
+
 type grepArgs struct {
 	Pattern        string `json:"pattern"`
 	Path           string `json:"path,omitempty"`

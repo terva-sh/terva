@@ -80,10 +80,20 @@ func (i *Interactive) startShellEscape(parent context.Context, cmd string) {
 	i.parkedTurn = 0
 	i.parkedTotal = 0
 	i.helpBlock = nil
-	sandbox := i.cfg.Sandbox
+	jailed := i.carrierJailed
+	roots := append([]string(nil), i.carrierSandboxRoots...)
 	cwd := i.cfg.CWD
+	remote := i.cfg.CarrierRemote
 	i.mu.Unlock()
 	i.invalidate()
+
+	var sandbox *tools.Sandbox
+	if jailed && !remote && cwd != "" {
+		sandbox = tools.NewSandbox(cwd)
+		for _, r := range roots {
+			_ = sandbox.AddRoot(r)
+		}
+	}
 
 	go func() {
 		defer cancel()

@@ -59,6 +59,7 @@ export function extractAtQuery(text: string): { start: number; query: string } |
 // autocomplete and marks whether the command takes an argument.
 export interface SlashCommand {
   name: string
+  aliases?: readonly string[]
   arg?: string
   desc: string
   run: (arg: string) => void | boolean | Promise<boolean>
@@ -522,7 +523,7 @@ export function Composer({
   if (cmdStage) {
     const query = cmdStage[1].toLowerCase()
     menu = commands
-      .filter((command) => command.name.startsWith(query))
+      .filter((command) => command.name.startsWith(query) || Boolean(command.aliases?.some((a) => a.startsWith(query))))
       .map((command) => ({
         key: command.name,
         label: '/' + command.name + (command.arg ? ' ' + command.arg : ''),
