@@ -23,6 +23,7 @@ Type `/` in the TUI to open the autocomplete popup. Available commands:
 | `/copy` | Open the copy picker: choose a turn, then choose a part of it (a paragraph, a code block, a table) and copy that part **as the model wrote it** (markdown source, no left gutter, no wrap). `/copy last` copies the whole last reply outright, `/copy code` just its last fenced block, and `/copy <text>` opens the picker filtered. Also on `ctrl+y`. See [Copying text out](tui.md#copying-text-out). |
 | `/btw` | Side chat with full context that doesn't add to the main thread. |
 | `/nextstep` | Ask what to type next. The answer arrives as a dimmed offer in the composer, where `tab` or `→` accepts it, and nothing is sent until you send it. |
+| `/goal` | Keep the session working on an objective until a check passes. `/goal <objective> --check "<command>"` starts a goal, and `/goal status`, `/goal stop`, and `/goal resume` follow it. The status bar shows the attempt, the time left, the spend, and the check kind while it runs. See [`/goal`](#goal). |
 | `/swarm` | Spawn, monitor, and chat with background subagents. Each runs in parallel with your main session and shares its working directory. |
 | `/worktree` | Managed git worktrees (the built-in `worktree_*` engine): the list view shows each worktree's claim state, base, and dirtiness. ↑/↓ select, ↵ `/cd`s into one, `c` switches to the merge-back **collect** overview (commits ahead of base, dirty/unpushed flags), `r` refreshes. Also fills the status bar's worktree glance. Unavailable outside a git repo. |
 | `/ticket` | Open the repository's `.tickets/` work ledger in [git-ticket](https://github.com/terva-sh/git-ticket)'s own full-screen UI: browse, read, and write tickets, then come back. terva hands the terminal over for the visit and takes it back on exit, leaving the transcript and scrollback untouched: terva stays on the terminal's main screen while the ledger runs on the alternate one, so the two never contend for a buffer. Inside, `esc` steps back out of a detail view and `q` or `ctrl+c` closes the ledger. Listed only when a store governs the session cwd. `--no-ticket` and `tickets: false` leave it in place, because they drop the model's `ticket_*` tools and never the ledger itself. Refused, with the repair named, when the store's `actors:` roster is empty, because every write would be rejected, and finding that out from behind a full-screen app is worse than being told first. Same UI as `terva ticket ui`. |
@@ -33,6 +34,7 @@ Type `/` in the TUI to open the autocomplete popup. Available commands:
 | `/context` | Token breakdown of the assembled context and what each extension injects. Under lazy tool visibility it reports both numbers honestly: the *advertised* tool set that is actually on the wire, and the *installed* total that would load if every group were activated (`[4 of 31 tools · 48 KB installed]`), plus the bytes the capability note itself costs. Read-only. |
 | `/lore` | List this run's active lore (keyed-context) entries: name, trigger, and source. Read-only. It does **not** report which entries fired on the last turn: the default TUI reads lore over ctrlproto and the wire view carries no per-turn firing record. To see what actually fired, use `--dump-prompt=json` and read the `tail` sources. See [debugging-prompts.md](debugging-prompts.md). |
 | `/tasks` | Show the agent's task list, the built-in task tracker the model writes to as it works. Read-only; `esc` closes. |
+| `/watchers` | List this session's [watchers](watchers.md): each command on a timer, its schedule, its end, and what its turns spent today. `/watchers cancel <id>` stops one and removes its files. A plain terminal with no daemon says that watchers need the daemon. |
 | `/memory` | The agent's durable memory: facts it carries into future sessions, in a project scope and a cross-project user scope, each split into an **active** tier (in the model's context on every request) and an **archived** tier (out of context until the conversation matches its keys). Archived rows are marked: `·` stored, `▸` matched last turn and injected, `✗` matched but cut to fit the tail budget. The selected one shows its triggers, so a memory keyed on words nobody would type is visible rather than silently unreachable. `d` deletes the selected entry from whichever tier owns it, `c` twice clears a scope's **active** entries (archived ones are kept, being the expensive half to rebuild, and go one at a time), `r` re-reads both tiers from disk (they are hand-editable markdown), `esc` closes. Each scope header shows how full the active tier is against the cap that refuses the next write, with the archived count alongside but outside that fraction. The status glance reads `🧠 active+archived`. Absent when `--no-memory` is set. |
 | `/usage` | Show usage limits: subscription windows (5h/weekly), the provider's rate-limit windows, and any credit balance, with how much is used and when each resets. Read-only; `esc` closes. See [providers.md](providers.md#usage-limits-usage). |
 | `/resets` | List the banked usage-reset credits a subscription has accrued (OpenAI Codex today) and redeem one to clear a spent window. Redeeming is irreversible and confirmed first; `esc` closes. |
@@ -161,6 +163,32 @@ Two differences when you ask rather than wait:
 - **It waits behind your writing.** If you start typing while the answer is in flight, the offer is held rather than thrown away, and appears if you clear the composer. It is discarded once you send something, because by then it was drafted against a conversation that has moved on.
 
 Refused while a turn or a `!` shell command is still running: the reply in progress is the next step. Ghost text only ever draws on an empty composer, so an offer can never overwrite what you are writing.
+
+## `/goal`
+
+A goal keeps the session at work until a check passes. After each turn, terva
+runs the check. When the check fails, terva sends the next nudge, so you do
+not have to type "keep going". [goals.md](goals.md) is the full guide.
+
+```text
+/goal <objective> [--check CMD | --check @preset] [--check-timeout D] [--max-time D] [--max-cost N]
+/goal status    the objective, the attempts, the time, the spend, and the last check output
+/goal stop      end the goal, and cancel its running turn, check, or wait
+/goal resume    resume a paused goal
+```
+
+- `--check` takes a command that exits 0 when the goal is met, or `@name` for
+  a preset from `goal_checks` in your user configuration. Without it, the
+  goal ends on the model's own claim, labelled self-checked.
+- `--check-timeout` limits one run of the check. The default is
+  `goal_check_timeout`, else `10m`.
+- `--max-time` is the wall clock. The default is `8h`.
+- `--max-cost` caps the spend in US dollars. The default is no cap.
+
+An interrupt pauses the goal, and a message you type goes ahead of the next
+nudge. Each nudge shows as a note from terva with the label "goal". When the
+goal ends, one report names the outcome, the attempts, the time, and the
+cost, and lists the changed files with the test files first.
 
 ## `/swarm`
 

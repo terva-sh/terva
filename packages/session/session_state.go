@@ -289,3 +289,34 @@ func (s *SessionState) SetSwarmBatch(batch SwarmBatch) error {
 	s.raw[swarmBatchTenantKey] = b
 	return nil
 }
+
+// goalTenantKey is the state file's key for the goal tenant.
+const goalTenantKey = "goal"
+
+// Goal returns the goal tenant as the workspace wrote it, and whether one is
+// present. The session package keeps it opaque: the goal's shape belongs to
+// packages/agent/goal, which this package must not import.
+//
+// 🔑 The state file is the right home for the same reason as the swarm
+// batch: it is the host's state, a lost record costs one goal, and it never
+// stops a session from opening.
+func (s SessionState) Goal() (json.RawMessage, bool) {
+	b, ok := s.raw[goalTenantKey]
+	if !ok || len(b) == 0 {
+		return nil, false
+	}
+	return b, true
+}
+
+// SetGoal installs the goal tenant, leaving every other tenant alone. An
+// empty value clears it.
+func (s *SessionState) SetGoal(b json.RawMessage) {
+	if len(b) == 0 {
+		delete(s.raw, goalTenantKey)
+		return
+	}
+	if s.raw == nil {
+		s.raw = map[string]json.RawMessage{}
+	}
+	s.raw[goalTenantKey] = b
+}

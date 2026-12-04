@@ -76,3 +76,12 @@ func TestHashMessageCoversTheSource(t *testing.T) {
 		t.Error("a note hashes the same as the user bubble it must not render as")
 	}
 }
+
+// A goal nudge is terva's words, never the person's.
+func TestAGoalNudgeIsANoteFromTerva(t *testing.T) {
+	v := &View{Theme: Dark}
+	note := renderPlain(v, sourcedMessage("goal:nudge", "[goal] The goal is not met yet. Continue the work."))
+	if !strings.Contains(note, "from terva · goal") || strings.Contains(note, "▌") {
+		t.Errorf("a goal nudge does not draw as a note from terva:\n%s", note)
+	}
+}

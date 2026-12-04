@@ -10,6 +10,8 @@ export function sourceLabel(source: string): string {
       return t('sub-agent report')
     case 'talkoot:delivery':
       return t('team message')
+    case 'goal:nudge':
+      return t('goal')
   }
   return source
 }

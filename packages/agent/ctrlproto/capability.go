@@ -59,19 +59,6 @@ var readOnlyMethods = map[Method]bool{
 	MethodSubscribe: true, MethodUnsubscribe: true,
 	MethodSessionsList: true, MethodSessionsArchived: true,
 	MethodUsageGet: true, MethodUsageSnapshot: true, MethodResetsList: true,
-	// terva_status runs in the daemon and reads what the session already
-	// holds. It calls no provider, so a read-only caller may ask for it.
-	//
-	// 🔑 The verb returns the tool's details whole, so every key of those
-	// details is a fact that a read-only caller may see. That holds today:
-	// the session's file path is in sessions.list, the spend is in
-	// usage.get, the loaded extensions are a surface, and what the context
-	// holds is in context.get. The default tier is a setting of the person
-	// beside the tier ladder, which model.tiers gives. The advisor's route
-	// is an item of the settings surface. A key that a read-only caller
-	// must not see does not belong in the status details, and its reviewer
-	// checks it against this list.
-	MethodStatusGet:  true,
 	MethodContextGet: true, MethodContextNode: true,
 	MethodSurfacesList: true, MethodSurfaceGet: true,
 	MethodFilesList:     true,

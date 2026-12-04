@@ -46,6 +46,8 @@ var sessionMayReachWorkspace = map[string]string{
 	// --- the sub-agent batch a restart must report ---
 	"editSwarmBatch":       "a session records which sub-agents wait for a report; the workspace holds the state lock and signs the record with the daemon instance's name",
 	"swarmBatchFromBefore": "a session asks once, when it is built, for the sub-agents that an earlier daemon instance left with no report",
+	"editGoalState":        "a session saves its goal; the workspace holds the state lock so the write cannot lose a client's draft",
+	"goalState":            "a session asks once, when it is built, for the goal an earlier daemon instance left, which comes back paused",
 
 	// --- content stores, keyed by workspace paths ---
 	"cardStore": "the character-card library lives at a workspace path, not a session one",

@@ -173,11 +173,25 @@ func TestGoalNudgesUntilTheCheckPasses(t *testing.T) {
 	if !strings.Contains(nudges[1], "not met yet") || !strings.Contains(nudges[1], "FAIL TestB") {
 		t.Fatalf("rung 1 nudge does not quote the check output: %q", nudges[1])
 	}
-	raw, _ := os.ReadFile(s.sess.Path)
-	for _, want := range []string{`"event":"start"`, `"event":"check"`, `"event":"rung"`, `"event":"end"`} {
-		if !strings.Contains(string(raw), want) {
-			t.Errorf("session file has no goal row with %s", want)
+	// The state turns ended under the goal lock, and the end row is written
+	// just after it, so the file can lag the state for a moment.
+	wants := []string{`"event":"start"`, `"event":"check"`, `"event":"rung"`, `"event":"end"`}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(s.sess.Path)
+		var missing []string
+		for _, want := range wants {
+			if !strings.Contains(string(raw), want) {
+				missing = append(missing, want)
+			}
 		}
+		if len(missing) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("session file has no goal row with %s", strings.Join(missing, ", "))
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
@@ -231,7 +245,9 @@ func TestAPausedGoalStaysPausedThroughAnotherTurn(t *testing.T) {
 	cl.mu.Lock()
 	cl.block = false
 	cl.during = func(int) {
-		refusals <- []error{s.goalDone("done"), s.goalWait(time.Minute, "ci"), s.goalBlocked("stuck")}
+		_, doneErr := s.goalDone("done")
+		_, waitErr := s.goalWait(time.Minute, "ci")
+		refusals <- []error{doneErr, waitErr, s.goalBlocked("stuck")}
 	}
 	cl.mu.Unlock()
 	s.queueFrom(ctrlproto.QueueSourceTalkootDelivery, "a wake")
@@ -316,7 +332,7 @@ func TestTheWallClockEndsAWait(t *testing.T) {
 	var s *wsSession
 	cl.during = func(n int) {
 		if n == 1 {
-			_ = s.goalWait(time.Hour, "ci is running")
+			_, _ = s.goalWait(time.Hour, "ci is running")
 		}
 	}
 	s = newGoalSession(t, cl, &scriptedChecks{seq: []goalCheckResult{fail("pending")}})
@@ -385,7 +401,7 @@ func TestStopEndsTheGoalAndCancelsTheTurn(t *testing.T) {
 func TestADoneClaimEndsAGoalWithoutACheckAsSelfChecked(t *testing.T) {
 	cl := &goalClient{}
 	var s *wsSession
-	cl.during = func(int) { _ = s.goalDone("tests pass locally") }
+	cl.during = func(int) { _, _ = s.goalDone("tests pass locally") }
 	s = newGoalSession(t, cl, nil)
 	if err := s.startGoal(goalSpec{Objective: "x"}); err != nil {
 		t.Fatal(err)
@@ -539,7 +555,7 @@ func TestAClaimDoesNotSurviveAPause(t *testing.T) {
 	var s *wsSession
 	cl.during = func(n int) {
 		if n == 1 {
-			_ = s.goalDone("claimed, then interrupted")
+			_, _ = s.goalDone("claimed, then interrupted")
 		}
 	}
 	s = newGoalSession(t, cl, nil)
@@ -1003,7 +1019,7 @@ func TestAnEvaluationAfterTheDeadlineEndsTheGoal(t *testing.T) {
 			s.goal.mu.Lock()
 			s.goal.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
 			s.goal.mu.Unlock()
-			_ = s.goalWait(time.Hour, "ci is running")
+			_, _ = s.goalWait(time.Hour, "ci is running")
 		}
 	}
 	s = newGoalSession(t, cl, &scriptedChecks{seq: []goalCheckResult{fail("pending")}})

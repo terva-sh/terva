@@ -214,6 +214,34 @@ func (s *Service) TimerList(ctx context.Context) (ctrlproto.TimersResult, error)
 	return r, err
 }
 
+var _ ctrlproto.GoalController = (*Service)(nil)
+
+// The goal verbs act on the session they name.
+
+func (s *Service) GoalStart(ctx context.Context, sess string, p ctrlproto.GoalStartParams) (ctrlproto.GoalResult, error) {
+	var r ctrlproto.GoalResult
+	err := s.c.Call(ctx, sess, ctrlproto.MethodGoalStart, p, &r)
+	return r, err
+}
+
+func (s *Service) GoalStop(ctx context.Context, sess string) (ctrlproto.GoalResult, error) {
+	var r ctrlproto.GoalResult
+	err := s.c.Call(ctx, sess, ctrlproto.MethodGoalStop, nil, &r)
+	return r, err
+}
+
+func (s *Service) GoalResume(ctx context.Context, sess string) (ctrlproto.GoalResult, error) {
+	var r ctrlproto.GoalResult
+	err := s.c.Call(ctx, sess, ctrlproto.MethodGoalResume, nil, &r)
+	return r, err
+}
+
+func (s *Service) GoalGet(ctx context.Context, sess string) (ctrlproto.GoalResult, error) {
+	var r ctrlproto.GoalResult
+	err := s.c.Call(ctx, sess, ctrlproto.MethodGoalGet, nil, &r)
+	return r, err
+}
+
 var _ ctrlproto.TalkootController = (*Service)(nil)
 
 // Talkoots, when the daemon advertised GroupTalkoot. A talkoot is not a

@@ -220,13 +220,6 @@ type Config struct {
 	// cloned repository must not set it.
 	TalkootRoutines *TalkootRoutinesConfig `json:"talkoot_routines,omitempty"`
 
-	// SessionWatchers lets a session that a daemon hosts set a watcher: a
-	// command on a timer that starts a turn of the session when its output
-	// changes (TKT-01M8JK186). Unset means the watch tool is absent. User
-	// layer only, with no ProjectConfig counterpart: a watcher starts turns
-	// that no person typed, and a cloned repository must not turn that on.
-	SessionWatchers *SessionWatchersConfig `json:"session_watchers,omitempty"`
-
 	// AutoSwarmNudge controls whether, when auto-swarm is enabled, the system
 	// prompt carries the proactive-delegation guidance (the swarm addendum).
 	// Independent of AutoSwarmEnabled: the tool availability is one toggle, the
@@ -246,35 +239,12 @@ type Config struct {
 	// and validate with `terva models tiers`.
 	SwarmTiers map[string]TierConfig `json:"swarm_tiers,omitempty"`
 
-	// SwarmDefaultTier is the tier that a swarm_spawn call resolves when it
-	// names no tier, no model and no provider: weak, medium, strong or cheap.
-	// Empty keeps the earlier rule, and such a spawn runs on the host model.
-	//
-	// 🔑 User layer only, for the reason SwarmTiers gives: a cloned repository
-	// must not redirect which model a sub-agent runs on. ResolveConfig leaves
-	// it out of the project overlay, and a test holds that.
-	//
-	// It ships absent. A default that moved every installed terva's sub-agents
-	// to a weaker model on upgrade would change the quality of delegated work
-	// before anyone measured it (docs/proposals/delegation-economy.md).
-	SwarmDefaultTier string `json:"swarm_default_tier,omitempty"`
-
 	// Escalation configures rung 3 of the stuck-loop hatch (docs/plans/
 	// stuck-loop-escalation-rung3.md): the stronger model the harness offers to
 	// switch to when a tool loop persists past the detector's nudge. With no
 	// Target the feature is inert — the detector still nudges, nothing escalates.
 	// User layer only, like SwarmTiers.
 	Escalation *EscalationConfig `json:"escalation,omitempty"`
-
-	// Advisor names a stronger model that the host model can consult through
-	// the `advisor` tool (docs/proposals/delegation-economy.md, stage 5). With
-	// no provider and model the tool is not registered, and nothing changes.
-	//
-	// 🔑 User layer only. A call sends the conversation to the advisor's
-	// provider, and a cloned repository must not choose where a transcript
-	// goes. ResolveConfig leaves the block out of the project overlay, and a
-	// test holds that.
-	Advisor *AdvisorConfig `json:"advisor,omitempty"`
 
 	// Raati configures the deliberation primitive: the opt-in
 	// raati_convene agent tool and the level-2 seat bindings. User
@@ -734,21 +704,6 @@ type TalkootWakesConfig struct {
 	MaxDelay string `json:"max_delay,omitempty"`
 }
 
-// SessionWatchersConfig is the session_watchers key: how many watchers one
-// session may hold, and the most turns and spend one watcher may start in a
-// day. A watcher may ask for lower caps, and never for higher ones.
-type SessionWatchersConfig struct {
-	// PerSession is how many watchers one session may hold, the paused ones
-	// included. Watchers are off below 1.
-	PerSession int `json:"per_session"`
-	// TurnsPerDay caps the turns that one watcher starts in a day. Zero
-	// means the default of 6.
-	TurnsPerDay int `json:"turns_per_day,omitempty"`
-	// SpendUSDPerDay caps what the turns of one watcher spend in a day.
-	// Zero means the default of 1 dollar.
-	SpendUSDPerDay float64 `json:"spend_usd_per_day,omitempty"`
-}
-
 // TalkootRoutinesConfig is the talkoot_routines key.
 type TalkootRoutinesConfig struct {
 	// Max is how many routines one talkoot may hold, the paused ones
@@ -975,23 +930,6 @@ type EscalationConfig struct {
 	Provider string `json:"provider,omitempty"`
 	Model    string `json:"model,omitempty"`
 	Auto     bool   `json:"auto,omitempty"`
-}
-
-// AdvisorConfig names the advisor model and bounds its use. Provider and Model
-// are both required: a block with one of them is a mistake, the tool is not
-// registered, and config.Advisor reports the problem.
-//
-// MaxUses is the most calls in one user turn, and MaxTokens is the cap on one
-// answer. Zero takes the default of each. The two bound what the person agreed
-// to when they named the advisor, which is why a call needs no confirm prompt:
-// at most MaxUses requests for each message they send, each with an answer of
-// at most MaxTokens.
-type AdvisorConfig struct {
-	Provider  string `json:"provider,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Reasoning string `json:"reasoning,omitempty"`
-	MaxUses   int    `json:"max_uses,omitempty"`
-	MaxTokens int    `json:"max_tokens,omitempty"`
 }
 
 // ClassifierConfig is the user-layer screening-classifier block.

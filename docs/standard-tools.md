@@ -542,21 +542,6 @@ into the workspace through the sandbox. Workspace-mutating and it spends money o
 hosted backends, so it is approval-gated and absent in plan mode. See
 [image-generation.md](image-generation.md).
 
-`advisor` is conditional too. `Resolve` registers it in a host session when the
-user's `advisor` block names a model that resolves strictly with a credential.
-It is a core built-in and not an extension, for the reasons decision 0009 asks
-a built-in to give. No lower rung of the footprint ladder can carry it: a
-prompt or a skill cannot call a second model, a hook does not run on the
-model's request, and an MCP server or an extension does not receive the
-conversation, which is the whole input. It also needs harness-level lifecycle:
-the limit on the calls of one turn, and the booking of its spend. The cost
-that decision 0009 guards against is a tool in every session, and a session
-without the block carries nothing.
-
-| Tool | Registered when | Authority | Notes |
-|---|---|---|---|
-| `advisor` | the `advisor` block of the user file names a provider and a model that resolve with a credential, in a host session with the base workspace tools. Never in a swarm sub-agent | network read, kept in plan | asks a stronger model for advice. It takes no arguments and sends the conversation as plain text in one request with no tool definitions. First-party, so `workspace` mode does not ask: the person named the model, and `advisor.max_uses` bounds each turn. `ask` and `auto-edit` prompt. Plan keeps it, because it changes nothing. See [models.md](models.md#an-advisor-for-a-cheap-host) and [permissions.md](permissions.md#the-advisor). |
-
 The remaining conditional tools are injected by
 `packages/agent/workspace/workspace_session.go`, each from a declarative
 input, so connecting a bridge or flipping a config key re-derives the registry

@@ -82,6 +82,60 @@ func (w *WorkspaceDiffer) Rebase() {
 	w.mu.Unlock()
 }
 
+// Tracking reports whether the differ holds a baseline it can diff against.
+// It is false before the first Rebase and while a tree over the cap has
+// switched the differ off. A caller that must tell "nothing changed" from
+// "cannot tell" asks this, because Diff returns nil for both.
+func (w *WorkspaceDiffer) Tracking() bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.disabled && w.baseline != nil
+}
+
+// DifferBaseline is a differ's baseline in a form that survives a restart:
+// the root it was taken at and each file's stamp as [mtime, size].
+type DifferBaseline struct {
+	Root  string              `json:"root"`
+	Files map[string][2]int64 `json:"files"`
+}
+
+// ExportBaseline returns the current baseline, or nil when the differ is not
+// tracking.
+func (w *WorkspaceDiffer) ExportBaseline() *DifferBaseline {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.disabled || w.baseline == nil {
+		return nil
+	}
+	out := &DifferBaseline{Root: w.root, Files: make(map[string][2]int64, len(w.baseline))}
+	for rel, st := range w.baseline {
+		out.Files[rel] = [2]int64{st.mtime, st.size}
+	}
+	return out
+}
+
+// ImportBaseline installs a baseline that ExportBaseline wrote, so a Diff
+// after a restart measures against the original point. A nil baseline is
+// ignored.
+func (w *WorkspaceDiffer) ImportBaseline(b *DifferBaseline) {
+	if w == nil || b == nil {
+		return
+	}
+	snap := make(map[string]fileStamp, len(b.Files))
+	for rel, st := range b.Files {
+		snap[rel] = fileStamp{mtime: st[0], size: st[1]}
+	}
+	w.mu.Lock()
+	w.root, w.baseline, w.disabled = b.Root, snap, false
+	w.mu.Unlock()
+}
+
 // Diff snapshots the workspace and returns what changed versus the baseline
 // set by the last Rebase, sorted by path. It returns nil when nothing
 // changed, the differ is disabled (oversized tree), or no baseline exists.

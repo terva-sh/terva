@@ -133,3 +133,37 @@ func TestWorkspaceDifferRebaseResets(t *testing.T) {
 		t.Errorf("after rebase, unchanged tree should diff empty, got %v", changes)
 	}
 }
+
+// A baseline exported before a restart and imported into a fresh differ
+// measures against the original point, and Tracking tells a differ with no
+// baseline from one that found nothing.
+func TestWorkspaceDifferBaselineSurvivesARestart(t *testing.T) {
+	dir := testsupport.TempDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "one")
+
+	before := NewWorkspaceDiffer(func() string { return dir })
+	if before.Tracking() || before.ExportBaseline() != nil {
+		t.Fatal("a differ with no Rebase reports a baseline")
+	}
+	before.Rebase()
+	if !before.Tracking() {
+		t.Fatal("Tracking is false after a Rebase")
+	}
+	saved := before.ExportBaseline()
+
+	writeFile(t, filepath.Join(dir, "b.txt"), "new after the snapshot")
+
+	after := NewWorkspaceDiffer(func() string { return dir })
+	after.ImportBaseline(saved)
+	if !after.Tracking() {
+		t.Fatal("Tracking is false after ImportBaseline")
+	}
+	got := changeIndex(after.Diff())
+	if got["b.txt"] != "added" || len(got) != 1 {
+		t.Fatalf("diff after import = %v, want only b.txt added", got)
+	}
+	after.ImportBaseline(nil)
+	if !after.Tracking() {
+		t.Fatal("ImportBaseline(nil) dropped the baseline")
+	}
+}

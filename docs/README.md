@@ -49,9 +49,11 @@ the field have learned about this category, generalized and evidence-graded.
 | [models.md](models.md) | Models & providers in practice |
 | [personas.md](personas.md) | Personas and crews |
 | [raati.md](raati.md) | RAATI: the three-seat deliberation panel |
+| [goals.md](goals.md) | Goals: keep a session working until a check passes |
 | [talkoot.md](talkoot.md) | Talkoot: a persistent team of agents, with you in the loop |
 | [always-on.md](always-on.md) | Always on: a team that reaches you over chat, wakes itself, and runs routines that you approved |
 | [always-on-tour.md](always-on-tour.md) | A tour of the always-on features on a running daemon |
+| [watchers.md](watchers.md) | Watchers: a command on a timer that wakes a session when its output changes |
 | [workflows.md](workflows.md) | Scripted multi-agent orchestration: `terva workflow run` |
 | [permissions.md](permissions.md) | Approval modes, typed rules, the sandbox, and the rules for work that no person began |
 | [context-construction.md](context-construction.md) | What goes into the model's context each turn |

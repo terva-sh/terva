@@ -52,6 +52,7 @@ var frameSessionMethods = map[Method]bool{
 	MethodWorldLorePut: true, MethodWorldLoreDelete: true, MethodWorldSet: true, MethodWorldsSave: true,
 	MethodTurnAdvance: true, MethodDirectTurn: true, MethodPostLine: true,
 	MethodVariantsPrune: true, MethodVariantsDrop: true,
+	MethodGoalStart: true, MethodGoalStop: true, MethodGoalResume: true, MethodGoalGet: true,
 }
 
 // paramSessionMethods name their target session in their params, and each

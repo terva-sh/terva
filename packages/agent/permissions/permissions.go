@@ -227,11 +227,6 @@ var planKeeps = map[string]bool{
 	// person's approval stores the routine, so a planning member may ask.
 	// memberAskKeeps gives ask and auto-edit the same answer for it.
 	"talkoot_routine": true,
-	// advisor changes nothing in the workspace or outside it, which is the
-	// promise of plan mode, and a plan is where advice is worth the most. It
-	// sends the conversation to the provider the person named for that, and
-	// advisor.max_uses bounds it. A deny or ask rule still stops it.
-	"advisor": true,
 }
 
 // builtin names the first-party tools workspace mode trusts (alongside
@@ -313,12 +308,6 @@ var builtin = map[string]bool{
 	"world_reveal":  true,
 	"actor_spawn":   true,
 	"raati_convene": true,
-	// advisor sends the conversation to the model the person named in the
-	// user file, and it changes nothing. Naming that model was the consent,
-	// and advisor.max_uses bounds the calls of each turn, so workspace mode
-	// does not ask. It is not read-only: ask and auto-edit ask for it, as
-	// they ask for every call that leaves the machine (TKT-01M8K145G).
-	"advisor": true,
 }
 
 // Inputs is everything the permission resolvers read out of Args: seven

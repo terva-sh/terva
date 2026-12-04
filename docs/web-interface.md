@@ -328,6 +328,7 @@ sends as a normal prompt.
 | `/compact` | Summarize + replace the transcript to reclaim context (the TUI's `/compact`; the daemon otherwise auto-compacts near the window limit). Refused mid-turn; a already-minimal transcript reports a benign note. |
 | `/clear` | Wipe the transcript with **no** summary and start over in the same session. Unlike compact it keeps nothing; the durable session file gets an empty checkpoint (old rows stay for audit). Refused mid-turn. |
 | `/continue` | Ask for the reply a turn died without producing (the TUI's `/continue`, the verb `turn.resume`). Nothing is appended and nothing is discarded. The panel also offers this as a button above the composer whenever the daemon reports the session is waiting on a reply, so the command is for anyone who already knows it. Refused when the session is not stuck. |
+| `/goal <objective \| ticket ID> [flags]` | Start a goal on this session: terva keeps the session at work until a check passes or a budget runs out. The flags and the quoting are the TUI's: `--check CMD` or `--check @preset`, `--check-timeout D`, `--max-time D`, `--max-cost N`. `/goal status`, `/goal stop` and `/goal resume` act on the session's goal. See [The goal panel](#the-goal-panel) and [goals.md](goals.md). |
 | `/skill <name> [task]` | Prime the model to load a skill. It rewrites to *Use the "name" skill for: task* and sends it, so the model calls the `skill` tool. After `/skill ` the menu autocompletes skill names. |
 | `/model [id]` | Switch to a model by id, or open the model picker. |
 | `/context` | Open the Usage pane. |
@@ -511,6 +512,39 @@ Unsent input stays with its session while you navigate in the same tab.
 The panel persists draft text separately; attachment references and Stage
 drafts stay in memory and do not survive a reload. Composition confirmation
 keys belong to the input method and do not submit or select autocomplete items.
+
+## The goal panel
+
+A session with a goal shows a panel above the composer. `/goal` starts one,
+and [goals.md](goals.md) says how a goal runs. The panel reads the same state
+as the TUI's goal chip: `goal.get` when the session opens and after each
+turn, and the `goal` event whenever the goal changes.
+
+While the goal is open, the panel shows:
+
+- the state, running or paused, and the attempt and the rung of the nudge
+  ladder
+- the time left on the wall clock, or paused, and the spend since the goal
+  started, against the cost cap when it has one
+- the objective, and for a ticket goal the ticket and how many of its
+  criteria are checked
+- the check and the tier the goal ends on: verified when the check passes, or
+  self-checked on the model's own claim when the goal has no check. A ticket
+  goal without a check ends self-checked when every criterion is checked.
+- the reason a goal paused
+- the last lines of the last check output, folded
+
+**stop** ends the goal (`goal.stop`). While the goal is paused, **resume**
+resumes it (`goal.resume`).
+
+When a goal that the tab saw running ends, the panel shows its report: the
+outcome, the attempts, the time, the cost, the model's reason for a blocked
+goal, and the files the goal changed, test files first. **dismiss** closes
+the report. A goal that ended before the tab opened the session shows no
+report. `/goal status` shows it.
+
+Each message that terva sends for the goal shows in the transcript as a note
+from terva with the label "goal", never as your words.
 
 ## Scope
 

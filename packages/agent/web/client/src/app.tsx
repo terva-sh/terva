@@ -76,6 +76,9 @@ import type {
   WorktreeView,
   WorktreeViewItem,
 } from './ctrlproto'
+import type { GoalResult, GoalStartParams, GoalView } from './platform/ctrlproto/types'
+import { goalViewIsStale, parseGoalCommand } from './platform/goal'
+import { GoalPanel } from './features/conversation/GoalPanel'
 import { Composer, type SlashCommand } from './features/conversation/Composer'
 import { ConversationTimeline } from './features/conversation/ConversationTimeline'
 import type { ToolHints } from './features/conversation/toolcard/display'
@@ -260,6 +263,17 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
   // it is shown while the turn runs and dropped when it ends.
   const [reasoning, setReasoning] = useState('')
   const [cost, setCost] = useState(0)
+  // The framed session's goal, for GoalPanel. goalRef mirrors it for the
+  // stale check, which runs in callbacks a render has not refreshed. A goal's
+  // start time names it: goalSeenOpenRef is the goal this tab saw open, whose
+  // end shows a report, and goalDismissedRef the report the person closed.
+  const [goal, setGoal] = useState<GoalView | null>(null)
+  const goalRef = useRef<GoalView | null>(null)
+  const [goalListed, setGoalListed] = useState(false)
+  const goalListedRef = useRef(false)
+  const [goalShowEnded, setGoalShowEnded] = useState(false)
+  const goalSeenOpenRef = useRef('')
+  const goalDismissedRef = useRef('')
   const [permission, setPermission] = useState<PermissionRequest | null>(null)
   const [ask, setAsk] = useState<AskRequest | null>(null)
   const [drawer, setDrawer] = useState(false)
@@ -968,6 +982,54 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
       })
   }, [reI18n])
 
+  // applyGoal stores a goal view: from the goal event, from goal.get, or from
+  // a verb's result. It drops a view that would move the panel backwards,
+  // because a result and an event travel on different paths. listed says the
+  // view carries an ended goal's changed files: the event and goal.get do, a
+  // stop's or a resume's result does not.
+  const applyGoal = useCallback((v: GoalView | null | undefined, listed: boolean) => {
+    if (!v || goalViewIsStale(goalRef.current, v)) return
+    const prev = goalRef.current
+    const same = !!prev && Date.parse(prev.started) === Date.parse(v.started)
+    if (v.state === 'ended' && !listed && same && prev.state === 'ended' && goalListedRef.current) {
+      // A stop's result can land after the end event, at the same revision.
+      // It carries no file list, so the event's list stays.
+      v = { ...v, changed: prev.changed, changed_unknown: prev.changed_unknown }
+      listed = true
+    }
+    goalRef.current = v
+    setGoal(v)
+    if (v.state !== 'ended') {
+      goalSeenOpenRef.current = v.started
+      goalListedRef.current = false
+      setGoalListed(false)
+      setGoalShowEnded(false)
+      return
+    }
+    goalListedRef.current = listed
+    setGoalListed(listed)
+    // A goal that ended out of sight, before this tab opened the session,
+    // gets no report: /goal status shows it on request.
+    const named = (ref: string) => ref !== '' && Date.parse(ref) === Date.parse(v.started)
+    if (named(goalSeenOpenRef.current) && !named(goalDismissedRef.current)) setGoalShowEnded(true)
+  }, [])
+
+  // refreshGoal reads the framed session's goal. A snapshot lands on open, on
+  // a session switch, and at the end of each turn, so the panel catches up
+  // after a reconnect. A reply for a session the tab left is dropped.
+  const refreshGoal = useCallback(() => {
+    const sess = curRef.current
+    if (!sess) return
+    clientRef.current
+      ?.send<GoalResult>('goal.get', null, sess)
+      .then((r) => {
+        if (curRef.current === sess) applyGoal(r?.goal, true)
+      })
+      .catch(() => {
+        /* an older daemon has no goal verbs; the panel stays empty */
+      })
+  }, [applyGoal])
+
   const handleEvent = useCallback((ev: WireEvent) => {
     switch (ev.type) {
       case 'snapshot': {
@@ -999,8 +1061,12 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
         // Restore any pending approval/question so a reconnecting tab shows it.
         setPermission(ev.snapshot?.permissions?.[0] ?? null)
         setAsk(ev.snapshot?.asks?.[0] ?? null)
+        refreshGoal()
         return
       }
+      case 'goal':
+        applyGoal(ev.goal, true)
+        return
       case 'session_updated': {
         // A title settled, a rename, or a model switch — refresh the header and
         // the session-list entry live, without re-fetching.
@@ -1171,7 +1237,7 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
       default:
         setItems((it) => applyEvent(it, ev))
     }
-  }, [listSurfaces, loadSurface, loadUsageSnapshot, refreshI18n, refreshSessions, fetchBoardTasks])
+  }, [listSurfaces, loadSurface, loadUsageSnapshot, refreshI18n, refreshSessions, fetchBoardTasks, applyGoal, refreshGoal])
 
   handleEventRef.current = handleEvent
 
@@ -2143,6 +2209,36 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
       },
     },
     {
+      // The TUI's /goal, with the same grammar (docs/goals.md).
+      name: 'goal',
+      arg: '<objective> [--check CMD] [--max-time D] [--max-cost N] | status | stop | resume',
+      desc: t('Keep working toward an objective until a check passes'),
+      run: (arg) => {
+        let cmd
+        try {
+          cmd = parseGoalCommand(arg)
+        } catch (e) {
+          notify.error(e instanceof Error ? e.message : String(e))
+          return false
+        }
+        switch (cmd.kind) {
+          case 'status':
+            goalStatus()
+            break
+          case 'stop':
+            goalVerb('goal.stop', null, t('goal stopped'))
+            break
+          case 'resume':
+            goalVerb('goal.resume', null, t('goal resumed'))
+            break
+          case 'start':
+            goalVerb('goal.start', cmd.params, t('goal started'))
+            break
+        }
+        return true
+      },
+    },
+    {
       name: 'skill',
       arg: '<name> [task]',
       desc: t('Invoke a skill by name'),
@@ -2223,7 +2319,7 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
     {
       name: 'help',
       desc: t('List slash commands'),
-      run: () => localNotice(t('Slash commands: /compact, /clear, /skill, /model, /login, /context, /raati, /new. Type / in the composer to autocomplete.')),
+      run: () => localNotice(t('Slash commands: /compact, /clear, /goal, /skill, /model, /login, /context, /raati, /new. Type / in the composer to autocomplete.')),
     },
   ]
 
@@ -2253,6 +2349,58 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
   useEffect(() => {
     setUsageSnap(null)
   }, [curSess])
+
+  // A goal belongs to its session. The next session's snapshot reads its own.
+  useEffect(() => {
+    goalRef.current = null
+    goalListedRef.current = false
+    goalSeenOpenRef.current = ''
+    goalDismissedRef.current = ''
+    setGoal(null)
+    setGoalListed(false)
+    setGoalShowEnded(false)
+  }, [curSess])
+
+  // goalVerb sends one goal verb for the framed session and shows what it did.
+  // The result moves the panel before the event lands.
+  const goalVerb = (method: 'goal.start' | 'goal.stop' | 'goal.resume', params: GoalStartParams | null, ok: string) => {
+    const sess = curRef.current
+    const c = clientRef.current
+    if (!sess || !c) return
+    c.send<GoalResult>(method, params, sess)
+      .then((r) => {
+        if (curRef.current === sess) applyGoal(r?.goal, false)
+        notify.ok(ok)
+      })
+      .catch((e) => notify.error(errText(e)))
+  }
+
+  const dismissGoal = () => {
+    goalDismissedRef.current = goalRef.current?.started ?? ''
+    setGoalShowEnded(false)
+  }
+
+  // goalStatus is /goal status: the panel shows the goal, an ended one too.
+  const goalStatus = () => {
+    const sess = curRef.current
+    const c = clientRef.current
+    if (!sess || !c) return
+    c.send<GoalResult>('goal.get', null, sess)
+      .then((r) => {
+        if (curRef.current !== sess) return
+        if (!r?.goal) {
+          notify.note(t('this session has no goal; start one with /goal <objective>'))
+          return
+        }
+        if (r.goal.state === 'ended') {
+          goalSeenOpenRef.current = r.goal.started
+          goalDismissedRef.current = ''
+        }
+        applyGoal(r.goal, true)
+        if (r.goal.state === 'ended') setGoalShowEnded(true)
+      })
+      .catch((e) => notify.error(errText(e)))
+  }
 
   // The hints belong to the session's extensions, so they are re-fetched when
   // the session changes and cleared first: rendering one session's cards
@@ -2813,6 +2961,16 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
 
               {/* Above the composer, where the missing reply would have been. */}
               <ResumeBar state={curInfo?.resume} busy={busy} onResume={resumeTurn} />
+
+              <GoalPanel
+                goal={goal}
+                sessionCost={cost}
+                showEnded={goalShowEnded}
+                listed={goalListed}
+                onStop={() => goalVerb('goal.stop', null, t('goal stopped'))}
+                onResume={() => goalVerb('goal.resume', null, t('goal resumed'))}
+                onDismiss={dismissGoal}
+              />
 
               <Composer
                 busy={busy}

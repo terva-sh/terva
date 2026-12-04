@@ -486,6 +486,21 @@ var dispatch = map[Method]handler{
 		return c.TimerList(ctx)
 	}),
 
+	// ------------------------------------------------------------------------ goal
+
+	MethodGoalStart: ask(noGoals, func(c GoalController, ctx context.Context, f Frame, p GoalStartParams) (GoalResult, error) {
+		return c.GoalStart(ctx, f.Sess, p)
+	}),
+	MethodGoalStop: get(noGoals, func(c GoalController, ctx context.Context, f Frame) (GoalResult, error) {
+		return c.GoalStop(ctx, f.Sess)
+	}),
+	MethodGoalResume: get(noGoals, func(c GoalController, ctx context.Context, f Frame) (GoalResult, error) {
+		return c.GoalResume(ctx, f.Sess)
+	}),
+	MethodGoalGet: get(noGoals, func(c GoalController, ctx context.Context, f Frame) (GoalResult, error) {
+		return c.GoalGet(ctx, f.Sess)
+	}),
+
 	// ----------------------------------------------------------------- shared files
 
 	MethodSharedList: get(noShared, func(c SharedFilesController, ctx context.Context, f Frame) (SharedFilesResult, error) {

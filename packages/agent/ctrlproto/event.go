@@ -60,6 +60,9 @@ type Event struct {
 	// and talkoot_roster events, which ride a talkoot's own address
 	// ([TalkootAddr]).
 	Talkoot *TalkootEvent `json:"talkoot,omitempty"`
+	// Goal is set on an [EventGoal] event: the session's goal after a
+	// change.
+	Goal *GoalView `json:"goal,omitempty"`
 }
 
 // Control-plane event types. These extend the [core.WireEvent] type space; the
@@ -126,6 +129,10 @@ const (
 	// it is told, and polling auth.providers for it would mean a panel that
 	// updates on the next tick rather than the moment you finish.
 	EventAuthState = "auth_state"
+	// EventGoal carries the session's goal (Goal) after each change: a start,
+	// an attempt, a pause, a resume, and the end. The event at the end lists
+	// the files the goal changed, so a client writes its end report from it.
+	EventGoal = "goal"
 	// EventTalkootEnvelope carries a new envelope in a talkoot's room
 	// (Talkoot.Line), on the room's address.
 	EventTalkootEnvelope = "talkoot_envelope"

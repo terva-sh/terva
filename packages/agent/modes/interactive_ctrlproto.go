@@ -965,14 +965,9 @@ func (i *Interactive) refreshCarrierApprovalMode() {
 			return
 		}
 		changed := false
-		// The advisor item is present only while the session holds the tool,
-		// so an absent item must clear the badge.
-		advisor := ""
 		i.mu.Lock()
 		for _, it := range sf.Settings.Items {
 			switch it.Key {
-			case "advisor":
-				advisor = it.Value
 			case "approval":
 				changed = changed || i.carrierApprovalMode != it.Value
 				i.carrierApprovalMode = it.Value
@@ -996,8 +991,6 @@ func (i *Interactive) refreshCarrierApprovalMode() {
 				i.shellResultContext = it.Value == "true"
 			}
 		}
-		changed = changed || i.carrierAdvisor != advisor
-		i.carrierAdvisor = advisor
 		i.mu.Unlock()
 		if changed {
 			i.invalidate()

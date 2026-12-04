@@ -93,6 +93,12 @@ func PrintHelp(version string) {
 		row{"terva acp", i18n.T("agent-client-protocol loop for editor integrations (opt-in build; see docs/cli.md)")},
 		row{"terva replay FILE [--speed X]", i18n.T("replay a saved session file as a local player, X times the recorded pace (see docs/cli.md)")},
 	)
+	// The TUI's commands live in /help. A command that changes how a session
+	// runs on its own is listed here too, so a person finds it before the
+	// first session.
+	section(i18n.T("in the tui — type /help for every command"),
+		row{"/goal OBJECTIVE|TICKET [--check CMD]", i18n.T("keep the session working until a check passes, with a wall clock and an optional cost cap; a ticket ID works a ticket until its criteria are checked; /goal status, /goal stop, /goal resume (see docs/goals.md)")},
+	)
 	// Subcommands are listed one line each; each has its own detailed screen —
 	// run `terva <command> --help`. This keeps the top-level help scannable as
 	// the surface grew (the per-command detail used to be inlined here).

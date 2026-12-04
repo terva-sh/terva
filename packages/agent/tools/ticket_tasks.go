@@ -105,21 +105,7 @@ func seedFromCriteria(board TaskBoard, tk *ticket.Ticket) *seedReport {
 			"the task list already holds %d open task(s) (%s). Archive with task_archive first, then claim again to seed.",
 			len(open), strings.Join(open, ", "))}
 	}
-	specs := make([]tasks.CreateSpec, 0, len(items))
-	for i, it := range items {
-		if it.Checked {
-			continue
-		}
-		title := strings.TrimSpace(it.Text)
-		if title == "" {
-			continue
-		}
-		specs = append(specs, tasks.CreateSpec{
-			Title:     title,
-			Ticket:    tk.ID,
-			Criterion: i + 1,
-		})
-	}
+	specs := criterionSpecs(tk.ID, items, nil)
 	if len(specs) == 0 {
 		return &seedReport{Skipped: "every acceptance criterion is already checked"}
 	}
@@ -153,6 +139,27 @@ func seedFromCriteria(board TaskBoard, tk *ticket.Ticket) *seedReport {
 		rep.TaskIDs = append(rep.TaskIDs, t.ID)
 	}
 	return rep
+}
+
+// criterionSpecs makes one task spec per unchecked criterion in items,
+// leaving out the 1-based indices in have.
+func criterionSpecs(ticketID string, items []ticket.ChecklistItem, have map[int]bool) []tasks.CreateSpec {
+	specs := make([]tasks.CreateSpec, 0, len(items))
+	for i, it := range items {
+		if it.Checked || have[i+1] {
+			continue
+		}
+		title := strings.TrimSpace(it.Text)
+		if title == "" {
+			continue
+		}
+		specs = append(specs, tasks.CreateSpec{
+			Title:     title,
+			Ticket:    ticketID,
+			Criterion: i + 1,
+		})
+	}
+	return specs
 }
 
 // seedOptOut is the report for a claim the caller told not to seed. It names

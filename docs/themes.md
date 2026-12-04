@@ -223,7 +223,7 @@ Most color fields are xterm-256 indexes (`0`–`255`).
   object keyed by segment ID (`cwd`, `git`, `edits`, `model`,
   `persona`, `thinking`, `tokens`, `cost`, `context`, `usage`,
   `swarm`, `session`, `clock`, `tags`, `bridge`, `ext`, `replay`,
-  `tasks`). Segments not named keep the muted default. Themes only
+  `tasks`, `goal`). Segments not named keep the muted default. Themes only
   restyle the bar; which segments render, and in what order, is
   `status_line` in `config.json`, never the theme.
 

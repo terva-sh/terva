@@ -225,6 +225,7 @@ ChatBridgeState
 	talkoot	string	omitempty
 	error	string	omitempty
 	outbound	*ChatOutbound	omitempty
+	grants	bool	omitempty
 ChatHeld
 	from	string	omitempty
 	text	string
@@ -390,6 +391,7 @@ Event
 	replay	*ReplayState	omitempty
 	auth	*AuthState	omitempty
 	talkoot	*TalkootEvent	omitempty
+	goal	*GoalView	omitempty
 ExtensionConfigField
 	key	string
 	label	string	omitempty
@@ -446,6 +448,39 @@ Frame
 	event	*Event	omitempty
 GenerateTitleResult
 	title	string
+GoalResult
+	goal	*GoalView
+GoalStartParams
+	objective	string
+	ticket	string	omitempty
+	check	string	omitempty
+	check_timeout	string	omitempty
+	max_time	string	omitempty
+	max_cost_usd	float64	omitempty
+GoalView
+	objective	string
+	kind	string
+	ticket	string	omitempty
+	criteria_checked	int	omitempty
+	criteria_total	int	omitempty
+	check_kind	string
+	check	string	omitempty
+	tier	string
+	state	string
+	outcome	string	omitempty
+	reason	string	omitempty
+	rev	int
+	attempts	int
+	rung	int
+	started	time.Time
+	deadline	time.Time
+	ended	time.Time	omitzero
+	max_cost_usd	float64	omitempty
+	cost_at_start	float64
+	spent_usd	float64
+	last_output	string	omitempty
+	changed	[]string	omitempty
+	changed_unknown	bool	omitempty
 GrantScope
 	display	string
 	pattern	string
@@ -1143,6 +1178,9 @@ Snapshot
 	skills	[]SkillInfo	omitempty
 	tail	*TailInfo	omitempty
 	variant_marks	[]VariantMark	omitempty
+StatusResult
+	text	string
+	details	json.RawMessage	omitempty
 SuggestParams
 	history	[]SuggestTurn	omitempty
 	note	string	omitempty

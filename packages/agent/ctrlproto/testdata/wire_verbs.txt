@@ -44,6 +44,10 @@ conversation.history	params=HistoryParams	result=HistoryResult
 conversation.reveal	params=RevealParams	result=RevealResult
 direct.turn	params=DirectTurnParams	result=-
 files.list	params=FilesListParams	result=FilesListResult
+goal.get	params=-	result=GoalResult
+goal.resume	params=-	result=GoalResult
+goal.start	params=GoalStartParams	result=GoalResult
+goal.stop	params=-	result=GoalResult
 i18n.catalog	params=I18nCatalogParams	result=I18nCatalogResult
 message.delete	params=MessageDeleteParams	result=-
 message.edit	params=MessageEditParams	result=-

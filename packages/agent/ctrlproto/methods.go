@@ -87,6 +87,13 @@ const (
 	// this shows a person what the daemon will do by itself. See timers.go.
 	MethodTimersList Method = "timers.list" // result TimersResult; read-only
 
+	// A session's goal (optional; served only by a GoalController). Start and
+	// resume spend as a prompt does, because each queues a turn. See goal.go.
+	MethodGoalStart  Method = "goal.start"  // params GoalStartParams, result GoalResult
+	MethodGoalStop   Method = "goal.stop"   // no params, result GoalResult
+	MethodGoalResume Method = "goal.resume" // no params, result GoalResult
+	MethodGoalGet    Method = "goal.get"    // no params, result GoalResult; read-only
+
 	// The files this session's agent handed to the user with share_file
 	// (optional; served only by a SharedFilesController). Read-only, and in the
 	// session group because a share is scoped to the conversation that produced
@@ -474,6 +481,7 @@ func (m Method) Group() Group {
 		MethodSessionsNextScene, MethodSessionsRealize, MethodSessionsExport,
 		MethodWorkflowsList, MethodWorkflowsGet,
 		MethodTimersList,
+		MethodGoalStart, MethodGoalStop, MethodGoalResume, MethodGoalGet,
 		MethodSharedList, MethodSharedFetch:
 		return GroupSession
 	case MethodModelsList, MethodModelSwitch, MethodModelFavorite, MethodModelHide, MethodModelSetDefault, MethodSessionReasoning,
@@ -562,6 +570,9 @@ const (
 	// QueueSourceTalkootDelivery is a message that a team's room delivered to
 	// a member's session.
 	QueueSourceTalkootDelivery = "talkoot:delivery"
+	// QueueSourceGoalNudge is the goal driver's message after a turn that
+	// did not meet the session's goal (docs/proposals/goal-driver.md).
+	QueueSourceGoalNudge = "goal:nudge"
 )
 
 // maxQueueSourceLen bounds a source. The value is a label that every client

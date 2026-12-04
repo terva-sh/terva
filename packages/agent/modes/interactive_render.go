@@ -591,7 +591,6 @@ func (i *Interactive) redraw() {
 		Locked:           i.cfg.Sandbox.Locked() || snap.carrierJailed,
 		ApprovalMode:     i.approvalModeLabel(),
 		ClassifierMode:   i.classifierModeLabel(),
-		Advisor:          i.advisorLabel(),
 		Usage:            snap.cumUsage,
 		Subscription:     i.cfg.AuthMethod == "oauth" || snap.carrierSubscription,
 		ContextUsed:      snap.lastCtxInput,

@@ -892,11 +892,6 @@ type Interactive struct {
 	// user config, never over the wire — so this only ever mirrors. Guarded by mu.
 	carrierClassifierMode string
 
-	// carrierAdvisor caches the route of the session's advisor model for the
-	// status-bar badge, as "provider model", from the same settings surface.
-	// Empty while the session holds no advisor tool. Guarded by mu.
-	carrierAdvisor string
-
 	// shellResultContext caches the daemon's shell_result_context engine feature
 	// (default OFF), refreshed alongside the approval mode above. Read before a
 	// "!" escape's output is sent, so output the daemon would discard never goes

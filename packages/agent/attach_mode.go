@@ -51,6 +51,9 @@ type attachCarrier struct {
 var (
 	_ modes.Carrier             = attachCarrier{}
 	_ modes.ReconnectingCarrier = attachCarrier{}
+	// /goal type-asserts the carrier, so a forwarder that lost the goal verbs
+	// would answer "no goal driver" with nothing failing at build time.
+	_ ctrlproto.GoalController = attachCarrier{}
 )
 
 // SubscribeReliable is lossless while the connection holds; the channel

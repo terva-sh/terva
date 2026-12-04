@@ -2349,6 +2349,9 @@ export interface ChatBridgeState {
   error?: string
   // What a talkoot's bridge holds back from the chat, and when it goes out.
   outbound?: ChatOutbound
+  // A talkoot's bridge may pose a proposal's approval in chat. The host
+  // counts it only from a device that the connector verified.
+  grants?: boolean
 }
 
 // ChatOutbound is what a talkoot's chat bridge holds back. The host sends a
@@ -2479,6 +2482,7 @@ export interface WireEvent {
   // talkoot_inbox_resolved, talkoot_beat: on a talkoot's own address
   // (talkootAddr).
   talkoot?: TalkootEvent
+  goal?: GoalView // goal
   stall?: WireStall
   escalation?: WireEscalation
   retry?: WireRetry
@@ -2773,6 +2777,7 @@ export type Verb =
   | 'sidechat.ask'
   | 'sidechat.close'
   | 'sidechat.open'
+  | 'status.get'
   | 'subscribe'
   | 'suggest.next_step'
   | 'suggest.reply'
@@ -2845,6 +2850,10 @@ export type Verb =
   | 'workflows.get'
   | 'workflows.list'
   | 'timers.list'
+  | 'goal.start'
+  | 'goal.stop'
+  | 'goal.resume'
+  | 'goal.get'
 
 // --- talkoots, persistent agent teams (ctrlproto/talkoot.go) ---
 //
@@ -3683,6 +3692,57 @@ export interface WorkflowRunsResult {
 
 export interface WorkflowGetParams {
   id: string
+}
+
+// --- a session's goal (ctrlproto/goal.go) ---
+
+// GoalStartParams is the payload of goal.start. The durations are Go duration
+// text, such as "20m". `check` is a command, or "@name" for a preset.
+// `ticket` starts a ticket goal: the objective then comes from the ticket, and
+// `objective` stays empty.
+export interface GoalStartParams {
+  objective: string
+  ticket?: string
+  check?: string
+  check_timeout?: string
+  max_time?: string
+  max_cost_usd?: number
+}
+
+// GoalResult answers every goal verb. `goal` is null when the session never
+// had one.
+export interface GoalResult {
+  goal: GoalView | null
+}
+
+// GoalView is a goal as a client shows it, and the payload of the goal event.
+// `tier` is what a met goal ends as. Label a goal that ended self-checked as
+// self-checked, never as verified. `changed` lists the files an ended goal
+// changed, test files first.
+export interface GoalView {
+  objective: string
+  kind: string // plain | ticket
+  ticket?: string
+  criteria_checked?: number // a ticket goal's criteria, as of its last attempt
+  criteria_total?: number
+  check_kind: string // command | self
+  check?: string
+  tier: string // verified | self-checked
+  state: string // running | paused | ended
+  outcome?: string
+  reason?: string
+  rev: number
+  attempts: number
+  rung: number
+  started: string // RFC 3339
+  deadline: string // RFC 3339
+  ended?: string // RFC 3339
+  max_cost_usd?: number
+  cost_at_start: number
+  spent_usd: number
+  last_output?: string
+  changed?: string[]
+  changed_unknown?: boolean
 }
 
 // --- the daemon's timers (ctrlproto/timers.go) ---

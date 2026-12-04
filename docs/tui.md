@@ -175,6 +175,7 @@ Rows lay out inside a content width of `min(columns, status_line.max_width)`, wi
 | `clock` | 24h wall clock | config-only |
 | `tags` | approval mode, `jailed` | |
 | `tasks` | the built-in task board's current task and done/total count (`▸ Wiring the panel (2/5)`) | absent when the board is empty |
+| `goal` | the open goal: the attempt, the time left, the spend, and the check kind (`goal 3 · 2h14m left · $1.80 · check: command`) | absent with no open goal; `paused` replaces the time left while the goal is paused. See [goals.md](goals.md) |
 | `bridge` | connected chat bridge | |
 | `ext` | extension `status_segment` frames | |
 | `spacer` | a flexible gap | pseudo-segment: absorbs the slack between the segments before and after it, so a row can pin a group against the right edge; several spacers split the slack evenly |

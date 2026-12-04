@@ -104,6 +104,7 @@ var registry = []Spec{
 	{Name: "/lore", Group: groupContext, Desc: "list this run's active lore (keyed-context) entries"},
 	{Name: "/memory", Group: groupContext, Desc: "the agent's durable memory — facts it carries into future sessions; prune or clear them"},
 	{Name: "/tasks", Group: groupContext, Desc: "show the agent's task list (the built-in task tracker)"},
+	{Name: "/watchers", Group: groupContext, Desc: "this session's watchers: commands on a timer that start a turn when their output changes (or /watchers cancel <id>)", Hint: "cancel <id> (optional)"},
 	{Name: "/worktree", Group: groupContext, Desc: "managed git worktrees: list, cd into one, or review the merge-back overview"},
 	{Name: "/shared", Group: groupContext, Desc: "files the agent handed you this session: copy the path, open one, or save a copy here"},
 
@@ -130,6 +131,8 @@ var registry = []Spec{
 	{Name: "/untrust", Group: groupSafety, Desc: "remove this directory from the trust list (its project content stops loading)",
 		CancelsTurn: true},
 
+	{Name: "/goal", Group: groupAgents, Desc: i18n.M("keep the session working until a check passes (/goal status, stop, resume)"),
+		Hint: "<objective> [--check CMD] [--max-time D] [--max-cost N] | status | stop | resume"},
 	{Name: "/swarm", Group: groupAgents, Desc: "supervise background agents that share this working directory"},
 	{Name: "/workflows", Group: groupAgents, Aliases: []string{"/workflow"}, Desc: "inspect workflow runs: status, cost, the script as it ran, and every journaled result"},
 	{Name: "/extensions", Group: groupAgents, Aliases: []string{"/ext"}, Desc: "list installed extensions; enable/disable globally or per-project"},

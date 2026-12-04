@@ -2756,6 +2756,8 @@ func SourceLabel(source string) string {
 		return i18n.T("sub-agent report")
 	case "talkoot:delivery":
 		return i18n.T("team message")
+	case "goal:nudge":
+		return i18n.T("goal")
 	}
 	return source
 }
