@@ -356,13 +356,32 @@ type sessionLine struct {
 	// usage row with no message after it. A string rather than a second bool
 	// because the question a reader asks is not "was this a side call" but
 	// "what did the idle suggestion cost this session", which needs the name.
-	Source     string                  `json:"source,omitempty"`
+	Source string `json:"source,omitempty"`
+	// Role, Route and MaxPromptTokens say who spent a usage row and where:
+	// the spend role (core.SpendRole), the provider, model and thinking effort
+	// the request ran on, and the largest single prompt inside a usage that
+	// sums several requests. A resume divides the session total by role and
+	// route from them (SessionUsageSummary).
+	//
+	// They are added beside Delegated and Source, which keep their meaning, so
+	// a reader that does not know them reads the file as before. A row from
+	// before they existed has no role, and its usage then counts toward no row.
+	// That absence is the signal: the reader shows such spend as unrecorded
+	// and does not guess a route for it.
+	Role            string           `json:"role,omitempty"`
+	Route           *core.SpendRoute `json:"route,omitempty"`
+	MaxPromptTokens int              `json:"max_prompt_tokens,omitempty"`
+	// Spend rides "compaction" rows only: the compaction's own requests by
+	// route. A compaction keeps its usage on its own row and writes no usage
+	// row, so this is the one place its route can live.
+	Spend      []core.SpendRow         `json:"spend,omitempty"`
 	Directive  *sessionDirective       `json:"directive,omitempty"`
 	Amend      *sessionAmend           `json:"amend,omitempty"`
 	Lore       *sessionLore            `json:"lore,omitempty"`
 	Stage      *Stage                  `json:"stage,omitempty"`
 	Escalation *escalationRecord       `json:"escalation,omitempty"`
 	Stall      *stallRecord            `json:"stall,omitempty"`
+	Goal       *GoalRecord             `json:"goal,omitempty"`
 	Retry      *retryRecord            `json:"retry,omitempty"`
 	Tail       *tailRecord             `json:"tail,omitempty"`
 	Prefix     *prefixDivergenceRecord `json:"prefix,omitempty"`
@@ -656,6 +675,7 @@ const (
 	directiveExcludeImage = "exclude_image"
 	recordEscalation      = "escalation"
 	recordStall           = "stall"
+	recordGoal            = "goal"
 	recordRetry           = "retry"
 	recordAmend           = "amend"
 	recordTail            = "tail"
@@ -1010,6 +1030,26 @@ func SessionUsage(path string) (provider.Usage, error) {
 	return cum, err
 }
 
+// UsageSummary is what a session file says about its spend: the three figures
+// of SessionUsageDetail, and the usage by role and route.
+type UsageSummary struct {
+	Cumulative    provider.Usage
+	LastTurn      provider.Usage
+	ResumeContext provider.Usage
+	// Spend holds what each role spent on each route, from the rows that name
+	// both. It sums to less than Cumulative when the file has rows from before
+	// the routes existed, and a resuming host shows the rest as unrecorded.
+	Spend []core.SpendRow
+}
+
+// Seed gives a resumed agent the summary's figures: the cost meter, the
+// context gauge, and the rows by role and route.
+func (u UsageSummary) Seed(ag *core.Agent) {
+	ag.SeedCost(u.Cumulative)
+	ag.SeedLastTurnUsage(u.ResumeContext)
+	ag.SeedSpend(u.Spend)
+}
+
 // SessionUsageDetail returns the latest cumulative usage, the per-turn usage of
 // the final completed turn, and the baseline a resuming host should seed the
 // context gauge with.
@@ -1027,9 +1067,19 @@ func SessionUsage(path string) (provider.Usage, error) {
 // at 0% until the next turn lands. Anything reporting what a turn cost wants
 // lastTurn.
 func SessionUsageDetail(path string) (cumulative, lastTurn, resumeContext provider.Usage, err error) {
+	sum, err := SessionUsageSummary(path)
+	if err != nil {
+		return provider.Usage{}, provider.Usage{}, provider.Usage{}, err
+	}
+	return sum.Cumulative, sum.LastTurn, sum.ResumeContext, nil
+}
+
+// SessionUsageSummary is SessionUsageDetail with the usage by role and route,
+// read in the same pass over the file.
+func SessionUsageSummary(path string) (UsageSummary, error) {
 	f, ferr := os.Open(path)
 	if ferr != nil {
-		return provider.Usage{}, provider.Usage{}, provider.Usage{}, ferr
+		return UsageSummary{}, ferr
 	}
 	defer f.Close()
 
@@ -1051,29 +1101,47 @@ func SessionUsageDetail(path string) (cumulative, lastTurn, resumeContext provid
 			}
 			var row struct {
 				Usage *provider.Usage `json:"usage"`
+				Spend []core.SpendRow `json:"spend"`
 			}
 			if err := json.Unmarshal(line, &row); err != nil || row.Usage == nil {
 				return nil
 			}
 			fold.CompactionSpend(*row.Usage)
+			fold.MergeSpend(row.Spend)
 		case "usage":
 			var row struct {
-				Usage      provider.Usage `json:"usage"`
-				Cumulative provider.Usage `json:"cumulative"`
-				Delegated  bool           `json:"delegated"`
-				Source     string         `json:"source"`
+				Usage           provider.Usage   `json:"usage"`
+				Cumulative      provider.Usage   `json:"cumulative"`
+				Delegated       bool             `json:"delegated"`
+				Source          string           `json:"source"`
+				Role            string           `json:"role"`
+				Route           *core.SpendRoute `json:"route"`
+				MaxPromptTokens int              `json:"max_prompt_tokens"`
 			}
 			if err := json.Unmarshal(line, &row); err != nil {
 				return nil
 			}
-			fold.AddUsage(row.Usage, row.Cumulative, row.Delegated || row.Source != "")
+			role := core.SpendRole(row.Role)
+			// The role says it too, so a row that a later writer marks with a
+			// role alone is still not read as a turn of this session.
+			sideways := row.Delegated || row.Source != "" || (role != "" && role != core.SpendHost)
+			fold.AddUsage(row.Usage, row.Cumulative, sideways)
+			if role != "" {
+				s := core.Spend{Role: role, Usage: row.Usage, MaxPromptTokens: row.MaxPromptTokens}
+				if row.Route != nil {
+					s.Route = *row.Route
+				}
+				fold.BookSpend(s)
+			}
 		}
 		return nil
 	}); ierr != nil {
-		return provider.Usage{}, provider.Usage{}, provider.Usage{}, ierr
+		return UsageSummary{}, ierr
 	}
-	cumulative, lastTurn, resumeContext = fold.Result()
-	return cumulative, lastTurn, resumeContext, nil
+	var sum UsageSummary
+	sum.Cumulative, sum.LastTurn, sum.ResumeContext = fold.Result()
+	sum.Spend = fold.Spend()
+	return sum, nil
 }
 
 // LoadStats records what reconstructing a session's transcript cost — the fold's
@@ -1163,7 +1231,7 @@ var betweenTranscriptPasses = func() {}
 func ReadSessionTranscript(path string) (core.Transcript, error) {
 	const attempts = 5
 	for range attempts {
-		cum, last, resume, err := SessionUsageDetail(path)
+		before, err := SessionUsageSummary(path)
 		if err != nil {
 			return core.Transcript{}, err
 		}
@@ -1172,18 +1240,21 @@ func ReadSessionTranscript(path string) (core.Transcript, error) {
 			return core.Transcript{}, err
 		}
 		betweenTranscriptPasses()
-		cum2, last2, resume2, err := SessionUsageDetail(path)
+		after, err := SessionUsageSummary(path)
 		if err != nil {
 			return core.Transcript{}, err
 		}
-		if cum2 != cum || last2 != last || resume2 != resume {
+		// Every row that adds to Spend moves Cumulative too, so the three
+		// figures also answer for the rows.
+		if after.Cumulative != before.Cumulative || after.LastTurn != before.LastTurn || after.ResumeContext != before.ResumeContext {
 			continue
 		}
 		return core.Transcript{
 			Messages:         r.messages,
-			Cumulative:       cum,
-			ResumeContext:    resume,
+			Cumulative:       before.Cumulative,
+			ResumeContext:    before.ResumeContext,
 			ActiveToolGroups: r.activeGroups,
+			Spend:            before.Spend,
 		}, nil
 	}
 	return core.Transcript{}, fmt.Errorf("read session %s: it changed during each of %d reads", path, attempts)
@@ -2243,6 +2314,7 @@ func (s *Session) AppendCompaction(messages []provider.Message, res core.Compact
 		Type:           "compaction",
 		Messages:       wires,
 		Usage:          &u,
+		Spend:          res.Spend,
 		Strategy:       string(res.Strategy),
 		FallbackReason: res.FallbackReason,
 		Truncated:      res.Truncated,
@@ -2851,6 +2923,34 @@ func (s *Session) AppendStall(rec core.StallRecord) error {
 	return s.writeLine(sessionLine{Type: recordStall, Stall: row})
 }
 
+// GoalRecord is one step in a goal's life, written inline where it happened:
+// the start, each check result, each rung, each wait, and the end
+// (docs/proposals/goal-driver.md). Informational: it never enters the
+// transcript, and the loader's row-type switch has no default, so a loader
+// that predates it skips it. The goal's state lives in the session's state
+// sidecar; this row is the history a person reads afterwards.
+type GoalRecord struct {
+	// Event is one of start, check, rung, wait, pause, resume, end.
+	Event string `json:"event"`
+	// Detail carries the objective on start, the check verdict, the wait
+	// reason, or the outcome on end.
+	Detail string `json:"detail,omitempty"`
+	// Attempt is the goal's attempt count when the event happened.
+	Attempt int `json:"attempt,omitempty"`
+	// Rung is the nudge rung, on a rung event.
+	Rung int `json:"rung,omitempty"`
+}
+
+// AppendGoal records one step of a goal (see GoalRecord). Append only and
+// informational, like AppendStall.
+func (s *Session) AppendGoal(rec GoalRecord) error {
+	if s == nil {
+		return nil
+	}
+	row := rec
+	return s.writeLine(sessionLine{Type: recordGoal, Goal: &row})
+}
+
 // AppendRetry records that a provider call was retried after a transient
 // failure (see retryRecord). The durable half of EvRetry, and the only trace a
 // SUCCESSFUL retry leaves — the recovered attempt is dropped from the
@@ -2972,9 +3072,20 @@ func (s *Session) AppendToolGroupActivation(group string) error {
 	return s.writeLine(sessionLine{Type: recordToolGroup, ToolGroup: &toolGroupRecord{Group: group}})
 }
 
-// AppendUsage writes a usage row to the session.
+// AppendUsage writes a usage row to the session, as a turn of it.
+//
+// The row names no role, so a resume counts its usage toward no row by role
+// and route. That is deliberate. A caller here can write one row for a whole
+// run, with the last request's usage beside the run's cumulative
+// (WriteNewTranscript does), and such a row booked as one host request would
+// put the rows out of step with the total. A caller that books one request,
+// and knows its route, uses AppendUsageRecord.
 func (s *Session) AppendUsage(u, cum provider.Usage) error {
-	return s.appendUsage(u, cum, false, "")
+	if s == nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	return s.writeLine(sessionLine{Type: "usage", Usage: &u, Cumulative: &cum, At: &now})
 }
 
 // AppendDelegatedUsage writes a usage row for spend a SUB-AGENT incurred on this
@@ -2987,7 +3098,7 @@ func (s *Session) AppendUsage(u, cum provider.Usage) error {
 // (transcript-sized input, nothing cached) is otherwise indistinguishable from
 // this session's cache collapsing.
 func (s *Session) AppendDelegatedUsage(u, cum provider.Usage) error {
-	return s.appendUsage(u, cum, true, "")
+	return s.AppendUsageRecord(core.UsageRecord{Kind: core.UsageDelegated, Usage: u, Cumulative: cum})
 }
 
 // AppendSideChannelUsage records a one-off completion the host ran on this
@@ -2996,18 +3107,53 @@ func (s *Session) AppendDelegatedUsage(u, cum provider.Usage) error {
 // figure stays one coherent timeline, and only the attribution differs. See
 // sessionLine.Source for why the attribution has to be on the row.
 func (s *Session) AppendSideChannelUsage(source string, u, cum provider.Usage) error {
-	return s.appendUsage(u, cum, false, source)
+	return s.AppendUsageRecord(core.UsageRecord{Kind: core.UsageSideChannel, Source: source, Usage: u, Cumulative: cum})
 }
 
-// appendUsage is the single writer behind all three, so the timestamp cannot
-// be forgotten by whichever one the next caller reaches for — the same reason
-// every meta writer funnels through writeMeta. See sessionLine.At.
-func (s *Session) appendUsage(u, cum provider.Usage, delegated bool, source string) error {
+// advisorSource is the source an advisor row carries when its caller named
+// none.
+//
+// 🔑 A reader from before the role key tells a turn from every other row by
+// two marks alone: delegated, and a source. An advisor row with neither would
+// read as a turn of the session there, and its prompt would become the context
+// gauge on resume. The source keeps the row off that path in every reader.
+const advisorSource = "advisor"
+
+// AppendUsageRecord writes one usage row with its role, its route, and the
+// marks earlier readers know. Every usage row a booking produces comes through
+// here, so the timestamp cannot be forgotten by whichever writer the next
+// caller reaches for — the same reason every meta writer funnels through
+// writeMeta. See sessionLine.At.
+func (s *Session) AppendUsageRecord(r core.UsageRecord) error {
 	if s == nil {
 		return nil
 	}
 	now := time.Now().UTC()
-	return s.writeLine(sessionLine{Type: "usage", Usage: &u, Cumulative: &cum, Delegated: delegated, Source: source, At: &now})
+	u, cum := r.Usage, r.Cumulative
+	line := sessionLine{
+		Type:            "usage",
+		Usage:           &u,
+		Cumulative:      &cum,
+		Role:            string(r.Kind.Role()),
+		MaxPromptTokens: r.MaxPromptTokens,
+		At:              &now,
+	}
+	if !r.Route.IsZero() {
+		route := r.Route
+		line.Route = &route
+	}
+	switch r.Kind {
+	case core.UsageDelegated:
+		line.Delegated = true
+	case core.UsageSideChannel:
+		line.Source = r.Source
+	case core.UsageAdvisor:
+		line.Source = r.Source
+		if line.Source == "" {
+			line.Source = advisorSource
+		}
+	}
+	return s.writeLine(line)
 }
 
 // SessionError is one row of the error sidecar (see LogError). Exported

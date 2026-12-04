@@ -227,7 +227,7 @@ func (w *Workspace) SuggestNextStep(ctx context.Context, sess string, p ctrlprot
 	}
 	msgs = append(msgs, nextStepMessage(NextStepTag+" "+body))
 
-	out, usage, stop, err := streamTextStop(ctx, cl, provider.Request{
+	req := provider.Request{
 		Model:     model,
 		System:    system,
 		Messages:  msgs,
@@ -258,11 +258,12 @@ func (w *Workspace) SuggestNextStep(ctx context.Context, sess string, p ctrlprot
 		// of this request, not a consequence of what happens to be in the slice.
 		Tools:       tools,
 		ForbidTools: true,
-	})
+	}
+	out, usage, stop, err := streamTextStop(ctx, cl, req)
 	// Booked before the error check: a completion that failed still spent what
 	// it sent, and dropping it would make idle suggestions free as far as the
 	// session's cost is concerned.
-	s.recordSideChannelUsage(sideChannelNextStep, usage)
+	s.recordSideChannelUsage(sideChannelNextStep, cl, req, usage)
 	if err != nil {
 		return ctrlproto.NextStepResult{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "suggest a next step: %v", err)
 	}

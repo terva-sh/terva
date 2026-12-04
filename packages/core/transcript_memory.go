@@ -48,6 +48,7 @@ func (s *MemoryTranscriptStore) AppendCompaction(messages []provider.Message, re
 	}
 	s.usage.CompactedTo(messages)
 	s.usage.CompactionSpend(res.Usage)
+	s.usage.MergeSpend(res.Spend)
 	return nil
 }
 
@@ -55,6 +56,7 @@ func (s *MemoryTranscriptStore) AppendUsage(r UsageRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.usage.AddUsage(r.Usage, r.Cumulative, r.Kind != UsageTurn)
+	s.usage.BookSpend(r.Spend())
 	return nil
 }
 
@@ -101,6 +103,7 @@ func (s *MemoryTranscriptStore) Transcript() Transcript {
 		Cumulative:       cum,
 		ResumeContext:    resume,
 		ActiveToolGroups: append([]string(nil), s.groups...),
+		Spend:            s.usage.Spend(),
 	}
 }
 

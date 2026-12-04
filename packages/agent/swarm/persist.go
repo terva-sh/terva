@@ -307,6 +307,22 @@ func (f *Swarm) buildDetachedAgent(m agentMeta) *Agent {
 // no terminator we keep status=StatusDetached so the user can resume.
 func replayEventsIntoAgent(a *Agent, evs []Event) {
 	terminal := false
+	// The meta record names the newest route. An agent that Remodel moved
+	// spent its earlier usage elsewhere, and the first move in the log says
+	// where it started.
+	for _, ev := range evs {
+		if from, _, ok := routeFromEvent(ev); ok {
+			a.mu.Lock()
+			a.replayRoute = &from
+			a.mu.Unlock()
+			break
+		}
+	}
+	defer func() {
+		a.mu.Lock()
+		a.replayRoute = nil
+		a.mu.Unlock()
+	}()
 	for _, ev := range evs {
 		// Same counters a live runner keeps (IngestEvent), rebuilt from the
 		// log so a detached agent reports the work it actually did instead
@@ -316,8 +332,16 @@ func replayEventsIntoAgent(a *Agent, evs []Event) {
 		// The spend comes back too, the same way a live runner reads it, and
 		// with it the mark a recap booked. Both are cumulative, so the last
 		// one in the log wins.
+		if _, to, ok := routeFromEvent(ev); ok {
+			a.mu.Lock()
+			a.replayRoute = &to
+			a.mu.Unlock()
+		}
 		if u, ok := costFromEvent(ev); ok {
 			a.setUsage(u)
+		}
+		if u, ok := requestFromEvent(ev); ok {
+			a.noteRequest(u)
 		}
 		if u, ok := bookedFromEvent(ev); ok {
 			a.mu.Lock()
@@ -561,7 +585,23 @@ func (f *Swarm) resume(id, dir string, hooks Hooks, change *ModelChange, release
 	// the mark a recap already booked.
 	existing.mu.Lock()
 	a.usage, a.costUSD, a.booked = existing.usage, existing.costUSD, existing.booked
+	// What each route spent carries over too. A model change gives the
+	// resumed agent another route, and its new usage lands there.
+	a.routes = append([]RouteSpend(nil), existing.routes...)
 	existing.mu.Unlock()
+	if change != nil {
+		// 🔑 The move goes to the event log. The meta record holds the new
+		// route alone, so a daemon that starts again would put all of the
+		// agent's usage on it. The write is best effort, as the booked mark is.
+		from := RouteSpend{Provider: existing.Provider, Model: existing.Model, Reasoning: existing.Reasoning}
+		to := RouteSpend{Provider: m.Provider, Model: m.Model, Reasoning: m.Reasoning}
+		if a.EventLogPath != "" {
+			if log, err := OpenEventLog(a.EventLogPath); err == nil {
+				_ = log.Append(NewEvent(routeEvent, map[string]any{"from": routeEventData(from), "to": routeEventData(to)}))
+				log.Close()
+			}
+		}
+	}
 	// Carry the previous transcript forward so the dashboard doesn't
 	// flash empty between resume and the first new event.
 	prev := existing.Transcript()

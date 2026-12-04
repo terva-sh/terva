@@ -53,6 +53,7 @@ Agent.RecentUsage	method	func() []provider.Usage
 Agent.RecordDelegatedUsage	method	func(u provider.Usage)
 Agent.RecordPersistenceError	method	func(err error)
 Agent.RecordSideChannelUsage	method	func(source string, u provider.Usage)
+Agent.RecordSpend	method	func(s Spend)
 Agent.ReplaceMessage	method	func(idx int, msg provider.Message) bool
 Agent.RequestRepin	method	func()
 Agent.RequestToolRefresh	method	func(reason string) bool
@@ -62,6 +63,7 @@ Agent.Revision	method	func() uint64
 Agent.Run	method	func(ctx context.Context, in Input, sink func(AgentEvent)) error
 Agent.SeedCost	method	func(u provider.Usage)
 Agent.SeedLastTurnUsage	method	func(u provider.Usage)
+Agent.SeedSpend	method	func(rows []SpendRow)
 Agent.SessionIdentity	method	func() (id, path string)
 Agent.SetAsker	method	func(ask Asker)
 Agent.SetCatalog	method	func(c provider.ModelCatalog)
@@ -78,6 +80,7 @@ Agent.SetTools	method	func(reg Registry) (changed bool)
 Agent.SetToolsWithReadOnly	method	func(reg Registry, readOnly *ReadOnlySet) bool
 Agent.ShiftQueuedMessage	method	func() (QueuedMessage, bool)
 Agent.SideChannelCost	method	func() provider.Usage
+Agent.SpendByRoute	method	func() []SpendRow
 Agent.TakeQueuedMessage	method	func(index int, text string, taken func()) (QueuedMessage, bool)
 Agent.ToolForCall	method	func(ctx context.Context, name string) (context.Context, Tool, bool)
 Agent.ToolVisibility	method	func() ToolVisibility
@@ -127,6 +130,7 @@ CompactProvider	const	CompactStrategy
 CompactRequested	const	CompactPoint
 CompactResult	type	struct
 CompactResult.FallbackReason	field	string
+CompactResult.Spend	field	[]SpendRow
 CompactResult.Strategy	field	CompactStrategy
 CompactResult.Summary	field	string
 CompactResult.SupersededMessages	field	int
@@ -419,6 +423,37 @@ SharedFile.Kind	field	string
 SharedFile.Mime	field	string
 SharedFile.Name	field	string
 SharedFile.Size	field	int64
+Spend	type	struct
+Spend.MaxPromptTokens	field	int
+Spend.Role	field	SpendRole
+Spend.Route	field	SpendRoute
+Spend.Source	field	string
+Spend.Usage	field	provider.Usage
+SpendAdvisor	const	SpendRole
+SpendHost	const	SpendRole
+SpendInternal	const	SpendRole
+SpendLedger	type	struct
+SpendLedger.Book	method	func(s Spend)
+SpendLedger.Merge	method	func(rows []SpendRow)
+SpendLedger.Rows	method	func() []SpendRow
+SpendRole	type	string
+SpendRoute	type	struct
+SpendRoute.Effort	field	string
+SpendRoute.IsZero	method	func() bool
+SpendRoute.Model	field	string
+SpendRoute.Provider	field	string
+SpendRouteOf	func	func(providerID string, req provider.Request) SpendRoute
+SpendRow	type	struct
+SpendRow.Count	field	int
+SpendRow.Effort	field	string
+SpendRow.MaxPromptTokens	field	int
+SpendRow.Model	field	string
+SpendRow.Provider	field	string
+SpendRow.Role	field	SpendRole
+SpendRow.Route	method	func() SpendRoute
+SpendRow.Usage	field	provider.Usage
+SpendSubAgent	const	SpendRole
+SpendUnrecorded	const	SpendRole
 Stability	type	int
 Stable	const	Stability
 StallRecord	type	struct
@@ -438,6 +473,7 @@ StepState	type	struct
 StepState.Assistant	field	provider.Message
 StepState.Results	field	provider.Message
 StripCompactionHeader	func unstable	func(s string) string
+SumSpend	func	func(rows []SpendRow, keep func(SpendRow) bool) provider.Usage
 TailBlock	type	struct
 TailBlock.ID	field	string
 TailBlock.Text	field	string
@@ -474,6 +510,7 @@ Transcript.ActiveToolGroups	field	[]string
 Transcript.Cumulative	field	provider.Usage
 Transcript.Messages	field	[]provider.Message
 Transcript.ResumeContext	field	provider.Usage
+Transcript.Spend	field	[]SpendRow
 TranscriptDiagnostics	type	interface
 TranscriptDiagnostics.AppendCacheCliff	method	func(CacheCliff) error
 TranscriptDiagnostics.AppendEscalation	method	func(EscalationRecord) error
@@ -494,18 +531,26 @@ TranscriptStore.AppendToolGroupActivation	method	func(group string) error
 TranscriptStore.AppendUsage	method	func(UsageRecord) error
 TurnFilter	type	interface
 TurnFilter.BeforeTurn	method	func(step int) (allowed bool, reason string)
+UsageAdvisor	const	UsageKind
 UsageDelegated	const	UsageKind
 UsageFold	type	struct
 UsageFold.AddUsage	method	func(u, cum provider.Usage, sideways bool)
+UsageFold.BookSpend	method	func(s Spend)
 UsageFold.CompactedTo	method	func(msgs []provider.Message)
 UsageFold.CompactionSpend	method	func(u provider.Usage)
+UsageFold.MergeSpend	method	func(rows []SpendRow)
 UsageFold.Result	method	func() (cumulative, lastTurn, resumeContext provider.Usage)
+UsageFold.Spend	method	func() []SpendRow
 UsageFromWire	func unstable	func(w WireUsage) provider.Usage
 UsageKind	type	int
+UsageKind.Role	method	func() SpendRole
 UsageRecord	type	struct
 UsageRecord.Cumulative	field	provider.Usage
 UsageRecord.Kind	field	UsageKind
+UsageRecord.MaxPromptTokens	field	int
+UsageRecord.Route	field	SpendRoute
 UsageRecord.Source	field	string
+UsageRecord.Spend	method	func() Spend
 UsageRecord.Usage	field	provider.Usage
 UsageSideChannel	const	UsageKind
 UsageToWire	func unstable	func(u provider.Usage) WireUsage

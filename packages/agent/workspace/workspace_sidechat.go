@@ -25,10 +25,12 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
 	"terva.sh/terva/packages/agent/ctrlproto"
+	"terva.sh/terva/packages/agent/modelreg"
 	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/core/transcriptcodec"
 	"terva.sh/terva/packages/i18n"
@@ -145,7 +147,7 @@ func (w *Workspace) SideChatAsk(ctx context.Context, sess, id string, prior []ct
 		// No tools: a side chat is conversational, not agentic.
 	}
 	out, usage, err := streamText(ctx, snap.client, req)
-	s.recordSideChannelUsage(sideChannelSideChat, usage)
+	s.recordSideChannelUsage(sideChannelSideChat, snap.client, req, usage)
 	return out, err
 }
 
@@ -185,11 +187,63 @@ const (
 // cold session has no agent, and a stream that failed before its usage event
 // yields a zero Usage the agent discards, so callers can hand back whatever
 // streamText returned without guarding first.
-func (s *wsSession) recordSideChannelUsage(source string, u provider.Usage) {
+//
+// cl and req are the client and the request of the call. The booking takes its
+// route from them, so the spend shows under the model that answered.
+func (s *wsSession) recordSideChannelUsage(source string, cl provider.Client, req provider.Request, u provider.Usage) {
 	if s == nil || s.agent == nil {
 		return
 	}
-	s.agent.RecordSideChannelUsage(source, u)
+	s.agent.RecordSpend(core.Spend{
+		Role:   core.SpendInternal,
+		Source: source,
+		Route:  core.SpendRouteOf(s.clientProvider(cl, req.Model), req),
+		Usage:  u,
+	})
+}
+
+// clientProvider names the catalog provider behind cl for a route.
+//
+// 🔑 A client's own name is its wire family, so a custom provider on the
+// Anthropic wire answers "anthropic". The session's client is known by the
+// provider the session runs on. Any other client came from overrideClient,
+// which resolved the model under the session's provider first and then under
+// any provider, so the same two lookups name it here. The wire name is the
+// last resort, for a model the catalog does not hold.
+func (s *wsSession) clientProvider(cl provider.Client, model string) string {
+	prov, _ := s.currentModel()
+	if s.agent != nil {
+		if p := s.agent.Provider(); p != "" {
+			prov = p
+		}
+		if sameClient(cl, s.agent.Client()) {
+			return prov
+		}
+	}
+	if m, err := modelreg.FindModel(prov, model); err == nil && prov != "" {
+		return m.Provider
+	}
+	if m, err := modelreg.FindModel("", model); err == nil {
+		return m.Provider
+	}
+	if cl != nil {
+		return cl.Name()
+	}
+	return prov
+}
+
+// sameClient reports whether a and b are one client. A client whose type
+// cannot be compared is never the same as another, because == on it would
+// stop the process.
+func sameClient(a, b provider.Client) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
+	if ta != tb || !ta.Comparable() {
+		return false
+	}
+	return a == b
 }
 
 func sideChatMessage(role provider.Role, text string) provider.Message {

@@ -40,6 +40,7 @@ func Run(t *testing.T, open func(t *testing.T) Store) {
 		{"a compaction replaces the transcript", compactionReplaces},
 		{"a clear resumes empty", clearResumesEmpty},
 		{"only a turn sets the context gauge", onlyATurnSetsTheGauge},
+		{"the spend by role and route resumes", spendByRouteResumes},
 		{"tool groups resume once each, in order", toolGroupsResume},
 		{"an excluded image is dropped everywhere", excludedImageDropped},
 		{"an unanswered tool call is given a result", unansweredCallRepaired},
@@ -100,6 +101,64 @@ func agentTurnResumes(t *testing.T, s Store) {
 	}
 }
 
+// spendByRouteResumes books one usage of each role on a live agent, with a
+// compaction between them, and resumes a second agent from the store. The
+// second agent must divide its total by role and route as the first one did.
+//
+// A store passes when it keeps the Route and MaxPromptTokens of each usage
+// record and the Spend of each compaction result, and returns the rows in
+// Transcript.Spend. core.UsageFold builds them for a store that replays its
+// records.
+func spendByRouteResumes(t *testing.T, s Store) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	live := newAgent()
+	live.AttachTranscriptStore(s)
+	if err := live.Prompt(ctx, "echo hello", nil, func(core.AgentEvent) {}); err != nil {
+		t.Fatalf("Prompt: %v", err)
+	}
+	cheap := core.SpendRoute{Provider: "anthropic", Model: "claude-haiku-5-5", Effort: "minimum"}
+	other := core.SpendRoute{Provider: "deepseek", Model: "deepseek-v4-flash"}
+	live.RecordSpend(core.Spend{Role: core.SpendSubAgent, Route: cheap, Usage: provider.Usage{InputTokens: 9000, OutputTokens: 300, CostUSD: 0.5}, MaxPromptTokens: 4000})
+	live.RecordSpend(core.Spend{Role: core.SpendSubAgent, Route: other, Usage: provider.Usage{InputTokens: 2000, OutputTokens: 50, CostUSD: 0.125}, MaxPromptTokens: 1500})
+	if _, err := live.Compact(ctx, 0, nil); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	live.RecordSpend(core.Spend{Role: core.SpendInternal, Source: "title", Route: cheap, Usage: provider.Usage{InputTokens: 60, OutputTokens: 8, CostUSD: 0.25}})
+	live.RecordSpend(core.Spend{Role: core.SpendAdvisor, Route: core.SpendRoute{Provider: "kimi", Model: "k3"}, Usage: provider.Usage{InputTokens: 700, OutputTokens: 90, CostUSD: 0.0625}})
+	if err := live.PersistenceError(); err != nil {
+		t.Fatalf("the store refused a write: %v", err)
+	}
+
+	want := live.SpendByRoute()
+	roles := map[core.SpendRole]bool{}
+	for _, r := range want {
+		roles[r.Role] = true
+	}
+	for _, role := range []core.SpendRole{core.SpendHost, core.SpendSubAgent, core.SpendInternal, core.SpendAdvisor} {
+		if !roles[role] {
+			t.Fatalf("the live agent has no %s row, so the comparison would not cover that role: %+v", role, want)
+		}
+	}
+	if roles[core.SpendUnrecorded] {
+		t.Fatalf("the live agent has spend with no role, so the comparison would start from a wrong state: %+v", want)
+	}
+
+	resumed := newAgent()
+	resumed.Resume(reload(t, s))
+
+	if got := resumed.SpendByRoute(); !reflect.DeepEqual(got, want) {
+		t.Errorf("resumed spend by route:\n got  %+v\n want %+v", got, want)
+	}
+	if got, want := resumed.DelegatedCost(), live.DelegatedCost(); got != want {
+		t.Errorf("resumed delegated total = %+v, live = %+v", got, want)
+	}
+	if got, want := resumed.Cost(), live.Cost(); got != want {
+		t.Errorf("resumed cost = %+v, live = %+v", got, want)
+	}
+}
+
 func compactionReplaces(t *testing.T, s Store) {
 	turn := provider.Usage{InputTokens: 50_000, CostUSD: 0.1}
 	must(t, s.AppendMessage(text(provider.RoleUser, "a long conversation")))
@@ -149,12 +208,14 @@ func onlyATurnSetsTheGauge(t *testing.T, s Store) {
 	must(t, s.AppendUsage(core.UsageRecord{Kind: core.UsageTurn, Usage: turn, Cumulative: turn}))
 	must(t, s.AppendUsage(core.UsageRecord{Kind: core.UsageDelegated, Usage: child, Cumulative: turn.Add(child)}))
 	must(t, s.AppendUsage(core.UsageRecord{Kind: core.UsageSideChannel, Source: "suggest", Usage: side, Cumulative: turn.Add(child).Add(side)}))
+	advice := provider.Usage{InputTokens: 40_000}
+	must(t, s.AppendUsage(core.UsageRecord{Kind: core.UsageAdvisor, Usage: advice, Cumulative: turn.Add(child).Add(side).Add(advice)}))
 
 	tr := reload(t, s)
 	if tr.ResumeContext != turn {
-		t.Errorf("context gauge = %+v, want the last TURN's %+v, not a sub-agent's or a side channel's", tr.ResumeContext, turn)
+		t.Errorf("context gauge = %+v, want the last TURN's %+v, not a sub-agent's, a side channel's or an advisor's", tr.ResumeContext, turn)
 	}
-	if want := turn.Add(child).Add(side); tr.Cumulative != want {
+	if want := turn.Add(child).Add(side).Add(advice); tr.Cumulative != want {
 		t.Errorf("cumulative = %+v, want every kind counted: %+v", tr.Cumulative, want)
 	}
 }

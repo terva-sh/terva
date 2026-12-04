@@ -70,14 +70,14 @@ func TestNilObserverIsDropped(t *testing.T) {
 
 	a.AddEventObserver(nil)
 	a.AddMessageObserver(nil)
-	a.addUsageObserver(nil)
+	a.addUsageRecordObserver(nil)
 	a.addTranscriptCompactedObserver(nil)
 	a.addImageExcludedObserver(nil)
 
 	// Each emit path must be a no-op rather than a nil-call panic.
 	a.emitLifecycle(EvCompactEnd{})
 	a.fireMessageAppended(provider.Message{})
-	a.fireUsage(provider.Usage{}, provider.Usage{})
+	a.fireUsageRecord(UsageRecord{})
 	a.fireTranscriptCompacted(nil, CompactResult{})
 	a.fireImageExcluded("deadbeef")
 

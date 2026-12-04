@@ -207,7 +207,7 @@ func doctorRun(ctx context.Context, cl provider.Client, model, system, user stri
 		}},
 	}
 	out, usage, err := streamText(ctx, cl, req)
-	s.recordSideChannelUsage(sideChannelCardDoctor, usage)
+	s.recordSideChannelUsage(sideChannelCardDoctor, cl, req, usage)
 	if err != nil {
 		return ctrlproto.DoctorResult{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "card doctor: %v", err)
 	}

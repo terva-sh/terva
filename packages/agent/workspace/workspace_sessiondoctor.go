@@ -132,7 +132,7 @@ func sessionsDoctor(ctx context.Context, s *wsSession, p ctrlproto.SessionDoctor
 		}},
 	}
 	out, usage, err := streamText(ctx, cl, req)
-	s.recordSideChannelUsage(sideChannelSessionDoctor, usage)
+	s.recordSideChannelUsage(sideChannelSessionDoctor, cl, req, usage)
 	if err != nil {
 		return ctrlproto.SessionDoctorResult{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "session doctor: %v", err)
 	}

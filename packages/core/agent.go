@@ -167,15 +167,13 @@ type Agent struct {
 	retryBaseDelay time.Duration
 
 	// Hook observers. Registered through AddEventObserver / AddMessageObserver /
-	// addUsageObserver / addTranscriptCompactedObserver /
+	// addUsageRecordObserver / addTranscriptCompactedObserver /
 	// addImageExcludedObserver / AddContinuationGate, never assigned — see observers.go for why the
 	// assignable fields these replaced were a hazard.
 	obsMu                  sync.RWMutex
 	eventObs               []func(AgentEvent)
 	messageObs             []func(provider.Message)
-	usageObs               []func(u, cumulative provider.Usage)
-	delegatedUsageObs      []func(u, cumulative provider.Usage)
-	sideChannelUsageObs    []func(source string, u, cumulative provider.Usage)
+	usageRecordObs         []func(UsageRecord)
 	transcriptCompactedObs []func(messages []provider.Message, res CompactResult)
 	imageExcludedObs       []func(sha256Hex string)
 	queueDrainedObs        []func(drained []QueuedMessage)
@@ -1295,16 +1293,73 @@ func (a *Agent) RecentUsage() []provider.Usage {
 // costs. Firing the side-channel observers is what persists the row, so the
 // session file gains one line per call, marked.
 //
-// There is no fallback to the plain usage observers. It existed for a host that
-// registered a plain usage observer and no marked one; both are now registered
-// together, by AttachTranscriptStore, so that host can no longer exist.
+// This call names no route, so its spend lands on an internal row with an
+// empty route. A caller that knows the provider and the model of the request
+// uses RecordSpend.
 func (a *Agent) RecordSideChannelUsage(source string, u provider.Usage) {
-	if u == (provider.Usage{}) {
+	a.RecordSpend(Spend{Role: SpendInternal, Source: source, Usage: u})
+}
+
+// RecordSpend books a usage that the agent's own loop did not run, under the
+// role that spent it and the route it ran on. It is the one door for a
+// sub-agent's spend, a host's one-off completion, and an advisor call.
+//
+//   - SpendSubAgent books as RecordDelegatedUsage does, and counts toward
+//     DelegatedCost.
+//   - SpendAdvisor joins the total and its own rows, and no other tally.
+//   - Every other role books as SpendInternal, as RecordSideChannelUsage does.
+//     The loop books the session's own turns, so a caller cannot book under
+//     SpendHost.
+//
+// None of them moves the per-turn snapshot, for the reason
+// RecordSideChannelUsage gives. A zero usage books nothing.
+func (a *Agent) RecordSpend(s Spend) {
+	if s.Usage == (provider.Usage{}) {
 		return
 	}
-	a.cost.AddSideChannel(u)
-	cum := a.cost.CumulativeTotal()
-	a.fireSideChannelUsage(source, u, cum)
+	// One spelling for the route on the record and in the rows, so the file
+	// and the live session name it alike.
+	s.Route = s.Route.normalized()
+	rec := UsageRecord{Route: s.Route, Usage: s.Usage, MaxPromptTokens: s.MaxPromptTokens}
+	switch s.Role {
+	case SpendSubAgent:
+		rec.Kind = UsageDelegated
+		a.cost.AddDelegated(s)
+	case SpendAdvisor:
+		rec.Kind = UsageAdvisor
+		a.cost.AddTotalOnly(s)
+	default:
+		s.Role = SpendInternal
+		rec.Kind, rec.Source = UsageSideChannel, s.Source
+		a.cost.AddSideChannel(s)
+	}
+	rec.Cumulative = a.cost.CumulativeTotal()
+	a.fireUsageRecord(rec)
+}
+
+// SpendByRoute returns what each role spent on each route, in the order the
+// pairs first appeared. The rows sum to Cost, and the SpendSubAgent rows sum to
+// DelegatedCost. Spend that no booking gave a role is the last row, under
+// SpendUnrecorded: the earlier spend of a session whose record has no rows.
+func (a *Agent) SpendByRoute() []SpendRow {
+	return a.cost.SpendRows()
+}
+
+// SeedSpend sets the rows a resumed session starts with, and the delegated
+// total with them. Call it beside SeedCost. Rows under SpendUnrecorded are
+// dropped, because SpendByRoute derives that row from the total.
+func (a *Agent) SeedSpend(rows []SpendRow) {
+	a.cost.SeedSpend(rows)
+}
+
+// hostRoute is the route of a request the engine itself sent. providerID is
+// the catalog provider, and the client's own name stands in when the host
+// never named one.
+func hostRoute(providerID string, client provider.Client, req provider.Request) SpendRoute {
+	if providerID == "" && client != nil {
+		providerID = client.Name()
+	}
+	return SpendRouteOf(providerID, req)
 }
 
 // SideChannelCost returns the part of the cumulative total that the host's
@@ -1326,16 +1381,11 @@ func (a *Agent) SideChannelCost() provider.Usage {
 // CUMULATIVE-TO-DELTA value: a child reports its running total, so a caller
 // watching one must book the increment, not the total, or a chatty child is
 // counted once per event it emits.
+//
+// This call names no route, so its spend lands on a sub-agent row with an
+// empty route. A caller that knows where the sub-agent ran uses RecordSpend.
 func (a *Agent) RecordDelegatedUsage(u provider.Usage) {
-	if u == (provider.Usage{}) {
-		return
-	}
-	a.cost.AddDelegated(u)
-	// The DELEGATED observer, not the usage one. AddDelegated already keeps this
-	// out of the last-turn snapshot; firing the plain usage hook put it back on
-	// disk as an ordinary row, where a child's transcript-sized cold prompt is
-	// indistinguishable from this session's cache collapsing.
-	a.fireDelegatedUsage(u, a.cost.CumulativeTotal())
+	a.RecordSpend(Spend{Role: SpendSubAgent, Usage: u})
 }
 
 // DelegatedCost returns the part of the cumulative total that sub-agents spent
@@ -2690,9 +2740,10 @@ func (a *Agent) oneTurn(ctx context.Context, system string, tools Registry, visi
 		case provider.EventToolEnd:
 			sink(EvToolUseEnd{ID: e.ID})
 		case provider.EventUsage:
-			cum := a.cost.Add(e.Usage)
+			route := hostRoute(providerID, client, req)
+			cum := a.cost.Add(route, e.Usage)
 			sink(EvUsage{Usage: e.Usage, Cumulative: cum})
-			a.fireUsage(e.Usage, cum)
+			a.fireUsageRecord(UsageRecord{Kind: UsageTurn, Route: route, Usage: e.Usage, Cumulative: cum})
 		case provider.EventDone:
 			stop = e.Stop
 			finalErr = e.Err

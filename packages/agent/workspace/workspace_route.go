@@ -164,15 +164,16 @@ func (s *wsSession) pickSpeaker(ctx context.Context, text string) speakerPick {
 	}
 	prompt += "\n\n" + i18n.P("stage.route.pick", "Who speaks next? Reply with exactly one name.")
 	_, model := s.currentModel()
-	out, usage, err := streamText(ctx, cl, provider.Request{
+	req := provider.Request{
 		Model:     model,
 		System:    system,
 		MaxTokens: routeMaxTokens,
 		Messages:  []provider.Message{{Role: provider.RoleUser, Content: []provider.Content{provider.TextBlock{Text: prompt}}, Time: time.Now()}},
-	})
+	}
+	out, usage, err := streamText(ctx, cl, req)
 	// Booked before the error check: a router pick that failed still spent the
 	// tokens it sent, and falling back to the bound character does not refund them.
-	s.recordSideChannelUsage(sideChannelRoute, usage)
+	s.recordSideChannelUsage(sideChannelRoute, cl, req, usage)
 	if err != nil {
 		return speakerPick{bound: true}
 	}
@@ -223,7 +224,7 @@ func (s *wsSession) voiceLine(ctx context.Context, pick speakerPick, text string
 	boundName, boundCard := s.boundCharacter()
 	system := renderVoiceSystem(pick.name, c, s.userPersona(),
 		boundName, boundCard, s.worldLoreBlock(text, pick.name), s.agent.Messages(), s.playerLabel())
-	line, usage, err := streamText(ctx, cl, provider.Request{
+	req := provider.Request{
 		Model:     model,
 		System:    system,
 		MaxTokens: voiceMaxTokens,
@@ -232,8 +233,9 @@ func (s *wsSession) voiceLine(ctx context.Context, pick speakerPick, text string
 			Content: []provider.Content{provider.TextBlock{Text: voiceInstruction(pick.name)}},
 			Time:    time.Now(),
 		}},
-	})
-	s.recordSideChannelUsage(sideChannelVoice, usage)
+	}
+	line, usage, err := streamText(ctx, cl, req)
+	s.recordSideChannelUsage(sideChannelVoice, cl, req, usage)
 	if err != nil {
 		return err
 	}

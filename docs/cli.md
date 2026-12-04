@@ -210,6 +210,19 @@ When the sandbox is on (see `/jail` in [tui.md](tui.md)), the file, command, and
 
 A call returns the provider, model, auth method, working directory, session identity, reasoning effort, the context window and how much of it the last turn used (as a percentage), and the cumulative session token/cost totals. Context usage reflects the **most recent completed turn**, so it approximates the current size rather than giving an exact mid-turn count.
 
+Under the totals, the report says how much of the spend went to sub-agents, and how much sub-agents that are still at work have spent so far. When the session spent on more than one route, it also adds one line for each role and route under `spend by role and route:`. A route is a provider, a model, and a thinking effort. The roles are:
+
+| Role | What it covers |
+|---|---|
+| `host` | The session's own turns. A session that changed model has one line for each model. |
+| `sub-agent` | The sub-agents the session started. The line counts them. |
+| `internal` | A call terva made for the session outside its turns, such as a compaction or a generated title. |
+| `advisor` | A call to an advisor model. |
+
+Each line gives the price and the tokens, the count of requests or of sub-agents, and the largest single prompt on that route. The effort is part of the route, so a call on the session's own model at another effort has its own line. A line with no effort is a request that chose none, which runs at the model's default. The `sub-agent` lines sum to the delegated total, and all the lines sum to the session total. A session that spent on one route prints no such line, because the totals already say it. A session that resumes from a record written before this report existed has no route for its earlier spend. That spend shows on one line that says `no route recorded`, and it still counts toward the session total. A line that says `an unknown route` is another case: a caller booked that spend under a role and named no model. An embedding host that calls `RecordDelegatedUsage` gets such a line, and so does a sub-agent on a backend that reports no model. An unknown route counts as a route of its own.
+
+The structured `Details` carry the same rows under `spend_by_route`. Each row has a `role`, a `provider`, a `model`, an `effort`, a `count`, a `usage`, and `max_prompt_tokens`. The rows are there for a session on one route too.
+
 It also reports the running binary's build identity: semantic version, commit hash, and build timestamp (the same triple `terva --version` prints, but read from the process actually serving the session rather than from whichever binary a shell would resolve). The text line abbreviates the commit; the structured `Details` (`version`, `commit`, `build_date`) carries the full hash. This is what to ask for in a bug report, when checking extension/documentation compatibility, or to confirm a `terva_restart` loaded the build you expected. A dev build with no VCS stamp omits the commit/date; an SDK embedder that never recorded a build omits the line entirely.
 
 The session identity is the transcript file the conversation persists to: the id is the file basename `--resume` accepts, plus the absolute path. This is the ground truth for debugging headless runs (bot daemons, print/json) where nothing else surfaces it. Ask the agent for its session id and you can `terva --resume <id>` from that cwd or read the `.jsonl` directly. Conversations that don't persist (`--no-session`, bot-mode group chats) say so explicitly rather than inventing an id.

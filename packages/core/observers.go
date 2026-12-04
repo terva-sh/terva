@@ -60,63 +60,24 @@ func (a *Agent) AddMessageObserver(fn func(provider.Message)) {
 	a.obsMu.Unlock()
 }
 
-// addUsageObserver registers fn to fire after every request's usage row
-// arrives, carrying that request's own usage plus the session's cumulative
-// usage. A store persists these so a crash recovers the right cost figure, and so
-// a resume can seed the context gauge from the per-request value (the
-// cumulative one overstates it wildly on long sessions). nil is a no-op.
-func (a *Agent) addUsageObserver(fn func(u, cumulative provider.Usage)) {
+// addUsageRecordObserver registers fn to fire each time a usage is booked
+// against this session, with the record a store keeps: whose request it was,
+// the route it ran on, the request's own usage, and the session's cumulative
+// usage after it. A store persists these so a crash recovers the right cost
+// figure, and so a resume can seed the context gauge from the per-request value
+// (the cumulative one overstates it wildly on long sessions).
+//
+// One observer carries every kind, and the kind is on the record. The kinds
+// were three observers once, and a registrant of the plain one alone wrote a
+// sub-agent's cold prompt and an idle suggestion's request to disk as turns of
+// the session. A reader then took the first for a cache collapse and could not
+// find the second at all. nil is a no-op.
+func (a *Agent) addUsageRecordObserver(fn func(UsageRecord)) {
 	if fn == nil {
 		return
 	}
 	a.obsMu.Lock()
-	a.usageObs = append(a.usageObs, fn)
-	a.obsMu.Unlock()
-}
-
-// addDelegatedUsageObserver registers fn to fire when a sub-agent's spend is
-// booked against this session (RecordDelegatedUsage), carrying the child's
-// increment plus this session's cumulative total. Hosts persist it as a usage
-// row MARKED delegated.
-//
-// Separate from addUsageObserver because the two answer different questions and
-// only one of them is "what did this session's last request cost". Delegated
-// spend was already kept out of the last-turn snapshot and out of RecentUsage()
-// — whose comment warns that folding it in "would put a transcript-sized cold
-// read in the middle of the strip labelled as a cache miss" — but it reached
-// the persistence observer anyway, so the row on disk had exactly that defect.
-// nil is a no-op.
-func (a *Agent) addDelegatedUsageObserver(fn func(u, cumulative provider.Usage)) {
-	if fn == nil {
-		return
-	}
-	a.obsMu.Lock()
-	a.delegatedUsageObs = append(a.delegatedUsageObs, fn)
-	a.obsMu.Unlock()
-}
-
-// addSideChannelUsageObserver registers fn to fire when a host's one-off
-// completion is booked against this session (RecordSideChannelUsage), carrying
-// the source that spent it, the request's own usage, and this session's
-// cumulative total. Hosts persist it as a usage row MARKED with the source.
-//
-// Separate from addUsageObserver for the reason the delegated one is: only the
-// plain observer answers "what did this session's last request cost". A
-// side-channel call was already kept out of the last-turn snapshot in memory,
-// but it reached the persistence observer unmarked, so on disk an idle
-// suggestion's request and a turn of the session were the same row.
-//
-// Registering one takes the side-channel calls OFF the plain observer for
-// every registrant, not only this one: RecordSideChannelUsage falls back to
-// the plain path only while nobody has registered here. A host that wants
-// these calls for telemetry and persists on the plain observer must persist
-// them here too, or they stop reaching disk. nil is a no-op.
-func (a *Agent) addSideChannelUsageObserver(fn func(source string, u, cumulative provider.Usage)) {
-	if fn == nil {
-		return
-	}
-	a.obsMu.Lock()
-	a.sideChannelUsageObs = append(a.sideChannelUsageObs, fn)
+	a.usageRecordObs = append(a.usageRecordObs, fn)
 	a.obsMu.Unlock()
 }
 
@@ -377,13 +338,13 @@ func (a *Agent) fireMessageAppended(m provider.Message) {
 	}
 }
 
-func (a *Agent) fireUsage(u, cumulative provider.Usage) {
+func (a *Agent) fireUsageRecord(rec UsageRecord) {
 	a.obsMu.RLock()
-	obs := make([]func(u, cumulative provider.Usage), len(a.usageObs))
-	copy(obs, a.usageObs)
+	obs := make([]func(UsageRecord), len(a.usageRecordObs))
+	copy(obs, a.usageRecordObs)
 	a.obsMu.RUnlock()
 	for _, fn := range obs {
-		fn(u, cumulative)
+		fn(rec)
 	}
 }
 
@@ -414,26 +375,6 @@ func (a *Agent) fireImageExcluded(sha256Hex string) {
 	a.obsMu.RUnlock()
 	for _, fn := range obs {
 		fn(sha256Hex)
-	}
-}
-
-func (a *Agent) fireDelegatedUsage(u, cumulative provider.Usage) {
-	a.obsMu.RLock()
-	obs := make([]func(u, cumulative provider.Usage), len(a.delegatedUsageObs))
-	copy(obs, a.delegatedUsageObs)
-	a.obsMu.RUnlock()
-	for _, fn := range obs {
-		fn(u, cumulative)
-	}
-}
-
-func (a *Agent) fireSideChannelUsage(source string, u, cumulative provider.Usage) {
-	a.obsMu.RLock()
-	obs := make([]func(source string, u, cumulative provider.Usage), len(a.sideChannelUsageObs))
-	copy(obs, a.sideChannelUsageObs)
-	a.obsMu.RUnlock()
-	for _, fn := range obs {
-		fn(source, u, cumulative)
 	}
 }
 

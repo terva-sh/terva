@@ -281,6 +281,20 @@ type Agent struct {
 	// reported" rather than "none". Guarded by mu.
 	usage provider.Usage
 
+	// routes divides usage by the route that spent it, in the order the
+	// routes first spent. An agent has one entry until Remodel moves it, and
+	// one more for each move. The entries sum to usage while usage only grows,
+	// because each rise lands on the route of that moment (setUsage). Guarded
+	// by mu.
+	routes []RouteSpend
+
+	// replayRoute is the route that replayed usage lands on while the event
+	// log is read back. The meta record holds the newest route alone, and the
+	// log holds each move (routeEvent), so replay follows the moves. Nil
+	// outside replay, where the agent's own fields name the route. Guarded
+	// by mu.
+	replayRoute *RouteSpend
+
 	// OnTurnEnd, if set, fires once per TASK-level turn_end the runner
 	// observes from the child daemon — i.e. once each time the child's
 	// ag.Prompt returns, not after every internal turn of its
@@ -667,14 +681,91 @@ func (a *Agent) setLastAssistant(txt string) {
 // Cumulative-not-delta is why a parent booking this must diff against what it
 // last saw: a child emits one of these per turn, and adding them would count
 // the same spend once per event.
+//
+// The change from the stored figure lands on the route the agent runs on now,
+// so an agent that Remodel moved keeps what each route spent.
 func (a *Agent) setUsage(u provider.Usage) {
 	if u == (provider.Usage{}) {
 		return
 	}
 	a.mu.Lock()
+	seg := a.routeSpendLocked()
+	// 🔑 usagePast, so no route ever holds a negative figure. A backend whose
+	// figure drops, such as a process that starts its count again, adds
+	// nothing here. The routes then sum to more than the usage, and a reader
+	// that books them checks the sum first (AgentSnapshot.Routes).
+	seg.Usage = seg.Usage.Add(usagePast(u, a.usage))
 	a.usage = u
 	a.costUSD = u.CostUSD
 	a.mu.Unlock()
+}
+
+// RouteSpend is the part of an agent's usage that one route spent.
+type RouteSpend struct {
+	Provider  string
+	Model     string
+	Reasoning string
+	// Usage is what the agent spent while it ran on this route.
+	Usage provider.Usage
+	// MaxPromptTokens is the prompt size of the largest single request the
+	// agent sent on this route. It is zero for a backend that reports no
+	// request of its own, such as one that prices a whole task at its end.
+	MaxPromptTokens int
+}
+
+// routeSpendLocked returns the entry of the route the agent runs on now, and
+// adds it when the route has none. The caller holds a.mu.
+func (a *Agent) routeSpendLocked() *RouteSpend {
+	now := RouteSpend{Provider: a.Provider, Model: a.Model, Reasoning: a.Reasoning}
+	if a.replayRoute != nil {
+		now = RouteSpend{Provider: a.replayRoute.Provider, Model: a.replayRoute.Model, Reasoning: a.replayRoute.Reasoning}
+	}
+	for i := range a.routes {
+		r := &a.routes[i]
+		if r.Provider == now.Provider && r.Model == now.Model && r.Reasoning == now.Reasoning {
+			return r
+		}
+	}
+	a.routes = append(a.routes, now)
+	return &a.routes[len(a.routes)-1]
+}
+
+// noteRequest records the size of one request the agent sent, for the largest
+// prompt of its route. u is that request's own usage, not a running total.
+func (a *Agent) noteRequest(u provider.Usage) {
+	n := u.PromptTokens()
+	if n == 0 {
+		return
+	}
+	a.mu.Lock()
+	if seg := a.routeSpendLocked(); n > seg.MaxPromptTokens {
+		seg.MaxPromptTokens = n
+	}
+	a.mu.Unlock()
+}
+
+// routeEvent is the event type that records a model change in the agent's
+// event log. Replay reads it back (replayEventsIntoAgent), so the usage before
+// the change stays on the route that spent it across a daemon restart.
+const routeEvent = "route_changed"
+
+func routeEventData(r RouteSpend) map[string]any {
+	return map[string]any{"provider": r.Provider, "model": r.Model, "reasoning": r.Reasoning}
+}
+
+// routeFromEvent reads the two routes out of a route_changed event.
+func routeFromEvent(ev Event) (from, to RouteSpend, ok bool) {
+	if ev.Type != routeEvent {
+		return RouteSpend{}, RouteSpend{}, false
+	}
+	read := func(key string) RouteSpend {
+		m, _ := ev.Data[key].(map[string]any)
+		p, _ := m["provider"].(string)
+		mod, _ := m["model"].(string)
+		r, _ := m["reasoning"].(string)
+		return RouteSpend{Provider: p, Model: mod, Reasoning: r}
+	}
+	return read("from"), read("to"), true
 }
 
 // noteGuardNudge snapshots the child's current answer when the finalize

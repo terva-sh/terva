@@ -35,6 +35,12 @@ type costTracker struct {
 	// side-channel call is spend the user did not type a prompt for.
 	SideChannel provider.Usage
 
+	// ledger divides Total by who spent it and on which route. Every method
+	// that adds to Total books its part here too, so the rows sum to Total. A
+	// resume seeds both, and what the stored rows do not cover shows as one
+	// unrecorded row (SpendRows).
+	ledger SpendLedger
+
 	// recent is the tail of per-response usage records, oldest first, capped
 	// at recentCap. Totals answer "what has this session spent"; this answers
 	// "what just changed", which is the only form a cache reading is useful
@@ -58,11 +64,13 @@ type costTracker struct {
 const recentCap = 32
 
 // Add folds u into the running total, records u as the last-turn
-// snapshot, and returns the new cumulative value.
-func (c *costTracker) Add(u provider.Usage) provider.Usage {
+// snapshot, and returns the new cumulative value. route is where the
+// session's own request ran, and the ledger books u under the host role.
+func (c *costTracker) Add(route SpendRoute, u provider.Usage) provider.Usage {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.Total = c.Total.Add(u)
+	c.ledger.Book(Spend{Role: SpendHost, Route: route, Usage: u})
 	c.LastTurn = u
 	c.recent = append(c.recent, u)
 	if len(c.recent) > recentCap {
@@ -92,11 +100,12 @@ func (c *costTracker) RecentUsage() []provider.Usage {
 // spend is real, but the snapshot is the context gauge — letting a
 // transcript-sized summarization request overwrite the freshly
 // re-baselined value would leave every threshold check reading
-// stale-high again.
-func (c *costTracker) AddTotalOnly(u provider.Usage) {
+// stale-high again. An advisor call takes the same path for the same reason.
+func (c *costTracker) AddTotalOnly(s Spend) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.Total = c.Total.Add(u)
+	c.Total = c.Total.Add(s.Usage)
+	c.ledger.Book(s)
 }
 
 // AddDelegated folds u into the running total AND into a second, delegated
@@ -112,11 +121,16 @@ func (c *costTracker) AddTotalOnly(u provider.Usage) {
 // Total-only for the same reason as AddTotalOnly: a sub-agent's prompt is not
 // this session's context, and letting it overwrite the per-turn snapshot would
 // leave every compaction threshold reading a size the transcript never had.
-func (c *costTracker) AddDelegated(u provider.Usage) {
+//
+// The ledger books s under the sub-agent role whatever role the caller named,
+// so the sub-agent rows always sum to the delegated tally.
+func (c *costTracker) AddDelegated(s Spend) {
+	s.Role = SpendSubAgent
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.Total = c.Total.Add(u)
-	c.Delegated = c.Delegated.Add(u)
+	c.Total = c.Total.Add(s.Usage)
+	c.Delegated = c.Delegated.Add(s.Usage)
+	c.ledger.Book(s)
 }
 
 // DelegatedTotal returns the delegated tally under the tracker lock.
@@ -131,11 +145,41 @@ func (c *costTracker) DelegatedTotal() provider.Usage {
 // concerned, for the reason AddTotalOnly gives: a side-channel request's
 // prompt is not this session's context, and letting one overwrite LastTurn
 // would leave every threshold check reading a size the transcript never had.
-func (c *costTracker) AddSideChannel(u provider.Usage) {
+func (c *costTracker) AddSideChannel(s Spend) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.Total = c.Total.Add(u)
-	c.SideChannel = c.SideChannel.Add(u)
+	c.Total = c.Total.Add(s.Usage)
+	c.SideChannel = c.SideChannel.Add(s.Usage)
+	c.ledger.Book(s)
+}
+
+// SpendRows returns what each role spent on each route. When the rows do not
+// account for the whole total, one more row with the role SpendUnrecorded
+// carries the rest, so the rows returned always sum to Total.
+func (c *costTracker) SpendRows() []SpendRow {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	rows := c.ledger.Rows()
+	if rest, ok := unrecordedSpend(c.Total, rows); ok {
+		rows = append(rows, SpendRow{Role: SpendUnrecorded, Usage: rest})
+	}
+	return rows
+}
+
+// SeedSpend replaces the ledger with rows a session record kept, and sets the
+// delegated tally to what the sub-agent rows hold. Used on resume, beside
+// SetTotal.
+//
+// 🔑 The delegated tally comes from the rows and not from the record's
+// delegated marks. A record from before the rows existed has marks and no
+// rows, and its sub-agent spend then sits on the unrecorded row. A tally
+// larger than the sub-agent rows would break the one sum a reader checks.
+func (c *costTracker) SeedSpend(rows []SpendRow) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ledger = SpendLedger{}
+	c.ledger.Merge(rows)
+	c.Delegated = SumSpend(c.ledger.Rows(), func(r SpendRow) bool { return r.Role == SpendSubAgent })
 }
 
 // SideChannelTotal returns the side-channel tally under the tracker lock.

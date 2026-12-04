@@ -8,8 +8,8 @@ import (
 
 func TestCostAdd(t *testing.T) {
 	var c costTracker
-	c.Add(provider.Usage{InputTokens: 100, OutputTokens: 50, CostUSD: 0.01})
-	c.Add(provider.Usage{InputTokens: 200, OutputTokens: 25, CostUSD: 0.02})
+	c.Add(SpendRoute{}, provider.Usage{InputTokens: 100, OutputTokens: 50, CostUSD: 0.01})
+	c.Add(SpendRoute{}, provider.Usage{InputTokens: 200, OutputTokens: 25, CostUSD: 0.02})
 	if c.Total.InputTokens != 300 || c.Total.OutputTokens != 75 {
 		t.Fatalf("got %+v", c.Total)
 	}

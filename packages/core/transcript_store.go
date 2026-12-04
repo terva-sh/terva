@@ -63,17 +63,46 @@ const (
 	UsageDelegated
 	// UsageSideChannel is a host's own one-off completion, named by Source.
 	UsageSideChannel
+	// UsageAdvisor is a call to an advisor model.
+	UsageAdvisor
 )
+
+// Role returns the spend role that a usage of this kind books under.
+func (k UsageKind) Role() SpendRole {
+	switch k {
+	case UsageDelegated:
+		return SpendSubAgent
+	case UsageSideChannel:
+		return SpendInternal
+	case UsageAdvisor:
+		return SpendAdvisor
+	default:
+		return SpendHost
+	}
+}
 
 // UsageRecord is one request's usage and the running total after it. The
 // total is one timeline across every kind, so a crash recovers the true sum;
 // the kind keeps a sub-agent's or a side channel's request from being read as
 // one of this conversation's turns.
 type UsageRecord struct {
-	Kind       UsageKind
-	Source     string // the side channel's name; set only for UsageSideChannel
-	Usage      provider.Usage
-	Cumulative provider.Usage
+	Kind   UsageKind
+	Source string // the side channel's name; set only for UsageSideChannel
+	// Route is where the usage was spent. A store keeps it so a resume can
+	// divide the total by role and route again. It is empty when the caller
+	// that booked the usage named none.
+	Route SpendRoute
+	// MaxPromptTokens is the prompt size of the largest single request inside
+	// Usage, for a usage that sums several requests. A sub-agent's usage does.
+	// Zero means that Usage is one request.
+	MaxPromptTokens int
+	Usage           provider.Usage
+	Cumulative      provider.Usage
+}
+
+// Spend returns the record as the booking that a spend ledger takes.
+func (r UsageRecord) Spend() Spend {
+	return Spend{Role: r.Kind.Role(), Route: r.Route, Source: r.Source, Usage: r.Usage, MaxPromptTokens: r.MaxPromptTokens}
 }
 
 // Transcript is what a host loads from a store to resume a conversation.
@@ -87,6 +116,10 @@ type Transcript struct {
 	ResumeContext provider.Usage
 	// ActiveToolGroups are the lazy tool groups the model had activated.
 	ActiveToolGroups []string
+	// Spend is the usage by role and route, as far as the store kept it. A
+	// store that keeps no routes leaves it empty, and the whole of Cumulative
+	// then shows under SpendUnrecorded.
+	Spend []SpendRow
 }
 
 // AttachTranscriptStore makes store receive every write the agent's
@@ -108,16 +141,8 @@ func (a *Agent) AttachTranscriptStore(store TranscriptStore) {
 	a.AddMessageObserver(func(m provider.Message) {
 		write(func() error { return store.AppendMessage(m) })
 	})
-	a.addUsageObserver(func(u, cum provider.Usage) {
-		write(func() error { return store.AppendUsage(UsageRecord{Kind: UsageTurn, Usage: u, Cumulative: cum}) })
-	})
-	a.addDelegatedUsageObserver(func(u, cum provider.Usage) {
-		write(func() error { return store.AppendUsage(UsageRecord{Kind: UsageDelegated, Usage: u, Cumulative: cum}) })
-	})
-	a.addSideChannelUsageObserver(func(source string, u, cum provider.Usage) {
-		write(func() error {
-			return store.AppendUsage(UsageRecord{Kind: UsageSideChannel, Source: source, Usage: u, Cumulative: cum})
-		})
+	a.addUsageRecordObserver(func(rec UsageRecord) {
+		write(func() error { return store.AppendUsage(rec) })
 	})
 	a.addTranscriptCompactedObserver(func(messages []provider.Message, res CompactResult) {
 		write(func() error { return store.AppendCompaction(messages, res) })
@@ -172,6 +197,7 @@ func (a *Agent) AttachTranscriptStore(store TranscriptStore) {
 func (a *Agent) Resume(t Transcript) {
 	a.SetMessages(t.Messages)
 	a.SeedCost(t.Cumulative)
+	a.SeedSpend(t.Spend)
 	a.SeedLastTurnUsage(t.ResumeContext)
 	if r, ok := a.ToolVisibility().(GroupRestorer); ok {
 		r.RestoreActiveGroups(t.ActiveToolGroups)

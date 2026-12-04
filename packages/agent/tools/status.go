@@ -311,6 +311,13 @@ func (t *StatusTool) Execute(ctx context.Context, _ json.RawMessage, _ func(stri
 			}
 			sb.WriteByte('\n')
 		}
+		// The same totals by who spent them and on which model. A session on
+		// one route gets no lines, because they would repeat the totals.
+		for _, line := range spendRouteLines(agent.SpendByRoute()) {
+			sb.WriteString("  ")
+			sb.WriteString(line)
+			sb.WriteByte('\n')
+		}
 	}
 	// Spend by sub-agents STILL RUNNING, which the delegated figure above cannot
 	// include: a child's spend is booked against this session only when its recap
@@ -346,6 +353,17 @@ func (t *StatusTool) Execute(ctx context.Context, _ json.RawMessage, _ func(stri
 					return agent.DelegatedCost()
 				}
 				return provider.Usage{}
+			}(),
+			// cumulative by role and route. The rows sum to cumulative, and the
+			// sub-agent rows sum to delegated. Never nil, so a reader gets an
+			// empty list and not a missing key from a session with no spend.
+			"spend_by_route": func() []core.SpendRow {
+				if haveAgent {
+					if rows := agent.SpendByRoute(); rows != nil {
+						return rows
+					}
+				}
+				return []core.SpendRow{}
 			}(),
 			// NOT a subset of cumulative: sub-agents still running have not been
 			// booked against this session yet, so this is spend that exists and

@@ -135,6 +135,9 @@ type wsSession struct {
 	// clears it. Guarded by mu. See interruptTurn.
 	stoppedAfterSend bool
 
+	// goal is the session's goal, when a person set one (workspace_goal.go).
+	goal goalDriver
+
 	turnCtx    context.Context
 	turnCancel context.CancelCauseFunc                    // non-nil while a turn runs; the cause says who stopped it
 	compacting bool                                       // true while compact() holds the agent; the session's SECOND busy state (see compact)
@@ -673,6 +676,8 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 			if rr != nil {
 				rr.cost(e.Cumulative.CostUSD, time.Now())
 			}
+			// A goal's cost cap holds inside one long turn too.
+			s.goalUsage(e.Cumulative.CostUSD)
 		}
 	})
 	// A talkoot member's failed tool calls and retries become room lines.
@@ -727,9 +732,8 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 
 	if len(msgs) > 0 {
 		ag.SetMessages(msgs)
-		if cum, _, resume, e := session.SessionUsageDetail(sess.Path); e == nil {
-			ag.SeedCost(cum)
-			ag.SeedLastTurnUsage(resume)
+		if sum, e := session.SessionUsageSummary(sess.Path); e == nil {
+			sum.Seed(ag)
 		}
 	} else if sess.Stage.Experience != "" && len(r.CardGreetings) > 0 {
 		// A brand-new immersive session: seed the card's openings — first_mes plus
@@ -784,6 +788,7 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 	// Last, when the queue and its observers exist. A batch of sub-agents
 	// that a restart stopped is reported here, and it starts no turn.
 	s.restoreSwarmBatch()
+	s.restoreGoal()
 	return s, nil
 }
 
@@ -1344,6 +1349,9 @@ func (s *wsSession) launchTurn(turnCtx context.Context, gen func(context.Context
 			interrupted := err != nil && (stopped || errors.Is(context.Cause(turnCtx), core.ErrUserInterrupted))
 			endTalkoot(s.agent.Cost().CostUSD-costBefore, !errors.Is(err, core.ErrBusy), why, interrupted, err != nil && turnCtx.Err() != nil)
 		}
+		// The goal reads how the turn ended once the session is free. A
+		// person's queued message (restart) runs before the goal's nudge.
+		s.goalAfterTurn(turnCtx, err, stopped, restart)
 		if restart {
 			if perr := s.promptQueuedHold(next, start); perr != nil {
 				// Raced a client Prompt that claimed the slot between endTurn

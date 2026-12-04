@@ -20,8 +20,9 @@ func newAgent() *core.Agent {
 }
 
 // scriptedClient calls echo on the first request of a turn and answers in
-// text once the request carries the result. Each request reports usage, so
-// the store sees usage rows as well as messages.
+// text once the request carries the result. It answers a summary request in
+// text at once. Each request reports usage, so the store sees usage rows as
+// well as messages.
 type scriptedClient struct{}
 
 func (scriptedClient) Name() string { return "scripted" }
@@ -40,9 +41,13 @@ func (scriptedClient) Stream(ctx context.Context, req provider.Request) (<-chan 
 				}
 			}
 		}
-		if answered {
+		// A request with no tools is a summary request of a compaction, and it
+		// gets text too. A turn of this agent always carries the echo tool.
+		if answered || len(req.Tools) == 0 {
 			msg.Content = []provider.Content{provider.TextBlock{Text: "done"}}
 			stop = provider.StopEnd
+			// The summary of a compaction is read off the deltas.
+			out <- provider.EventTextDelta{Delta: "done"}
 		} else {
 			msg.Content = []provider.Content{provider.ToolCallBlock{ID: "call-1", Name: "echo", Arguments: json.RawMessage(`{"text":"hello"}`)}}
 		}

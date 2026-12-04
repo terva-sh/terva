@@ -83,7 +83,7 @@ func proposeRealize(ctx context.Context, s *wsSession, p ctrlproto.RealizeParams
 		}},
 	}
 	out, usage, err := streamText(ctx, cl, req)
-	s.recordSideChannelUsage(sideChannelRealize, usage)
+	s.recordSideChannelUsage(sideChannelRealize, cl, req, usage)
 	if err != nil {
 		return ctrlproto.RealizeResult{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "realize: %v", err)
 	}

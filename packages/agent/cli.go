@@ -744,9 +744,8 @@ func openOrCreateSession(args build.Args, r build.Resolved, ag *core.Agent, vers
 		if seedFresh {
 			seedCardGreeting(s, ag, r.CardGreeting)
 		}
-		if cum, _, resume, uerr := session.SessionUsageDetail(s.Path); uerr == nil {
-			ag.SeedCost(cum)
-			ag.SeedLastTurnUsage(resume)
+		if sum, uerr := session.SessionUsageSummary(s.Path); uerr == nil {
+			sum.Seed(ag)
 		}
 		return s, nil
 	}

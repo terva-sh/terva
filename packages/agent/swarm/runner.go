@@ -120,6 +120,9 @@ func IngestEvent(ev Event, log *EventLog, sink Sink, a *Agent) {
 		if u, ok := costFromEvent(ev); ok {
 			a.setUsage(u)
 		}
+		if u, ok := requestFromEvent(ev); ok {
+			a.noteRequest(u)
+		}
 	}
 	if a != nil {
 		a.mu.Lock()
@@ -179,6 +182,21 @@ func costFromEvent(ev Event) (provider.Usage, bool) {
 		}
 	}
 	return provider.Usage{}, false
+}
+
+// requestFromEvent pulls the usage of one request out of a usage event. It is
+// the event's own figure beside the running total that costFromEvent reads,
+// and its prompt size is what the largest prompt of a route is measured from.
+func requestFromEvent(ev Event) (provider.Usage, bool) {
+	if ev.Type != "usage" {
+		return provider.Usage{}, false
+	}
+	m, ok := ev.Data["usage"].(map[string]any)
+	if !ok {
+		return provider.Usage{}, false
+	}
+	u := usageFromMap(m)
+	return u, u != (provider.Usage{})
 }
 
 // usageFromMap decodes the wire's cumulative object.

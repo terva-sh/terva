@@ -15,7 +15,7 @@ import (
 // merges it hides which part a coordinator chose to spend.
 func TestDelegatedUsageIsInsideTheTotalAndSeparatelyReadable(t *testing.T) {
 	a := &Agent{}
-	a.cost.Add(provider.Usage{InputTokens: 100, OutputTokens: 20, CostUSD: 5.36})
+	a.cost.Add(SpendRoute{}, provider.Usage{InputTokens: 100, OutputTokens: 20, CostUSD: 5.36})
 	a.RecordDelegatedUsage(provider.Usage{InputTokens: 900, OutputTokens: 300, CostUSD: 24.4936})
 
 	total := a.Cost()
@@ -38,7 +38,7 @@ func TestDelegatedUsageIsInsideTheTotalAndSeparatelyReadable(t *testing.T) {
 // compaction threshold reads a size the transcript never had.
 func TestDelegatedUsageDoesNotDisturbTheContextGauge(t *testing.T) {
 	a := &Agent{}
-	a.cost.Add(provider.Usage{InputTokens: 100, OutputTokens: 20})
+	a.cost.Add(SpendRoute{}, provider.Usage{InputTokens: 100, OutputTokens: 20})
 	before := a.LastTurnUsage()
 
 	a.RecordDelegatedUsage(provider.Usage{InputTokens: 500_000, OutputTokens: 9_000, CostUSD: 24.49})

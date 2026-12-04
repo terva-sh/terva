@@ -41,6 +41,12 @@ type CompactResult struct {
 	TokensBefore int
 	// Usage is the summarization call's own token spend.
 	Usage provider.Usage
+	// Spend divides Usage by the route each request ran on, under the internal
+	// role. A compaction usually has one row. One that fell back from the
+	// cache-aware request to the bespoke one has two when their efforts differ.
+	// A store keeps the rows, because a compaction has no usage record of its
+	// own for a resume to read the route from.
+	Spend []SpendRow
 	// Strategy names the summarizer that actually produced Summary, and
 	// FallbackReason says why the cache-aware one was abandoned when it was.
 	//
@@ -222,7 +228,19 @@ func (a *Agent) compactHeld(ctx context.Context, keepTail int, sink func(delta s
 		strategy       = CompactCold
 		fallbackReason string
 		truncated      bool
+		// spent holds every request of this compaction, abandoned attempts
+		// included, for the record that the store keeps.
+		spent compactionSpend
 	)
+	// A compaction that ends in an error installs nothing, so no compaction
+	// record carries what its requests cost. recordFailedCompaction writes that
+	// spend as usage records. It runs before the deferred call above, which
+	// may put a persistence error over err.
+	defer func() {
+		if err != nil {
+			a.recordFailedCompaction(spent.requests)
+		}
+	}()
 
 	// The backend's own compaction, when the client has one and the operator
 	// asked for it.
@@ -251,10 +269,13 @@ func (a *Agent) compactHeld(ctx context.Context, keepTail int, sink func(delta s
 			// by construction — as a context sample it would re-arm every
 			// threshold at stale-high on the transcript that was just condensed,
 			// and fire another compaction on the next turn.
-			a.cost.AddTotalOnly(pres.Usage)
+			// The endpoint takes no reasoning configuration, so the route names
+			// no effort.
+			a.bookCompaction(&spent, prefix.providerID, prefix.client, provider.Request{Model: prefix.model}, pres.Usage)
 			usage = usage.Add(pres.Usage)
 			if perr == nil {
 				pres.Usage = usage
+				pres.Spend = spent.Rows()
 				a.installCompaction(next, pres)
 				return pres, nil
 			}
@@ -312,7 +333,7 @@ func (a *Agent) compactHeld(ctx context.Context, keepTail int, sink func(delta s
 		// triggered by a context-overflow 413 is precisely the one most likely to
 		// overflow again. The fallback is not a safety net bolted onto the design;
 		// it is the second half of it.
-		s, u, stop, werr := a.drainSummaryRetrying(ctx, prefix.client, warmCompactRequest(prose, prefix, msgs, len(tail), midTurn), warmSink, &retries)
+		s, u, stop, werr := a.drainSummaryRetrying(ctx, prefix, warmCompactRequest(prose, prefix, msgs, len(tail), midTurn), warmSink, &retries, &spent)
 		usage = usage.Add(u)
 		switch {
 		case werr == nil && s != "":
@@ -343,7 +364,7 @@ func (a *Agent) compactHeld(ctx context.Context, keepTail int, sink func(delta s
 		// a full-price cold re-read of the whole conversation. That is the cost
 		// cache_aware_compaction (shipped on) exists to remove; this path now
 		// serves the warm arm's fallbacks and explicit opt-outs.
-		s, u, stop, cerr := a.drainSummaryRetrying(ctx, prefix.client, coldCompactRequest(prose, prefix, transcript, midTurn), sink, &retries)
+		s, u, stop, cerr := a.drainSummaryRetrying(ctx, prefix, coldCompactRequest(prose, prefix, transcript, midTurn), sink, &retries, &spent)
 		usage = usage.Add(u)
 		if cerr != nil {
 			return CompactResult{}, cerr
@@ -378,6 +399,7 @@ func (a *Agent) compactHeld(ctx context.Context, keepTail int, sink func(delta s
 		Summary:            summary,
 		TokensBefore:       tokensBefore,
 		Usage:              usage,
+		Spend:              spent.Rows(),
 		Strategy:           strategy,
 		FallbackReason:     fallbackReason,
 		Truncated:          truncated,
@@ -765,10 +787,14 @@ func joinFallbackReasons(reasons ...string) string {
 //
 // The stream is drained even after an error rather than returned from early, so
 // the provider's goroutine always runs to completion.
-func (a *Agent) drainSummary(ctx context.Context, client provider.Client, req provider.Request, sink func(delta string)) (summary string, usage provider.Usage, stop provider.StopReason, err error) {
+//
+// spent is the compaction's own list of what each request cost. It goes on the
+// compaction's record, so a resume can divide the spend again.
+func (a *Agent) drainSummary(ctx context.Context, prefix promptPrefix, req provider.Request, sink func(delta string), spent *compactionSpend) (summary string, usage provider.Usage, stop provider.StopReason, err error) {
 	if err := a.PersistenceError(); err != nil {
 		return "", provider.Usage{}, provider.StopError, err
 	}
+	client := prefix.client
 	stream, serr := client.Stream(ctx, req)
 	if serr != nil {
 		return "", provider.Usage{}, provider.StopError, serr
@@ -788,7 +814,7 @@ func (a *Agent) drainSummary(ctx context.Context, client provider.Client, req pr
 			// EventUsage per request (they fold their own cumulative
 			// message_start / message_delta refreshes internally).
 			usage = e.Usage
-			a.cost.AddTotalOnly(e.Usage)
+			a.bookCompaction(spent, prefix.providerID, client, req, e.Usage)
 		case provider.EventDone:
 			stop = e.Stop
 			if e.Err != nil {
@@ -797,6 +823,70 @@ func (a *Agent) drainSummary(ctx context.Context, client provider.Client, req pr
 		}
 	}
 	return strings.TrimSpace(sb.String()), usage, stop, err
+}
+
+// bookCompaction books one request of a compaction: against the session
+// total, under the internal role, and on the compaction's own list. The route
+// is read off the request as sent, so a bespoke request with no thinking
+// configuration does not borrow the effort of the turn before it.
+func (a *Agent) bookCompaction(spent *compactionSpend, providerID string, client provider.Client, req provider.Request, u provider.Usage) {
+	s := Spend{
+		Role:  SpendInternal,
+		Route: hostRoute(providerID, client, req),
+		Usage: u,
+	}
+	a.cost.AddTotalOnly(s)
+	if spent != nil {
+		spent.Book(s)
+		spent.requests = append(spent.requests, s)
+	}
+}
+
+// compactionSpend is what the requests of one compaction cost. The ledger
+// divides them by route for the compaction's record. requests keeps them one
+// by one, for the usage records of a compaction that fails.
+type compactionSpend struct {
+	SpendLedger
+	requests []Spend
+}
+
+// failedCompactionSource is the source on the usage record of a compaction
+// that ended in an error. It lands on the row on disk, so it is a format: a
+// reader asks a session what its failed compactions cost by this name.
+const failedCompactionSource = "compaction_failed"
+
+// recordFailedCompaction gives the store what a failed compaction spent, one
+// usage record for each request. It books nothing: bookCompaction already put
+// each request in the total and in the rows when the request ended.
+//
+// One record for each request, and not one for each route. A reader books a
+// record as one request, so a record that summed two attempts would resume as
+// one request where the live session counted two.
+//
+// 🚨 Without it the spend had no record at all. A compaction record is written
+// by a compaction that succeeds, so a failed one reached disk only inside the
+// cumulative figure of the next turn. A session that resumed before that turn
+// lost the money, and one that resumed after it kept the money and could not
+// say which model spent it.
+//
+// The record is a side-channel one, which is what the spend is to a reader: a
+// request on the session's credentials that was no turn of it. A reader folds
+// it into the total and keeps it away from the context gauge, as it does for
+// a compaction that succeeded.
+func (a *Agent) recordFailedCompaction(requests []Spend) {
+	for _, s := range requests {
+		if s.Usage == (provider.Usage{}) {
+			continue
+		}
+		a.fireUsageRecord(UsageRecord{
+			Kind:            UsageSideChannel,
+			Source:          failedCompactionSource,
+			Route:           s.Route.normalized(),
+			MaxPromptTokens: s.maxPrompt(),
+			Usage:           s.Usage,
+			Cumulative:      a.cost.CumulativeTotal(),
+		})
+	}
 }
 
 // drainSummaryRetrying is drainSummary wrapped in the turn loop's
@@ -820,7 +910,7 @@ func (a *Agent) drainSummary(ctx context.Context, client provider.Client, req pr
 // distinction is what makes sharing safe: a warm attempt that fails
 // non-transiently — a tool_use answer, an oversize rejection — spends nothing,
 // so the cold fallback still gets the full budget it would have had.
-func (a *Agent) drainSummaryRetrying(ctx context.Context, client provider.Client, req provider.Request, sink func(delta string), retries *int) (summary string, usage provider.Usage, stop provider.StopReason, err error) {
+func (a *Agent) drainSummaryRetrying(ctx context.Context, prefix promptPrefix, req provider.Request, sink func(delta string), retries *int, spent *compactionSpend) (summary string, usage provider.Usage, stop provider.StopReason, err error) {
 	for {
 		// Per-attempt, and deliberately distinct from the caller's own streamed
 		// flag: a stream that dies mid-summary has already put text in front of
@@ -837,7 +927,7 @@ func (a *Agent) drainSummaryRetrying(ctx context.Context, client provider.Client
 			}
 		}
 
-		s, u, st, aerr := a.drainSummary(ctx, client, req, attemptSink)
+		s, u, st, aerr := a.drainSummary(ctx, prefix, req, attemptSink, spent)
 		// Accumulate across attempts, abandoned ones included. a.cost has
 		// already folded each attempt into the cumulative total, and
 		// session.SessionUsageDetail subtracts CompactResult.Usage back out of the

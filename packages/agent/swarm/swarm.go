@@ -1119,6 +1119,16 @@ type AgentSnapshot struct {
 	// A parent booking a child's spend needs both.
 	Usage provider.Usage
 
+	// Routes divides Usage by the route that spent it. It has one entry for
+	// an agent that kept its model, and one more for each model change
+	// (Swarm.Remodel). It is empty while Usage is.
+	//
+	// The entries sum to Usage for a backend whose figure only grows, and no
+	// entry is ever negative. A backend whose figure dropped leaves entries
+	// that sum to more than Usage. A reader that books the entries compares
+	// the sum with Usage first, and books Usage whole when they differ.
+	Routes []RouteSpend
+
 	// Persona is the persona the sub-agent booted as (empty = host
 	// default). Surfaced so the dashboard and the auto-swarm summary can
 	// label each sub-agent by the specialist that ran it.
@@ -1251,6 +1261,7 @@ func (a *Agent) Snapshot() AgentSnapshot {
 		Reasoning:         a.Reasoning,
 		CostUSD:           a.costUSD,
 		Usage:             a.usage,
+		Routes:            append([]RouteSpend(nil), a.routes...),
 		Persona:           a.Persona,
 		Experience:        a.Experience,
 		Substrate:         a.Substrate,

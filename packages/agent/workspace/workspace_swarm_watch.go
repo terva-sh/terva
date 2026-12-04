@@ -7,6 +7,8 @@ import (
 
 	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/swarm"
+	"terva.sh/terva/packages/agent/tools"
+	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/i18n"
 	"terva.sh/terva/packages/provider"
 )
@@ -320,9 +322,7 @@ func (s *wsSession) queueSwarmReport(header string, done []*swarmWatchEntry, ope
 	// wait in the queue for a long time, and a daemon that stops while it
 	// waits must not lose what the batch cost.
 	if s.agent != nil {
-		for _, u := range spent {
-			s.agent.RecordDelegatedUsage(u)
-		}
+		s.bookDelegated(spent)
 		// The child keeps running after its recap, and in-flight spend reads
 		// its usage. Marking the booked figure keeps it out of both totals.
 		// rows[i] is done[i], because the loop above builds one from the
@@ -347,7 +347,7 @@ func (s *wsSession) queueSwarmReport(header string, done []*swarmWatchEntry, ope
 // (flushSwarmSummary). A restart writes the recap of one batch again for each
 // start that finds it still waiting, so a writer that booked would count the
 // batch once for each.
-func swarmRecapText(header string, rows []swarmRecapRow, instruction string) (text string, spent []provider.Usage) {
+func swarmRecapText(header string, rows []swarmRecapRow, instruction string) (text string, spent []core.Spend) {
 	var sb strings.Builder
 	sb.WriteString(header)
 	sb.WriteString("\n\n")
@@ -389,9 +389,12 @@ func swarmRecapText(header string, rows []swarmRecapRow, instruction string) (te
 		// does not diff it. That is safe because a batch entry is finalised
 		// once (trackSwarmAgent's two finalisers are idempotent), so a batch
 		// ends once.
+		//
+		// A sub-agent that changed model has one part for each route, so each
+		// part books on the route that spent it.
 		if u := snap.Usage; u != (provider.Usage{}) {
 			batchUsage = batchUsage.Add(u)
-			spent = append(spent, u)
+			spent = append(spent, swarmSpendParts(snap)...)
 		}
 		task := snap.Task
 		if task == "" {
@@ -487,10 +490,87 @@ func swarmRecapText(header string, rows []swarmRecapRow, instruction string) (te
 	// coordinator could have reported the small number in good faith.
 	if batchUsage.CostUSD > 0 {
 		sb.WriteString(i18n.P("swarm.summary.batch_cost", "Batch cost: $%.4f across %d sub-agent(s), spent on the credentials of this session.", batchUsage.CostUSD, len(rows)))
-		sb.WriteString("\n\n")
+		sb.WriteString("\n")
+	}
+	// Which models the batch ran on, and what each one spent. A coordinator
+	// that asked for a cheap tier learns here whether it got one.
+	if lines := swarmRouteLines(spent); lines != "" {
+		sb.WriteString(lines)
+		sb.WriteString("\n")
+	}
+	if batchUsage.CostUSD > 0 || len(spent) > 0 {
+		sb.WriteString("\n")
 	}
 	sb.WriteString(instruction)
 	return sb.String(), spent
+}
+
+// swarmSpendParts divides what one sub-agent spent by the route that spent
+// it. The parts sum to the snapshot's usage.
+//
+// 🔑 The sum is checked and not assumed. A backend whose running figure
+// dropped leaves routes that sum to more than the usage, and the session must
+// book what the sub-agent reports and no more. The whole usage then goes on
+// the route the sub-agent runs on now, with the largest prompt of any route.
+// The same happens for a snapshot with usage and no routes, which a test
+// builds by hand.
+func swarmSpendParts(snap swarm.AgentSnapshot) []core.Spend {
+	var (
+		parts     []core.Spend
+		sum       provider.Usage
+		maxPrompt int
+	)
+	for _, r := range snap.Routes {
+		maxPrompt = max(maxPrompt, r.MaxPromptTokens)
+		if r.Usage == (provider.Usage{}) {
+			continue
+		}
+		sum = sum.Add(r.Usage)
+		parts = append(parts, core.Spend{
+			Role:            core.SpendSubAgent,
+			Route:           core.SpendRoute{Provider: r.Provider, Model: r.Model, Effort: r.Reasoning},
+			Usage:           r.Usage,
+			MaxPromptTokens: r.MaxPromptTokens,
+		})
+	}
+	if len(parts) > 0 && sameSpendFigure(sum, snap.Usage) {
+		return parts
+	}
+	return []core.Spend{{
+		Role:            core.SpendSubAgent,
+		Route:           core.SpendRoute{Provider: snap.Provider, Model: snap.Model, Effort: snap.Reasoning},
+		Usage:           snap.Usage,
+		MaxPromptTokens: maxPrompt,
+	}}
+}
+
+// sameSpendFigure reports whether two usages hold the same tokens and the same
+// price. The price is a sum of floats, so a difference below a hundredth of a
+// cent is rounding.
+func sameSpendFigure(a, b provider.Usage) bool {
+	d := a.CostUSD - b.CostUSD
+	return a.InputTokens == b.InputTokens && a.OutputTokens == b.OutputTokens &&
+		a.CacheReadTokens == b.CacheReadTokens && a.CacheWriteTokens == b.CacheWriteTokens &&
+		d < 1e-4 && d > -1e-4
+}
+
+// swarmRouteLines names each route of a batch and what the batch spent on it,
+// one line for each route under a header. It returns "" for a batch that spent
+// nothing.
+func swarmRouteLines(spent []core.Spend) string {
+	var ledger core.SpendLedger
+	for _, sp := range spent {
+		ledger.Book(sp)
+	}
+	rows := ledger.Rows()
+	if len(rows) == 0 {
+		return ""
+	}
+	lines := []string{i18n.P("swarm.summary.route_header", "Spend by route:")}
+	for _, r := range rows {
+		lines = append(lines, i18n.P("swarm.summary.route_line", "- %s: %s for %d sub-agent(s)", tools.RouteLabel(r.Route()), tools.SpendFigure(r.Usage), r.Count))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // truncateForSummary bounds a recap field, ellipsizing overflow.
@@ -500,4 +580,17 @@ func truncateForSummary(str string, n int) string {
 		return str
 	}
 	return str[:n-3] + "..."
+}
+
+// bookDelegated books a finished batch's spend against this session. The
+// booking fires no EvUsage, so the goal's cost cap reads the new total here.
+// Otherwise a turn that only waits on sub-agents could spend past the cap
+// until it ends.
+func (s *wsSession) bookDelegated(spent []core.Spend) {
+	for _, sp := range spent {
+		s.agent.RecordSpend(sp)
+	}
+	if len(spent) > 0 {
+		s.goalUsage(s.agent.Cost().CostUSD)
+	}
 }

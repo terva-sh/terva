@@ -32,7 +32,7 @@ func (s *Store) AppendCompaction(messages []provider.Message, res core.CompactRe
 	return s.sess.AppendCompaction(messages, res)
 }
 
-// AppendUsage keeps the three kinds on one cumulative stream, because the total
+// AppendUsage keeps every kind on one cumulative stream, because the total
 // has to stay one coherent timeline for a crash to recover it, and marks each
 // row with whose it was.
 //
@@ -42,15 +42,11 @@ func (s *Store) AppendCompaction(messages []provider.Message, res core.CompactRe
 // the mark is the whole point: unmarked, an idle next-step suggestion's
 // request is a turn of this session to every offline reader, and what the
 // suggestions cost cannot be asked.
+//
+// Each row also names its role and its route, so a resume divides the total
+// the way the live session did.
 func (s *Store) AppendUsage(r core.UsageRecord) error {
-	switch r.Kind {
-	case core.UsageDelegated:
-		return s.sess.AppendDelegatedUsage(r.Usage, r.Cumulative)
-	case core.UsageSideChannel:
-		return s.sess.AppendSideChannelUsage(r.Source, r.Usage, r.Cumulative)
-	default:
-		return s.sess.AppendUsage(r.Usage, r.Cumulative)
-	}
+	return s.sess.AppendUsageRecord(r)
 }
 
 // AppendToolGroupActivation records a lazy-tool activation. activeGroups is
@@ -93,6 +89,11 @@ func (s *Store) AppendEscalation(rec core.EscalationRecord) error {
 // row nothing in the log says it fired. Recorded for every session that runs
 // the (default-on) detector, not just ones with an escalation target.
 func (s *Store) AppendStall(rec core.StallRecord) error { return s.sess.AppendStall(rec) }
+
+// AppendGoal records one step of a goal. The workspace reaches it through
+// core.Agent.AppendRecord with a type assertion, so core's TranscriptStore
+// interface does not grow a method that only the goal driver uses.
+func (s *Store) AppendGoal(rec GoalRecord) error { return s.sess.AppendGoal(rec) }
 
 // AppendRetry records a transient provider failure that was waited out. This
 // is the only durable trace a SUCCESSFUL retry leaves: the abandoned attempt

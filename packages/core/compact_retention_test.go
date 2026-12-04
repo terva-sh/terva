@@ -108,7 +108,7 @@ func TestCompactionRetentionPartition(t *testing.T) {
 				if got := next[0].Content[0].(provider.TextBlock).Text; got != body {
 					t.Errorf("checkpoint ledger does not account for the removed calls and results:\n got: %s\nwant: %s", got, body)
 				}
-				if !reflect.DeepEqual(observed, next) || observedResult != res {
+				if !reflect.DeepEqual(observed, next) || !reflect.DeepEqual(observedResult, res) {
 					t.Error("persistence observer received a different checkpoint or accounting")
 				}
 				if serializeTranscript(tc.msgs) != before {

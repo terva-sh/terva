@@ -73,7 +73,40 @@ The release cut runs it too, and refuses a stable break without a note.
 
 ## Unreleased
 
-No notes yet.
+### A compaction result no longer compares with `==`
+
+`core.CompactResult` gained the field `Spend`, a slice of what the compaction
+spent on each route. A struct with a slice does not compile under `==` or
+`!=`, and it cannot be a map key. Compare two results with
+`reflect.DeepEqual`, or compare the fields you care about.
+
+```go
+// Before
+if got != want { ... }
+
+// After
+if !reflect.DeepEqual(got, want) { ... }
+```
+
+The API census counts an added field as no break, so this note has no
+`Covers:` paragraph.
+
+### A transcript store keeps the spend by role and route
+
+The conformance suite in `packages/core/transcripttest` has a new scenario,
+"the spend by role and route resumes". A store of your own passes it when it
+keeps the `Route` and `MaxPromptTokens` of each `core.UsageRecord` and the
+`Spend` of each `core.CompactResult`, and returns the rows in
+`core.Transcript.Spend`. `core.UsageFold` builds the rows for a store that
+replays its records: call `BookSpend` beside `AddUsage`, `MergeSpend` beside
+`CompactionSpend`, and read `Spend`.
+
+A store that does not keep them still resumes with the right totals. The
+resumed agent then shows all of its earlier spend as `unrecorded` in
+`Agent.SpendByRoute`.
+
+The suite is a test and not a signature, so this note has no `Covers:`
+paragraph.
 
 ### Unstable changes (no promise)
 

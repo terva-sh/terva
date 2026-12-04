@@ -46,6 +46,29 @@ type UsageFold struct {
 	// facts that a bare int cannot tell apart.
 	trailingCompaction       bool
 	trailingCompactionTokens int
+	// spend divides the usage by role and route, from the rows that say both.
+	// A row from before the routes existed adds nothing here, so its usage
+	// stays outside every row.
+	spend SpendLedger
+}
+
+// BookSpend records who spent one usage row and where. Call it beside AddUsage
+// for a row that names its role. It changes no total.
+func (f *UsageFold) BookSpend(s Spend) {
+	f.spend.Book(s)
+}
+
+// MergeSpend records the rows a compaction kept of its own requests. Call it
+// beside CompactionSpend.
+func (f *UsageFold) MergeSpend(rows []SpendRow) {
+	f.spend.Merge(rows)
+}
+
+// Spend returns the usage by role and route, as far as the rows said. The rows
+// can sum to less than the cumulative usage of Result, and a resuming host
+// shows the rest as unrecorded (Agent.SeedSpend, Agent.SpendByRoute).
+func (f *UsageFold) Spend() []SpendRow {
+	return f.spend.Rows()
 }
 
 // CompactedTo records a compaction's resulting transcript. The estimate must

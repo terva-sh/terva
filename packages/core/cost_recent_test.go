@@ -9,7 +9,7 @@ import (
 func TestRecentUsageKeepsTheTailOldestFirst(t *testing.T) {
 	var c costTracker
 	for i := 1; i <= 5; i++ {
-		c.Add(provider.Usage{InputTokens: i})
+		c.Add(SpendRoute{}, provider.Usage{InputTokens: i})
 	}
 	got := c.RecentUsage()
 	if len(got) != 5 {
@@ -25,7 +25,7 @@ func TestRecentUsageKeepsTheTailOldestFirst(t *testing.T) {
 func TestRecentUsageEvictsTheOldest(t *testing.T) {
 	var c costTracker
 	for i := 1; i <= recentCap+10; i++ {
-		c.Add(provider.Usage{InputTokens: i})
+		c.Add(SpendRoute{}, provider.Usage{InputTokens: i})
 	}
 	got := c.RecentUsage()
 	if len(got) != recentCap {
@@ -46,10 +46,10 @@ func TestRecentUsageEvictsTheOldest(t *testing.T) {
 // cache miss in the middle of the picture.
 func TestCompactionAndDelegationStaySpendNotStrip(t *testing.T) {
 	var c costTracker
-	c.Add(provider.Usage{InputTokens: 1, CacheReadTokens: 90_000})
-	c.AddTotalOnly(provider.Usage{InputTokens: 120_000}) // a compaction
-	c.AddDelegated(provider.Usage{InputTokens: 40_000})  // a sub-agent
-	c.Add(provider.Usage{InputTokens: 2, CacheReadTokens: 95_000})
+	c.Add(SpendRoute{}, provider.Usage{InputTokens: 1, CacheReadTokens: 90_000})
+	c.AddTotalOnly(Spend{Role: SpendInternal, Usage: provider.Usage{InputTokens: 120_000}}) // a compaction
+	c.AddDelegated(Spend{Usage: provider.Usage{InputTokens: 40_000}})                       // a sub-agent
+	c.Add(SpendRoute{}, provider.Usage{InputTokens: 2, CacheReadTokens: 95_000})
 
 	got := c.RecentUsage()
 	if len(got) != 2 {
@@ -71,7 +71,7 @@ func TestCompactionAndDelegationStaySpendNotStrip(t *testing.T) {
 // got back must not be able to reach into the tracker's own tail.
 func TestRecentUsageHandsOutACopy(t *testing.T) {
 	var c costTracker
-	c.Add(provider.Usage{InputTokens: 7})
+	c.Add(SpendRoute{}, provider.Usage{InputTokens: 7})
 	got := c.RecentUsage()
 	got[0].InputTokens = 999
 	if again := c.RecentUsage(); again[0].InputTokens != 7 {
