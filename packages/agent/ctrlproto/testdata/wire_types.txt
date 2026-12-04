@@ -452,7 +452,6 @@ GoalResult
 	goal	*GoalView
 GoalStartParams
 	objective	string
-	ticket	string	omitempty
 	check	string	omitempty
 	check_timeout	string	omitempty
 	max_time	string	omitempty
@@ -461,8 +460,6 @@ GoalView
 	objective	string
 	kind	string
 	ticket	string	omitempty
-	criteria_checked	int	omitempty
-	criteria_total	int	omitempty
 	check_kind	string
 	check	string	omitempty
 	tier	string

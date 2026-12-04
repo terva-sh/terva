@@ -314,3 +314,25 @@ func TestBridgeSayNamesTheSpeaker(t *testing.T) {
 		t.Fatalf("the chat read %q and %q", s[0].Text, s[1].Text)
 	}
 }
+
+// 🚨 A grant is the owner's alone. A bridge that has lost its owner asks
+// nothing, because an empty RestrictTo would let anyone in the room answer.
+func TestAGrantWithNoOwnerAsksNothing(t *testing.T) {
+	conn := newFakeConnector(Capabilities{})
+	b, _ := askingBridge(t, conn, conn.inbound)
+	before := len(conn.waitSends(t, 0))
+	b.mu.Lock()
+	b.Pairing.AllowedUserID = ""
+	if b.gate != nil {
+		b.gate.mu.Lock()
+		b.gate.pairing.AllowedUserID = ""
+		b.gate.mu.Unlock()
+	}
+	b.mu.Unlock()
+	if _, err := b.AskGrant(context.Background(), "approve?", QuestionOpts{}); !errors.Is(err, ErrGrantNoOwner) {
+		t.Fatalf("AskGrant with no owner = %v, want ErrGrantNoOwner", err)
+	}
+	if after := len(conn.waitSends(t, 0)); after != before {
+		t.Fatalf("AskGrant with no owner sent %d message(s)", after-before)
+	}
+}

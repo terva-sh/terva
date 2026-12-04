@@ -377,7 +377,7 @@ func rosterHolds(run *talkootRun, member string) (bool, error) {
 // room's line. Each failure undoes the steps before it. The timer comes
 // before the line, as for a wake: the room must not show a routine that no
 // timer holds.
-func (w *Workspace) approveRoutine(run *talkootRun, by, digest string, p, waiting talkoot.Proposal, refused func(error) (talkoot.Proposal, error)) (talkoot.Proposal, error) {
+func (w *Workspace) approveRoutine(run *talkootRun, by, digest string, from grantFrom, p, waiting talkoot.Proposal, refused func(error) (talkoot.Proposal, error)) (talkoot.Proposal, error) {
 	run.routineMu.Lock()
 	defer run.routineMu.Unlock()
 	// 🚨 Read live. A card can wait for days, and a person who turned
@@ -456,7 +456,9 @@ func (w *Workspace) approveRoutine(run *talkootRun, by, digest string, p, waitin
 		undo(unfile, unapprove)
 		return talkoot.Proposal{}, fmt.Errorf("talkoot: the routine's timer was not set, so no routine is stored: %w", err)
 	}
-	if err := run.room.Append(talkoot.RoutineLine(r, talkoot.RoutineApproved, humanBy(by), "", now)); err != nil {
+	line := talkoot.RoutineLine(r, talkoot.RoutineApproved, humanBy(by), "", now)
+	line.Via, line.Device = from.via(), from.device()
+	if err := run.room.Append(line); err != nil {
 		undo(untime, unfile, unapprove)
 		return talkoot.Proposal{}, fmt.Errorf("talkoot: the room could not record the approval, so no routine is stored: %w", err)
 	}

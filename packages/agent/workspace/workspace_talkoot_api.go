@@ -324,6 +324,10 @@ func (w *Workspace) talkootEdit(ctx context.Context, id, by string, ops []talkoo
 type rosterSource struct {
 	proposal, proposer string
 	edited             bool
+	// via and device say where the decision came from (talkoot.Line.Via
+	// and Device). An empty via is a person's own update, which only a
+	// terva client sends, so the line records the app.
+	via, device string
 }
 
 // writeRosterFile is the last write of a roster update. A test replaces it to
@@ -481,8 +485,11 @@ func (w *Workspace) applyRosterLocked(ctx context.Context, run *talkootRun, by s
 	// The roster line records who changed the roster. It is part of the
 	// update: an update the room cannot record does not happen.
 	changes := talkoot.Diff(prev, next)
+	if from.via == "" {
+		from.via = talkoot.GrantViaApp
+	}
 	line := talkoot.Line{Type: talkoot.LineRoster, At: time.Now(), By: humanBy(by), Ref: talkoot.RosterRevision(text),
-		Proposal: from.proposal, Proposer: from.proposer, Edited: from.edited, Changes: changes, Team: talkoot.DiffTeam(prev, next)}
+		Proposal: from.proposal, Proposer: from.proposer, Edited: from.edited, Via: from.via, Device: from.device, Changes: changes, Team: talkoot.DiffTeam(prev, next)}
 	if prev.TeamBudgetWaived != next.TeamBudgetWaived {
 		if next.TeamBudgetWaived {
 			line.Reason = "the team daily cost limit is waived; member limits still apply"

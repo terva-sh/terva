@@ -82,6 +82,19 @@ const (
 	ActionQueued  = "queued"  // the delivery waits for a working slot
 )
 
+// Where a grant came from, on a line's Via and Device.
+const (
+	// GrantViaApp is a decision from a terva client of the daemon: the web
+	// app, the terminal, or the command line.
+	GrantViaApp = "app"
+	// GrantViaChatPrefix starts the Via of a decision from a chat connector.
+	// The connector's name follows it.
+	GrantViaChatPrefix = "chat:"
+	// DeviceVerified says that the connector proved the answer came from a
+	// device that the person's own identity signed.
+	DeviceVerified = "verified"
+)
+
 // Line is one entry in the room. The room holds every envelope, and also the
 // accounting and the guard trips, so a restarted router rebuilds the day's
 // spend, the chains, and the pauses from the room alone.
@@ -102,6 +115,13 @@ type Line struct {
 	// carried.
 	Ref   string `json:"ref,omitempty"`
 	Notes int    `json:"notes,omitempty"`
+	// Via and Device are set on a line that records a grant (decision 0029
+	// rule 21): the roster line of a proposal's approval, and a routine's
+	// approved line. Via is the surface the answer came from, GrantViaApp or
+	// "chat:" and the connector's name. Device is DeviceVerified when the
+	// connector proved that the answer came from a verified device.
+	Via    string `json:"via,omitempty"`
+	Device string `json:"device,omitempty"`
 	// Proposal, Proposer, Edited, and Changes are set on a roster line.
 	Proposal string         `json:"proposal,omitempty"`
 	Proposer string         `json:"proposer,omitempty"`

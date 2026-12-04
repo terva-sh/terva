@@ -917,6 +917,10 @@ type ChatBridgeState struct {
 	// Outbound is set for a talkoot's bridge: what the host holds back from
 	// the chat, and when it goes out.
 	Outbound *ChatOutbound `json:"outbound,omitempty"`
+	// Grants is set for a talkoot's bridge that may pose a routine's or a
+	// roster proposal's approval in chat (the talkoot_chat key's grants
+	// field). The host counts such an approval only from a verified device.
+	Grants bool `json:"grants,omitempty"`
 }
 
 // ChatOutbound is what a talkoot's chat bridge holds back (decision 0029 rule

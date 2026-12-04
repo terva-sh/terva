@@ -11,6 +11,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -125,6 +126,65 @@ func (b *Bridge) AskQuestions(ctx context.Context, qs []core.UserQuestion, opts 
 		out[i] = answerFor(q, ans)
 	}
 	return out, nil
+}
+
+// Grant answers.
+const (
+	GrantApprove = "approve"
+	GrantDecline = "decline"
+)
+
+// ErrGrantNoOwner reports a grant that the bridge cannot restrict to an
+// owner, because no account is paired.
+var ErrGrantNoOwner = errors.New("chat: no account is paired, so nobody may answer a grant here")
+
+// AskGrant poses a decision that gives authority, such as a routine's
+// approval, in the paired chat. It offers GrantApprove and GrantDecline, and
+// it returns the whole Answer, because the caller needs VerifiedDevice and
+// Attestation, which AskQuestions drops.
+//
+// 🔑 It decides nothing. The host checks the answer where it applies the
+// decision (decision 0029 rule 21). Like AskQuestions, it never answers for
+// the person, and an expired question returns ErrAskTimeout.
+func (b *Bridge) AskGrant(ctx context.Context, text string, opts QuestionOpts) (Answer, error) {
+	b.askOnce.Do(func() { b.askSem = make(chan struct{}, 1) })
+	select {
+	case b.askSem <- struct{}{}:
+	case <-ctx.Done():
+		return Answer{}, ctx.Err()
+	}
+	defer func() { <-b.askSem }()
+
+	chatID, err := b.pairedChat()
+	if err != nil {
+		return Answer{}, err
+	}
+	// 🚨 A grant is the owner's alone. With no owner, an empty RestrictTo
+	// would let anyone in the room answer, so the bridge asks nothing.
+	owner := b.owner()
+	if owner == "" {
+		return Answer{}, ErrGrantNoOwner
+	}
+	if opts.OnPosed != nil {
+		opts.OnPosed()
+	}
+	if opts.From != "" {
+		text = i18n.T("%s asks:", opts.From) + "\n" + text
+	}
+	ans, err := b.ask(ctx, Ask{
+		ChatID: chatID, Text: text, RestrictTo: []string{owner},
+		Options: []AskOption{
+			{Key: GrantApprove, Label: i18n.T("Approve"), Style: "affirm", Hint: "👍"},
+			{Key: GrantDecline, Label: i18n.T("Decline"), Style: "deny", Hint: "👎"},
+		},
+		Timeout: opts.Timeout, TimeoutOutcome: opts.TimeoutOutcome,
+	})
+	// The connector enforces RestrictTo where its platform can. This checks
+	// it again, because a connector that does not would pass any answer.
+	if err == nil && ans.UserID != owner {
+		return Answer{}, fmt.Errorf("chat: a grant was answered by %q, and only the paired owner may answer one", ans.UserID)
+	}
+	return ans, err
 }
 
 // ask poses one question. A connector that renders asks gets its own widget

@@ -81,6 +81,14 @@ func attachTeamChat(t *testing.T, provider http.HandlerFunc, posture string, fai
 
 	conn := &teamChatConn{fakeChatConn: newFakeChatConn(chat.Capabilities{})}
 	conn.failures.Store(failures)
+	return w, conn, bindTeamChat(t, w, conn, owner, TalkootChatOptions{})
+}
+
+// bindTeamChat registers conn as a chat service of its own and binds it to the
+// crew for the person sothr, paired with the account owner, with the options
+// opt. It returns the service's name.
+func bindTeamChat(t *testing.T, w *Workspace, conn chat.Connector, owner string, opt TalkootChatOptions) string {
+	t.Helper()
 	name := "teamchat-" + strings.ReplaceAll(t.Name(), "/", "-")
 	enabled := &atomic.Bool{}
 	enabled.Store(true)
@@ -93,10 +101,10 @@ func attachTeamChat(t *testing.T, provider http.HandlerFunc, posture string, fai
 	})
 	t.Cleanup(func() { enabled.Store(false) })
 
-	if err := w.AttachTalkootChat("crew", "sothr", name); err != nil {
+	if err := w.AttachTalkootChatWith("crew", "sothr", name, opt); err != nil {
 		t.Fatal(err)
 	}
-	return w, conn, name
+	return name
 }
 
 // roomPosts returns every envelope in the crew's room, oldest first.

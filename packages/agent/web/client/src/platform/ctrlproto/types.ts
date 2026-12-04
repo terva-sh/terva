@@ -3698,11 +3698,8 @@ export interface WorkflowGetParams {
 
 // GoalStartParams is the payload of goal.start. The durations are Go duration
 // text, such as "20m". `check` is a command, or "@name" for a preset.
-// `ticket` starts a ticket goal: the objective then comes from the ticket, and
-// `objective` stays empty.
 export interface GoalStartParams {
   objective: string
-  ticket?: string
   check?: string
   check_timeout?: string
   max_time?: string
@@ -3721,10 +3718,8 @@ export interface GoalResult {
 // changed, test files first.
 export interface GoalView {
   objective: string
-  kind: string // plain | ticket
+  kind: string
   ticket?: string
-  criteria_checked?: number // a ticket goal's criteria, as of its last attempt
-  criteria_total?: number
   check_kind: string // command | self
   check?: string
   tier: string // verified | self-checked

@@ -89,6 +89,9 @@ type chatOutboundRules struct {
 	// range may pass midnight. Equal values mean no quiet hours.
 	quietFrom, quietTo timers.ClockTime
 	loc                *time.Location
+	// grants is the talkoot_chat key's grants field: the chat may pose a
+	// proposal's approval. It is off unless the person turned it on.
+	grants bool
 }
 
 // parseChatOutboundRules reads the brief times and the quiet range from the
@@ -592,6 +595,13 @@ func (w *Workspace) chatTimerFired(f timers.Firing) {
 		// can send it.
 		out.briefMissed()
 	}
+}
+
+// grantsOn reports whether the person let this chat pose a grant.
+func (o *chatOutbound) grantsOn() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.rules.grants
 }
 
 // chatOutboundView is the policy's state for the team's view.

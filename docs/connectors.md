@@ -314,7 +314,9 @@ that the session bridge uses: direct messages in, text out, and the
 connector's own ask widget when it has one. A question the widget cannot
 carry goes out as text, and your next message answers it.
 [The chat section of talkoot.md](talkoot.md#reach-the-team-from-chat) describes
-what the bridge sends, what it holds back, and what chat cannot approve.
+what the bridge sends, what it holds back, and when chat may approve a
+proposal: only with its `grants` field on, and only from a device that the
+connector verified.
 
 ### Groups
 

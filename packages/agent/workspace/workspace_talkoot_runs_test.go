@@ -343,6 +343,25 @@ func waitRunEnds(t *testing.T, w *Workspace, what string, n int) {
 	}
 }
 
+// waitRoutinePaused waits until the routine's record reads paused, and until
+// the pause has also removed the timer and written the room's line.
+//
+// ⚠️ pauseRoutine saves the record first, then cancels the timer, then
+// appends the line. A test that reads the room as soon as the record flips
+// finds no pause line. CI runs 8801 and 9092 failed that way. Every caller of
+// pauseRoutine holds run.routineMu, so a lock taken after the flip returns
+// once the whole pause is done.
+func waitRoutinePaused(t *testing.T, w *Workspace, rid string) {
+	t.Helper()
+	waitTalkoot(t, "the routine to pause", func() bool { return routineOf(t, w, rid).Status == talkoot.RoutinePaused })
+	run, err := w.talkootRunOf("crew")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.routineMu.Lock()
+	run.routineMu.Unlock() // the lock is the wait
+}
+
 func runTurns(t *testing.T) []talkoot.Line {
 	t.Helper()
 	return roomLines(t, "crew", func(l talkoot.Line) bool {
@@ -500,7 +519,7 @@ func TestAFailedRunPausesItsRoutineUntilAPersonResumesIt(t *testing.T) {
 	w, seat, clock, _, _ := runCrew(t, p, false)
 	rid := approved(t, w, seat, ciTask)
 	fire(t, w, clock, 16*time.Minute)
-	waitTalkoot(t, "the routine to pause", func() bool { return routineOf(t, w, rid).Status == talkoot.RoutinePaused })
+	waitRoutinePaused(t, w, rid)
 
 	r := routineOf(t, w, rid)
 	if !strings.Contains(r.Reason, "a run failed") || !strings.Contains(r.Reason, "refused") || r.ChangedBy != "" {

@@ -259,7 +259,7 @@ func (w *Workspace) talkootProposals(id string, all bool) ([]talkoot.Proposal, e
 	return w.pendingProposals(id, run.dir)
 }
 
-// talkootDecide applies a person's decision on a proposal. A decline writes
+// talkootDecideFrom applies a person's decision on a proposal. A decline writes
 // the decision and nothing else. An approval checks the roster revision, and
 // then commits through the same path as a person's own update, with a roster
 // line that names the proposal and its proposer.
@@ -268,7 +268,16 @@ func (w *Workspace) talkootProposals(id string, all bool) ([]talkoot.Proposal, e
 // the proposal's operations, which the record keeps. The edit passes every
 // check the originals did. An empty list is no edit, so a client that always
 // sends the field can approve as made.
-func (w *Workspace) talkootDecide(ctx context.Context, id, by, pid, decision string, edited []talkoot.Op, reason, digest string) (talkoot.Proposal, error) {
+//
+// from names the surface the decision came from. An approval is a grant
+// (decision 0029 rule 21), and a grant from chat counts only when the
+// connector proved that the answer came from a verified device.
+//
+// 🚨 The check runs here, where the decision is applied, and before any
+// record is written. A refused grant leaves the card waiting as it was, so
+// the person can still decide it in the app. Every caller names its source.
+// No form of this call takes the app's trust by default.
+func (w *Workspace) talkootDecideFrom(ctx context.Context, from grantFrom, id, by, pid, decision string, edited []talkoot.Op, reason, digest string) (talkoot.Proposal, error) {
 	if !talkoot.ValidPerson(strings.TrimPrefix(by, talkoot.HumanPrefix)) {
 		return talkoot.Proposal{}, fmt.Errorf("talkoot: %q must name a person in 1 to 64 letters, digits, and . _ @ -", by)
 	}
@@ -296,7 +305,13 @@ func (w *Workspace) talkootDecide(ctx context.Context, id, by, pid, decision str
 	if p.Status != talkoot.ProposalPending {
 		return talkoot.Proposal{}, fmt.Errorf("talkoot: proposal %s is already %s", pid, p.Status)
 	}
+	if err := checkGrant(proposalGrant(p, decision), from); err != nil {
+		return talkoot.Proposal{}, err
+	}
 	edit := len(edited) > 0
+	if edit && from.surface != surfaceApp {
+		return talkoot.Proposal{}, errors.New("talkoot: an edit of a proposal's operations comes from the app")
+	}
 	waiting := p
 	resolved := func() {
 		w.talkootEmit(talkootEvent{Talkoot: id, Kind: "inbox", Wire: new(ctrlproto.TalkootInboxResolvedEvent(id, ctrlproto.TalkootCard{
@@ -304,6 +319,7 @@ func (w *Workspace) talkootDecide(ctx context.Context, id, by, pid, decision str
 		}))})
 	}
 	p.DecidedBy, p.DecidedAt, p.Reason = humanBy(by), time.Now(), reason
+	p.DecidedVia, p.DecidedDevice = from.via(), from.device()
 	if decision == ctrlproto.TalkootDecisionDecline {
 		p.Status, p.Problem = talkoot.ProposalDeclined, ""
 		if err := talkoot.SaveProposal(run.dir, p); err != nil {
@@ -329,7 +345,7 @@ func (w *Workspace) talkootDecide(ctx context.Context, id, by, pid, decision str
 		if edit {
 			return talkoot.Proposal{}, errors.New("talkoot: a routine's card takes no edited operations. Decline it with a reason, and the member asks again")
 		}
-		out, err := w.approveRoutine(run, by, digest, p, waiting, refused)
+		out, err := w.approveRoutine(run, by, digest, from, p, waiting, refused)
 		if err == nil {
 			resolved()
 		}
@@ -410,7 +426,7 @@ func (w *Workspace) talkootDecide(ctx context.Context, id, by, pid, decision str
 			return refused(fmt.Errorf("%w; the roster is unchanged", err))
 		}
 	}
-	if _, err := w.applyRosterLocked(ctx, run, by, next, nr, rosterSource{proposal: p.ID, proposer: p.Proposer, edited: edit}); err != nil {
+	if _, err := w.applyRosterLocked(ctx, run, by, next, nr, rosterSource{proposal: p.ID, proposer: p.Proposer, edited: edit, via: from.via(), device: from.device()}); err != nil {
 		if written != "" {
 			if rerr := os.Remove(written); rerr != nil {
 				// ⚠️ The file now holds the name, so the next approval would

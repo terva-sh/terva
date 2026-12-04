@@ -242,8 +242,8 @@ type Capabilities struct {
 	Asks bool
 	// DeviceTrust is true when the connector can prove which device an
 	// answer came from (wire feature "device_trust"). False means that
-	// no answer from this connector ever has VerifiedDevice set. No
-	// caller reads the field yet.
+	// no answer from this connector ever has VerifiedDevice set. A
+	// talkoot bridge poses a grant in chat only when this is true.
 	DeviceTrust bool
 	// Speaker grades the connector's alternate-identity rendering:
 	// SpeakerFull (name + avatar), SpeakerNameOnly, or SpeakerNone —
@@ -377,8 +377,8 @@ type Answer struct {
 	// and this answers which device. 🚨 The zero value is the safe one:
 	// an answer from a connector that cannot prove it, a parsed text
 	// reply, and an older connector all read false. Code that gives
-	// authority on an answer must require true. No caller reads the
-	// field yet.
+	// authority on an answer must require true. The talkoot host does
+	// for a grant (decision 0029 rule 21).
 	VerifiedDevice bool
 }
 

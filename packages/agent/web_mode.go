@@ -184,7 +184,7 @@ func runWebServer(ctx context.Context, args build.Args, version string, ready fu
 		case args.WebChatConnector != "":
 			fmt.Fprintf(os.Stderr, "terva web: talkoot_chat is ignored, because --web-chat-connector already holds the one chat bridge\n")
 		default:
-			opt := workspace.TalkootChatOptions{Brief: tc.Brief, Quiet: tc.Quiet}
+			opt := workspace.TalkootChatOptions{Brief: tc.Brief, Quiet: tc.Quiet, Grants: tc.Grants}
 			if err := ws.AttachTalkootChatWith(tc.Talkoot, tc.Person, tc.Connector, opt); err != nil {
 				fmt.Fprintf(os.Stderr, "terva web: talkoot_chat: %v\n", err)
 			} else {

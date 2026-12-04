@@ -209,6 +209,7 @@ your name.
 | `person` | The name the room records beside your messages from chat. Use the name you use in the app. It holds 1 to 64 letters, digits, and `. _ @ -` |
 | `brief` | Times of day at which the bridge sends the updates it held, such as `["07:30", "19:00"]`. Leave it out, and they go out when you next write |
 | `quiet` | A range in which the bridge stays quiet, such as `"22:00-07:00"`. A range whose two ends are the same time is no quiet hours |
+| `grants` | `true` lets you approve a routine or a roster proposal from the chat, from a device that you verified. Off by default. See [Approve from chat](#approve-from-chat) |
 
 The key starts no bridge while `talkoot_enabled` is off, or when it names no
 talkoot. The daemon says so on standard error when it starts, and the
@@ -262,12 +263,55 @@ question says so. Send `skip` to leave it for the app. A question that gets
 no answer in 30 minutes leaves the chat and stays open in the app. The bridge
 never answers for you.
 
-Chat cannot approve a tool call, a roster proposal, or a kickoff. The chat
-names the card and the member, and you decide in the app. Decision 0029
-permits an approval from chat only from a device you verified, and the bridge
-cannot check that yet.
-
 The bridge forwards text only. It drops an attachment and tells you.
+
+### Approve from chat
+
+An approval of a roster proposal or of a routine is a grant: it gives
+authority. Decision 0029 permits a grant from chat only from a device that
+you verified. The chat poses a proposal card with **Approve** and
+**Decline** only when both of these hold:
+
+- You set `"grants": true` in the `talkoot_chat` key. It is off by default,
+  and a project's configuration cannot set it.
+- The connector can prove which device answered. The Matrix connector can,
+  for a device that your own identity cross-signed.
+
+While grants are on, `/status` in the chat says so, and the bridge's state
+on the control protocol carries `grants`.
+
+- Only the paired account may answer. The host checks the account of each
+  answer where it applies it, and an answer from another account grants
+  nothing, even from a device that its own identity verified.
+- The card in chat shows what the approval applies first: the routine's
+  schedule, each limit that differs from its default, and its command or
+  prompt, or each roster operation and each member that gets more
+  authority. What the member wrote about it comes after, on its own lines,
+  each made one line and cut short. A line break in a prompt shows as ⏎.
+- Chat never cuts what an approval applies, and shows it exactly as it
+  runs, every space included, inside a code block. A card that chat cannot
+  show that way stays in the app:
+  - a command, a schedule, a limit, or an operation value with any
+    character outside printable ASCII. A look-alike such as a fullwidth
+    `＃` or a no-break space shows as one thing and runs as another;
+  - a prompt above 2000 bytes, or with a control or format character;
+  - more than 12 roster operations, or an operation value above 160
+    characters.
+- An approval from a device that the connector did not verify grants
+  nothing. The card waits in the app, and the chat tells you to decide
+  there.
+- A decline gives no authority, so it needs no verified device. It still
+  settles the card, so it needs the buttons. A typed reply does not decline.
+- A device proof counts only on an answer from the buttons.
+- Chat cannot edit a proposal's operations. A proposal that drafts a new
+  persona stays in the app, because chat cannot show the whole file.
+- The room records each grant with where it came from: the app, or the chat
+  and its connector, with the device that the connector verified.
+
+With grants off, or with a connector that cannot prove a device, the chat
+names the card and the member, and you decide in the app. Chat never
+approves a tool call or a kickoff, and a card that waits for quiet hours to
+end gets the same pointer to the app.
 
 ### When the team writes to you
 

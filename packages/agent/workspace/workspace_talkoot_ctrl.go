@@ -245,7 +245,9 @@ func (w *Workspace) TalkootProposals(ctx context.Context, p ctrlproto.TalkootPro
 }
 
 func (w *Workspace) DecideTalkoot(ctx context.Context, p ctrlproto.TalkootDecideParams) (ctrlproto.TalkootProposal, error) {
-	out, err := w.talkootDecide(ctx, p.ID, p.By, p.Proposal, p.Decision, wireOps(p.Ops), p.Reason, p.Digest)
+	// A control protocol client is a terva client: the web app, the
+	// terminal, or the command line.
+	out, err := w.talkootDecideFrom(ctx, grantFromApp, p.ID, p.By, p.Proposal, p.Decision, wireOps(p.Ops), p.Reason, p.Digest)
 	if err != nil {
 		return ctrlproto.TalkootProposal{}, talkootWireErr(err, ctrlproto.CodeBadRequest)
 	}

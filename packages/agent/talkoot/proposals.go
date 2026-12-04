@@ -73,6 +73,11 @@ type Proposal struct {
 	DecidedBy string       `json:"decided_by,omitempty"`
 	DecidedAt time.Time    `json:"decided_at,omitzero"`
 	Reason    string       `json:"reason,omitempty"`
+	// DecidedVia and DecidedDevice say where the decision came from, as a
+	// grant's room line does: GrantViaApp or "chat:" and the connector's
+	// name, and DeviceVerified when a connector proved the device.
+	DecidedVia    string `json:"decided_via,omitempty"`
+	DecidedDevice string `json:"decided_device,omitempty"`
 	// Edited is set when the person approved changed operations, and Applied
 	// holds them. Ops stays what the proposer asked for.
 	Edited  bool `json:"edited,omitempty"`
