@@ -457,6 +457,11 @@ var dispatch = map[Method]handler{
 		return c.SetComposerDraft(ctx, f.Sess, p)
 	}),
 
+	// The session's terva_status report, read with no model call.
+	MethodStatusGet: get(noStatus, func(c StatusController, ctx context.Context, f Frame) (StatusResult, error) {
+		return c.SessionStatus(ctx, f.Sess)
+	}),
+
 	// --------------------------------------------------------------------- archive
 
 	MethodSessionArchive: get(noArchive, func(c SessionArchiveController, ctx context.Context, f Frame) (ArchivedSessionInfo, error) {
@@ -484,21 +489,6 @@ var dispatch = map[Method]handler{
 
 	MethodTimersList: get(noTimers, func(c TimersController, ctx context.Context, f Frame) (TimersResult, error) {
 		return c.TimerList(ctx)
-	}),
-
-	// ------------------------------------------------------------------------ goal
-
-	MethodGoalStart: ask(noGoals, func(c GoalController, ctx context.Context, f Frame, p GoalStartParams) (GoalResult, error) {
-		return c.GoalStart(ctx, f.Sess, p)
-	}),
-	MethodGoalStop: get(noGoals, func(c GoalController, ctx context.Context, f Frame) (GoalResult, error) {
-		return c.GoalStop(ctx, f.Sess)
-	}),
-	MethodGoalResume: get(noGoals, func(c GoalController, ctx context.Context, f Frame) (GoalResult, error) {
-		return c.GoalResume(ctx, f.Sess)
-	}),
-	MethodGoalGet: get(noGoals, func(c GoalController, ctx context.Context, f Frame) (GoalResult, error) {
-		return c.GoalGet(ctx, f.Sess)
 	}),
 
 	// ----------------------------------------------------------------- shared files

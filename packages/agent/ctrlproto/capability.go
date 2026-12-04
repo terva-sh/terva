@@ -59,12 +59,22 @@ var readOnlyMethods = map[Method]bool{
 	MethodSubscribe: true, MethodUnsubscribe: true,
 	MethodSessionsList: true, MethodSessionsArchived: true,
 	MethodUsageGet: true, MethodUsageSnapshot: true, MethodResetsList: true,
+	// terva_status runs in the daemon and reads what the session already
+	// holds. It calls no provider, so a read-only caller may ask for it.
+	//
+	// 🔑 The verb returns the tool's details whole, so every key of those
+	// details is a fact that a read-only caller may see. That holds today:
+	// the session's file path is in sessions.list, the spend is in
+	// usage.get, the loaded extensions are a surface, and what the context
+	// holds is in context.get. A key that a read-only caller must not see
+	// does not belong in the status details, and its reviewer checks it
+	// against this list.
+	MethodStatusGet:  true,
 	MethodContextGet: true, MethodContextNode: true,
 	MethodSurfacesList: true, MethodSurfaceGet: true,
 	MethodFilesList:     true,
 	MethodWorkflowsList: true, MethodWorkflowsGet: true,
 	MethodTimersList:         true,
-	MethodGoalGet:            true,
 	MethodConversationReveal: true, MethodConversationHistory: true,
 	MethodSharedList: true, MethodSharedFetch: true,
 	MethodAuthProviders: true,
@@ -113,9 +123,6 @@ var spendingMethods = map[Method]bool{
 	MethodPrompt:     true, MethodQueue: true, MethodCompact: true,
 	// queue.send starts a turn on an entry that waited, as a prompt does.
 	MethodQueueSend: true,
-	// A goal start or resume queues the goal's message, and the turn it
-	// starts reaches the provider.
-	MethodGoalStart: true, MethodGoalResume: true,
 	MethodTurnSwipe: true, MethodTurnRetry: true, MethodTurnContinue: true,
 	MethodApprove: true, MethodAnswer: true,
 	MethodPostLine: true, MethodDirectTurn: true, MethodTurnAdvance: true,
@@ -188,8 +195,6 @@ var writeOnlyMethods = map[Method]bool{
 	MethodModelAdd: true, MethodModelHide: true, MethodModelTiersSet: true,
 	MethodModelTiersReset: true, MethodSessionSetComposer: true,
 	MethodCancel: true, MethodClear: true, MethodQueueSet: true,
-	// A stop ends the goal and cancels its turn, as cancel does.
-	MethodGoalStop:    true,
 	MethodMessageEdit: true, MethodMessageDelete: true,
 	// Write rather than spend: it ARMS the next request with a command's output
 	// and reaches no provider itself. The prompt that carries it is the verb

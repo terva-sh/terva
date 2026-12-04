@@ -169,6 +169,7 @@ var (
 	noDirect       = plain("directed authorship is not available here")
 	noDraft        = plain("draft sessions are not available here")
 	noSessionState = plain("session state is not available here")
+	noStatus       = plain("the session status is not available here")
 	noNote         = plain("the author's note is not available here")
 	noShellResult  = plain("shell results are not available here")
 	noUser         = plain("the user persona is not available here")
@@ -179,7 +180,6 @@ var (
 	noArchive      = plain("session archiving is not available here")
 	noWorkflows    = plain("workflow runs are not available here")
 	noTimers       = plain("this host runs no timer service")
-	noGoals        = plain("this host runs no goal driver")
 	noTalkoot      = plain("talkoots are not available here")
 	// Localized rather than plain(): the TUI's /shared dialog reaches this
 	// through the in-process carrier and through `terva attach`, so a user can

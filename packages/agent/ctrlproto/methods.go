@@ -64,16 +64,19 @@ const (
 	// session_state.go for why there is no sessions.set_state.
 	MethodSessionSetComposer Method = "sessions.set_composer" // params ComposerDraft (sess in frame)
 	MethodUsageGet           Method = "usage.get"             // result UsageResult (sess in frame)
-	MethodUsageSnapshot      Method = "usage.snapshot"        // params UsageSnapshotParams, result UsageSnapshotResult (sess in frame)
-	MethodResetsList         Method = "usage.resets.list"     // result ResetsListResult (sess in frame); read-only
-	MethodContextGet         Method = "context.get"           // result ContextResult (sess in frame)
-	MethodContextNode        Method = "context.node"          // params ContextNodeParams, result ContextNodeResult (sess in frame)
-	MethodSurfacesList       Method = "surfaces.list"         // result SurfacesResult (sess in frame)
-	MethodSurfaceGet         Method = "surface.get"           // params SurfaceGetParams, result SurfaceResult
-	MethodSurfaceAction      Method = "surface.action"        // params SurfaceActionParams (sess in frame)
-	MethodToolsDisplay       Method = "tools.display"         // result ToolsDisplayResult (sess in frame); read-only
-	MethodI18nCatalog        Method = "i18n.catalog"          // params I18nCatalogParams, result I18nCatalogResult (session-independent)
-	MethodFilesList          Method = "files.list"            // params FilesListParams, result FilesListResult (session-independent)
+	// MethodStatusGet runs sess's terva_status tool with no model call and
+	// returns its text and its details. Read-only. See status.go.
+	MethodStatusGet     Method = "status.get"        // result StatusResult (sess in frame); served by an optional StatusController
+	MethodUsageSnapshot Method = "usage.snapshot"    // params UsageSnapshotParams, result UsageSnapshotResult (sess in frame)
+	MethodResetsList    Method = "usage.resets.list" // result ResetsListResult (sess in frame); read-only
+	MethodContextGet    Method = "context.get"       // result ContextResult (sess in frame)
+	MethodContextNode   Method = "context.node"      // params ContextNodeParams, result ContextNodeResult (sess in frame)
+	MethodSurfacesList  Method = "surfaces.list"     // result SurfacesResult (sess in frame)
+	MethodSurfaceGet    Method = "surface.get"       // params SurfaceGetParams, result SurfaceResult
+	MethodSurfaceAction Method = "surface.action"    // params SurfaceActionParams (sess in frame)
+	MethodToolsDisplay  Method = "tools.display"     // result ToolsDisplayResult (sess in frame); read-only
+	MethodI18nCatalog   Method = "i18n.catalog"      // params I18nCatalogParams, result I18nCatalogResult (session-independent)
+	MethodFilesList     Method = "files.list"        // params FilesListParams, result FilesListResult (session-independent)
 
 	// The workflow dashboard (optional; served only by a WorkflowsController).
 	// Read-only and session-independent: a run is a workspace artifact, not a
@@ -86,13 +89,6 @@ const (
 	// Read-only: an owner inside the daemon sets and cancels its timers, and
 	// this shows a person what the daemon will do by itself. See timers.go.
 	MethodTimersList Method = "timers.list" // result TimersResult; read-only
-
-	// A session's goal (optional; served only by a GoalController). Start and
-	// resume spend as a prompt does, because each queues a turn. See goal.go.
-	MethodGoalStart  Method = "goal.start"  // params GoalStartParams, result GoalResult
-	MethodGoalStop   Method = "goal.stop"   // no params, result GoalResult
-	MethodGoalResume Method = "goal.resume" // no params, result GoalResult
-	MethodGoalGet    Method = "goal.get"    // no params, result GoalResult; read-only
 
 	// The files this session's agent handed to the user with share_file
 	// (optional; served only by a SharedFilesController). Read-only, and in the
@@ -474,14 +470,13 @@ func (m Method) Group() Group {
 	case MethodSessionsList, MethodSessionCreate, MethodSessionResume, MethodSessionFork,
 		MethodSessionRename, MethodSessionGenerateTitle, MethodSessionDelete, MethodSessionDiscardDraft,
 		MethodSessionState, MethodSessionSetComposer,
-		MethodSessionArchive, MethodSessionsArchived, MethodSessionRestore, MethodUsageGet, MethodUsageSnapshot, MethodResetsList, MethodContextGet,
+		MethodSessionArchive, MethodSessionsArchived, MethodSessionRestore, MethodUsageGet, MethodStatusGet, MethodUsageSnapshot, MethodResetsList, MethodContextGet,
 		MethodContextNode, MethodSurfacesList, MethodSurfaceGet, MethodSurfaceAction, MethodToolsDisplay, MethodI18nCatalog,
 		MethodFilesList, MethodAuthProviders, MethodConversationReveal, MethodConversationHistory,
 		MethodSideChatOpen, MethodSideChatAsk, MethodSideChatClose, MethodSuggestReply, MethodSuggestNextStep, MethodSessionsDoctor,
 		MethodSessionsNextScene, MethodSessionsRealize, MethodSessionsExport,
 		MethodWorkflowsList, MethodWorkflowsGet,
 		MethodTimersList,
-		MethodGoalStart, MethodGoalStop, MethodGoalResume, MethodGoalGet,
 		MethodSharedList, MethodSharedFetch:
 		return GroupSession
 	case MethodModelsList, MethodModelSwitch, MethodModelFavorite, MethodModelHide, MethodModelSetDefault, MethodSessionReasoning,

@@ -44,10 +44,6 @@ conversation.history	session
 conversation.reveal	session
 direct.turn	conversation
 files.list	session
-goal.get	session
-goal.resume	session
-goal.start	session
-goal.stop	session
 i18n.catalog	session
 message.delete	conversation
 message.edit	conversation
@@ -110,6 +106,7 @@ shell.result	conversation
 sidechat.ask	session
 sidechat.close	session
 sidechat.open	session
+status.get	session
 subscribe	conversation
 suggest.next_step	session
 suggest.reply	session

@@ -68,6 +68,24 @@ type StatusTool struct {
 	// default that no spawn would use. Nil wherever swarm_spawn is not wired.
 	SwarmDefaultTier func() string
 
+	// TierProviders are the providers other than the host's that a rung of
+	// the host's ladder names, and empty when none does. Set by the build
+	// beside the tool. Shown whether auto-swarm is on or not, because the
+	// classifier, the groomer, a talkoot, a workflow and raati read the same
+	// ladder and can send content there with auto-swarm off.
+	TierProviders []string
+
+	// SwarmPosture is the swarm posture that the session's prompt holds:
+	// "orchestrator", or empty for the parallel default and for a session with
+	// no swarm addendum. The build sets it from the prompt, so a config change
+	// that applies only to new sessions does not move it.
+	SwarmPosture string
+
+	// SwarmStepUp reports that swarm_step_up is on: a sub-agent that fails
+	// moves to the next rung of its ladder, once. Set by the build from the
+	// effective config, which the step reads too.
+	SwarmStepUp bool
+
 	// Advisor is the route of the session's advisor tool, and the zero value
 	// when the session has none. The build sets it beside the tool, so the
 	// report names an advisor exactly when a call can reach one.
@@ -360,6 +378,20 @@ func (t *StatusTool) Execute(ctx context.Context, _ json.RawMessage, _ func(stri
 	if defaultTier != "" {
 		fmt.Fprintf(&sb, "swarm default tier: %s (a swarm_spawn call with no tier uses it; tier host gives the host model)\n", defaultTier)
 	}
+	// A rung on another provider changes where the workspace goes, so the
+	// report names that provider.
+	if len(t.TierProviders) > 0 {
+		fmt.Fprintf(&sb, "swarm tiers on another provider: %s (a sub-agent or a check on such a rung sends its task and files there)\n", strings.Join(t.TierProviders, ", "))
+	}
+	// The posture, while it is orchestrator. A person who reads an odd
+	// transcript learns here why the host handed its work to sub-agents.
+	if t.SwarmPosture != "" {
+		fmt.Fprintf(&sb, "swarm posture: %s (the system prompt tells you to hand routine work to sub-agents)\n", t.SwarmPosture)
+	}
+	// A step raises what a sub-agent costs, so the report says it is on.
+	if t.SwarmStepUp {
+		sb.WriteString("swarm step-up: on (a sub-agent that fails moves to the next rung of its ladder, once)\n")
+	}
 
 	// One read of the swarm for the two figures below. A program that waits
 	// for a session to settle reads them as a pair, and two reads could
@@ -430,6 +462,13 @@ func (t *StatusTool) Execute(ctx context.Context, _ json.RawMessage, _ func(stri
 			// when no default applies, so a program that compares it with a
 			// setting can tell "none" from a binary that does not know the key.
 			"swarm_default_tier": defaultTier,
+			// Always present, and empty when no rung names another provider.
+			"tier_providers": nonNilStrings(t.TierProviders),
+			// The posture the prompt holds. Always present, and empty for the
+			// parallel default, for the reason swarm_default_tier gives.
+			"swarm_posture": t.SwarmPosture,
+			// Always present, and false while the step-up is off.
+			"swarm_step_up": t.SwarmStepUp,
 			// Unclipped, unlike the text line: a session record is read by
 			// tools, and the reason to persist this at all is so a claim made
 			// during the session can be checked against what was loaded.
@@ -511,4 +550,13 @@ func fmtTokens(n int) string {
 	default:
 		return fmt.Sprintf("%d", n)
 	}
+}
+
+// nonNilStrings returns s, or an empty list for nil, so a details key reads as
+// [] and not as null.
+func nonNilStrings(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

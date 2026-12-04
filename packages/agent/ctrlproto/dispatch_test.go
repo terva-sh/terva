@@ -202,6 +202,12 @@ func (r *recorder) SessionState(_ context.Context, sess string) (SessionStateRes
 	r.note("SessionState", sess, nil)
 	return SessionStateResult{}, nil
 }
+
+// --- StatusController ---
+func (r *recorder) SessionStatus(_ context.Context, sess string) (StatusResult, error) {
+	r.note("SessionStatus", sess, nil)
+	return StatusResult{}, nil
+}
 func (r *recorder) SetComposerDraft(_ context.Context, sess string, p ComposerDraft) error {
 	r.note("SetComposerDraft", sess, p)
 	return nil
@@ -265,24 +271,6 @@ func (r *recorder) RestoreSession(_ context.Context, p RestoreSessionParams) (Se
 func (r *recorder) TimerList(_ context.Context) (TimersResult, error) {
 	r.note("TimerList", "", nil)
 	return TimersResult{}, nil
-}
-
-// --- GoalController ---
-func (r *recorder) GoalStart(_ context.Context, sess string, p GoalStartParams) (GoalResult, error) {
-	r.note("GoalStart", sess, p)
-	return GoalResult{}, nil
-}
-func (r *recorder) GoalStop(_ context.Context, sess string) (GoalResult, error) {
-	r.note("GoalStop", sess, nil)
-	return GoalResult{}, nil
-}
-func (r *recorder) GoalResume(_ context.Context, sess string) (GoalResult, error) {
-	r.note("GoalResume", sess, nil)
-	return GoalResult{}, nil
-}
-func (r *recorder) GoalGet(_ context.Context, sess string) (GoalResult, error) {
-	r.note("GoalGet", sess, nil)
-	return GoalResult{}, nil
 }
 
 // --- WorkflowsController ---
@@ -817,10 +805,6 @@ func dispatchCases() []dispatchCase {
 		{MethodWorkflowsGet, WorkflowGetParams{ID: "wf_abc123"}, "WorkflowRun", WorkflowGetParams{ID: "wf_abc123"}},
 
 		{MethodTimersList, nil, "TimerList", nil},
-		{MethodGoalStart, GoalStartParams{Objective: "ship it", Check: "@ci", MaxTime: "4h"}, "GoalStart", GoalStartParams{Objective: "ship it", Check: "@ci", MaxTime: "4h"}},
-		{MethodGoalStop, nil, "GoalStop", nil},
-		{MethodGoalResume, nil, "GoalResume", nil},
-		{MethodGoalGet, nil, "GoalGet", nil},
 
 		// --- talkoot: eight verbs on one controller, and the id rides params
 		// rather than the frame's sess. The four pairs with the same shape are
@@ -864,6 +848,7 @@ func dispatchCases() []dispatchCase {
 
 		// --- session state: a whole-document read, a tenant-scoped write ---
 		{MethodSessionState, nil, "SessionState", nil},
+		{MethodStatusGet, nil, "SessionStatus", nil},
 		{
 			MethodSessionSetComposer,
 			ComposerDraft{Text: "the half-typed line", Source: ComposerSourceSuggestion},

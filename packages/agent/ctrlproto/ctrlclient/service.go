@@ -186,6 +186,16 @@ func (s *Service) SetComposerDraft(ctx context.Context, sess string, p ctrlproto
 	return s.c.Call(ctx, sess, ctrlproto.MethodSessionSetComposer, p, nil)
 }
 
+var _ ctrlproto.StatusController = (*Service)(nil)
+
+// SessionStatus forwards status.get. A program that drives a daemon with no
+// person attached reads the session's own report through it.
+func (s *Service) SessionStatus(ctx context.Context, sess string) (ctrlproto.StatusResult, error) {
+	var r ctrlproto.StatusResult
+	err := s.c.Call(ctx, sess, ctrlproto.MethodStatusGet, nil, &r)
+	return r, err
+}
+
 var _ ctrlproto.WorkflowsController = (*Service)(nil)
 
 // The workflow dashboard, read-only. Session-independent: a run belongs to the
@@ -211,34 +221,6 @@ var _ ctrlproto.TimersController = (*Service)(nil)
 func (s *Service) TimerList(ctx context.Context) (ctrlproto.TimersResult, error) {
 	var r ctrlproto.TimersResult
 	err := s.c.Call(ctx, "", ctrlproto.MethodTimersList, nil, &r)
-	return r, err
-}
-
-var _ ctrlproto.GoalController = (*Service)(nil)
-
-// The goal verbs act on the session they name.
-
-func (s *Service) GoalStart(ctx context.Context, sess string, p ctrlproto.GoalStartParams) (ctrlproto.GoalResult, error) {
-	var r ctrlproto.GoalResult
-	err := s.c.Call(ctx, sess, ctrlproto.MethodGoalStart, p, &r)
-	return r, err
-}
-
-func (s *Service) GoalStop(ctx context.Context, sess string) (ctrlproto.GoalResult, error) {
-	var r ctrlproto.GoalResult
-	err := s.c.Call(ctx, sess, ctrlproto.MethodGoalStop, nil, &r)
-	return r, err
-}
-
-func (s *Service) GoalResume(ctx context.Context, sess string) (ctrlproto.GoalResult, error) {
-	var r ctrlproto.GoalResult
-	err := s.c.Call(ctx, sess, ctrlproto.MethodGoalResume, nil, &r)
-	return r, err
-}
-
-func (s *Service) GoalGet(ctx context.Context, sess string) (ctrlproto.GoalResult, error) {
-	var r ctrlproto.GoalResult
-	err := s.c.Call(ctx, sess, ctrlproto.MethodGoalGet, nil, &r)
 	return r, err
 }
 

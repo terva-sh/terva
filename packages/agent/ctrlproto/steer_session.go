@@ -36,6 +36,7 @@ var frameSessionMethods = map[Method]bool{
 	MethodSessionResume: true, MethodSessionFork: true, MethodSessionRename: true,
 	MethodSessionGenerateTitle: true, MethodSessionDelete: true,
 	MethodUsageGet: true, MethodUsageSnapshot: true, MethodResetsList: true, MethodResetsConsume: true,
+	MethodStatusGet:    true,
 	MethodSideChatOpen: true, MethodSideChatAsk: true, MethodSideChatClose: true,
 	MethodContextGet: true, MethodContextNode: true,
 	MethodConversationReveal: true, MethodConversationHistory: true,
@@ -52,7 +53,6 @@ var frameSessionMethods = map[Method]bool{
 	MethodWorldLorePut: true, MethodWorldLoreDelete: true, MethodWorldSet: true, MethodWorldsSave: true,
 	MethodTurnAdvance: true, MethodDirectTurn: true, MethodPostLine: true,
 	MethodVariantsPrune: true, MethodVariantsDrop: true,
-	MethodGoalStart: true, MethodGoalStop: true, MethodGoalResume: true, MethodGoalGet: true,
 }
 
 // paramSessionMethods name their target session in their params, and each
