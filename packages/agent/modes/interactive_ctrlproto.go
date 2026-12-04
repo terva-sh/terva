@@ -967,16 +967,12 @@ func (i *Interactive) refreshCarrierApprovalMode() {
 		changed := false
 		// The advisor item is present only while the session holds the tool,
 		// so an absent item must clear the badge.
-		advisor, tierProviders, posture := "", "", ""
+		advisor := ""
 		i.mu.Lock()
 		for _, it := range sf.Settings.Items {
 			switch it.Key {
 			case "advisor":
 				advisor = it.Value
-			case "tier_providers":
-				tierProviders = it.Value
-			case "swarm_posture":
-				posture = it.Value
 			case "approval":
 				changed = changed || i.carrierApprovalMode != it.Value
 				i.carrierApprovalMode = it.Value
@@ -1000,10 +996,8 @@ func (i *Interactive) refreshCarrierApprovalMode() {
 				i.shellResultContext = it.Value == "true"
 			}
 		}
-		changed = changed || i.carrierAdvisor != advisor || i.carrierTierProviders != tierProviders || i.carrierSwarmPosture != posture
+		changed = changed || i.carrierAdvisor != advisor
 		i.carrierAdvisor = advisor
-		i.carrierTierProviders = tierProviders
-		i.carrierSwarmPosture = posture
 		i.mu.Unlock()
 		if changed {
 			i.invalidate()

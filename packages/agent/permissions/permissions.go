@@ -92,6 +92,15 @@ var readOnly = map[string]bool{
 	// learned, in the mode meant for investigation, loses exactly the findings
 	// that mode exists to produce.
 	"memory": true,
+	// watchers lists and cancels this session's own watchers. A cancel only
+	// takes authority away, and the records live under $TERVA_HOME, never in
+	// the workspace. So it runs unasked and stays in plan mode, where a
+	// session that waits on nothing should still be able to stop a check.
+	"watchers": true,
+	// goal records the model's report on the session's goal: done, blocked
+	// or wait. It touches no file and grants no authority, so it runs unasked
+	// and stays in plan mode, where a goal's turns still need to report.
+	"goal": true,
 	// activate_tools only changes which tool schemas are advertised this session
 	// (lazy tool visibility, retro H2·b) — visibility, never authority — so it
 	// auto-admits without a confirm, like session_inspect. Each tool it reveals
@@ -174,6 +183,18 @@ var interactive = map[string]bool{
 	"ask_user_question": true,
 }
 
+// personal names tools whose every call a person answers
+// (permission.PermissionPolicy.Personal): no session grant and no classifier
+// answers for the person.
+//
+// watch is outside the first-party trusted set, so workspace mode asks for
+// it as it asks for a foreign tool, and plan refuses it. A watcher runs a
+// command on a timer and starts turns that no person typed, so each one is a
+// new grant of authority (TKT-01M8JK186).
+var personal = map[string]bool{
+	"watch": true,
+}
+
 // planKeeps names side-effecting tools that plan mode still permits. A
 // talkoot member in plan posture only plans, and its plan reaches the team as
 // an envelope: without these tools it could not reply at all. They are not
@@ -206,6 +227,11 @@ var planKeeps = map[string]bool{
 	// person's approval stores the routine, so a planning member may ask.
 	// memberAskKeeps gives ask and auto-edit the same answer for it.
 	"talkoot_routine": true,
+	// advisor changes nothing in the workspace or outside it, which is the
+	// promise of plan mode, and a plan is where advice is worth the most. It
+	// sends the conversation to the provider the person named for that, and
+	// advisor.max_uses bounds it. A deny or ask rule still stops it.
+	"advisor": true,
 }
 
 // builtin names the first-party tools workspace mode trusts (alongside
@@ -250,6 +276,8 @@ var builtin = map[string]bool{
 	"talkoot_workspace":  true,
 	"talkoot_wake":       true,
 	"talkoot_routine":    true,
+	"watchers":           true,
+	"goal":               true,
 	"share_file":         true,
 	"ask_user_question":  true,
 	"worktree_list":      true,
@@ -285,6 +313,12 @@ var builtin = map[string]bool{
 	"world_reveal":  true,
 	"actor_spawn":   true,
 	"raati_convene": true,
+	// advisor sends the conversation to the model the person named in the
+	// user file, and it changes nothing. Naming that model was the consent,
+	// and advisor.max_uses bounds the calls of each turn, so workspace mode
+	// does not ask. It is not read-only: ask and auto-edit ask for it, as
+	// they ask for every call that leaves the machine (TKT-01M8K145G).
+	"advisor": true,
 }
 
 // Inputs is everything the permission resolvers read out of Args: seven
@@ -1142,6 +1176,7 @@ func NewPolicy(mode permission.ApprovalMode, rules []permission.PermissionRule) 
 		Builtin:          BuiltinSet(),
 		Interactive:      InteractiveSet(),
 		PlanKeeps:        maps.Clone(planKeeps),
+		Personal:         maps.Clone(personal),
 		DecomposeCommand: decomposeBashForPolicy,
 	}
 }

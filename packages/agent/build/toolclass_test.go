@@ -30,6 +30,7 @@ var registeredElsewhere = map[string]string{
 	"task_archive":   "Resolve's task-tool block",
 	"activate_tools": "Resolve, iff LazyTools",
 	"deliver_result": "Resolve, swarm children carrying a deliverable schema",
+	"advisor":        "Resolve, iff the user file names an advisor model that resolves with a credential, in a host session",
 	"generate_image": "BuildToolRegistry, gated on a configured imagegen backend",
 	// The workspace host's injectExtraTools set (workspace_session.go) — the
 	// only registrant of all of these.
@@ -37,6 +38,7 @@ var registeredElsewhere = map[string]string{
 	"actor_spawn":        "workspace injectExtraTools (play sessions)",
 	"raati_convene":      "workspace injectExtraTools",
 	"world_note":         "workspace injectExtraTools (--play only)",
+	"goal":               "workspace injectExtraTools (while a goal runs)",
 	"world_reveal":       "workspace injectExtraTools (--play only)",
 	"terva_restart":      "workspace injectExtraTools, iff relaunch enabled",
 	"terva_arm_restart":  "workspace injectExtraTools, iff relaunch enabled",
@@ -55,6 +57,8 @@ var registeredElsewhere = map[string]string{
 	"talkoot_wake":       "workspace injectExtraTools, iff the session holds a talkoot seat and talkoot_wakes turns wakes on",
 	"talkoot_routine":    "workspace injectExtraTools, iff the session holds a talkoot seat and talkoot_routines turns routines on",
 	"share_file":         "workspace injectExtraTools — every session the workspace host serves",
+	"watch":              "workspace injectExtraTools, iff session_watchers turns watchers on and the session holds no talkoot seat",
+	"watchers":           "workspace injectExtraTools, iff session_watchers turns watchers on and the session holds no talkoot seat",
 }
 
 // outsideTrustedOrigin is the first-party set deliberately absent from
@@ -66,6 +70,7 @@ var outsideTrustedOrigin = map[string]string{
 	"generate_image":    "decided: model-initiated spend against the imagegen backend with no natural bound — the prompt is the budget; a user who wants it quiet has 'always allow'",
 	"terva_restart":     "decided: restarting the process always deserves a human speed bump",
 	"terva_arm_restart": "decided: arming a restart is the same act, delayed",
+	"watch":             "decided (TKT-01M8JK186): a watcher runs a command on a timer and starts turns that no person typed, so every call asks; it is personal, so no session grant or classifier answers it either",
 }
 
 func toolUniverse(t *testing.T) map[string]bool {

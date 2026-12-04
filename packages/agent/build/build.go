@@ -12,8 +12,6 @@ import (
 	tervadocs "terva.sh/terva"
 	tervaexamples "terva.sh/terva/examples"
 	"terva.sh/terva/packages/agent/config"
-	"terva.sh/terva/packages/agent/extensions"
-	"terva.sh/terva/packages/agent/hooks"
 	"terva.sh/terva/packages/agent/imagegen"
 	"terva.sh/terva/packages/agent/lore"
 	"terva.sh/terva/packages/agent/mcpbridge"
@@ -311,8 +309,8 @@ func (r *Resolved) AdoptReadOnlySet(s *core.ReadOnlySet) {
 
 // PublishTools binds instance-local dispatchers before publishing the registry
 // and its classification together. The caller must finish assembly first.
-func (r *Resolved) PublishTools(ag *core.Agent, hookEng *hooks.Engine, gate *permission.ConfirmGate, extMgr *extensions.Manager, rungs ...Rung) bool {
-	wireScriptingRegistry(ag, hookEng, gate, extMgr, r.ToolRegistry, r.readOnlySet, rungs...)
+func (r *Resolved) PublishTools(ag *core.Agent, gate *permission.ConfirmGate) bool {
+	wireScriptingRegistry(ag, gate, r.ToolRegistry, r.readOnlySet)
 	return ag.SetToolsWithReadOnly(r.ToolRegistry, r.readOnlySet)
 }
 
@@ -1357,14 +1355,7 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 	// both are on, so a session can keep the tool without the nudge.
 	if HasBaseWorkspaceTools(args) && config.AutoSwarmEnabled() && config.AutoSwarmNudgeEnabled() {
 		logPersonaRosterTripwire()
-		source := SourceAutoSwarm
-		switch config.SwarmPosture() {
-		case config.SwarmPostureOrchestrator:
-			source = SourceAutoSwarmOrchestrator
-		case config.SwarmPostureDelegate:
-			source = SourceAutoSwarmDelegate
-		}
-		append_ = append(append_, PromptSegment{Source: source, Text: autoSwarmAddendum()})
+		append_ = append(append_, PromptSegment{Source: SourceAutoSwarm, Text: autoSwarmAddendum()})
 	}
 	// Where the sub-agents' files land. Gated on the swarm TOOL (Toggle 1), not
 	// on the nudge: this is not a disposition the user can find pushy, it is a
@@ -1631,19 +1622,6 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 
 	max := args.MaxSteps // 0 = unlimited
 
-	// The status tool reports the posture that this prompt holds. It is set
-	// here, beside the prompt, so every front end reports it, and so a config
-	// change after the build cannot make the report and the prompt disagree.
-	// It also names the providers that a rung of this host's ladder puts work
-	// on, from the user layer the ladder is read from.
-	if st, ok := reg["terva_status"].(*tools.StatusTool); ok {
-		st.SwarmPosture = SessionSwarmPosture(sysSegs)
-		st.SwarmStepUp = eff.Config.SwarmStepUp
-		if uc, uerr := config.LoadConfig(); uerr == nil {
-			st.TierProviders = tools.TierProviders(provName, SwarmTierMap(uc.SwarmTiers))
-		}
-	}
-
 	return Resolved{
 		Provider:                 provName,
 		Model:                    model,
@@ -1890,7 +1868,7 @@ func (r Resolved) dispatchClient() provider.Client {
 // stale token so the request surfaces a clear provider 401 rather than a bare
 // refresh error (the prior wrapper's behavior).
 
-// UseSandbox replaces the sandbox pointer that every sandboxed tool in r's
+// UseSandbox replaces the sandbox pointer that every tool in r's
 // registry references. Used to keep the /jail state stable across
 // agent rebuilds (e.g. /login, /model switching providers).
 func (r *Resolved) UseSandbox(s *tools.Sandbox) {
@@ -1898,10 +1876,22 @@ func (r *Resolved) UseSandbox(s *tools.Sandbox) {
 		return
 	}
 	r.Sandbox = s
-	for _, t := range r.ToolRegistry {
-		if b, ok := t.(tools.SandboxBinder); ok {
-			b.SetSandbox(s)
+	for name, t := range r.ToolRegistry {
+		switch v := t.(type) {
+		case *tools.ReadTool:
+			v.Sandbox = s
+		case *tools.WriteTool:
+			v.Sandbox = s
+		case *tools.EditTool:
+			v.Sandbox = s
+		case *tools.BashTool:
+			v.Sandbox = s
+		case *tools.GrepTool:
+			v.Sandbox = s
+		case *tools.GlobTool:
+			v.Sandbox = s
 		}
+		_ = name
 	}
 }
 
@@ -2544,27 +2534,15 @@ func BuildToolRegistry(args Args, approval permission.ApprovalMode, cwd string, 
 	}
 	// Recognized built-in tool names, captured BEFORE the plan-mode prune below
 	// so a --tools entry for a tool that plan mode legitimately drops (write,
-	// bash, …) isn't mistaken for a typo. Stage-2 tools registered by Resolve
-	// after this --tools filter (skill, activate_tools, advisor, deliver_result,
-	// and the task board tools) count as recognized here too. Backs the
-	// unknown-name warning at the bottom.
-	stage2Builtins := []string{
-		"skill",
-		"activate_tools",
-		tools.AdvisorToolName,
-		"deliver_result",
-		"task_list",
-		"task_create",
-		"task_update",
-		"task_archive",
-	}
-	recognized := make(map[string]bool, len(all)+len(stage2Builtins))
+	// bash, …) isn't mistaken for a typo. skill and activate_tools are added to
+	// the registry by the caller after this --tools filter, so they count as
+	// recognized here too. Backs the unknown-name warning at the bottom.
+	recognized := make(map[string]bool, len(all)+2)
 	for name := range all {
 		recognized[name] = true
 	}
-	for _, name := range stage2Builtins {
-		recognized[name] = true
-	}
+	recognized["skill"] = true
+	recognized["activate_tools"] = true
 	// Plan mode promises read-only: mutating tools don't enter the
 	// registry at all (the model shouldn't even see them), with the
 	// confirm gate as the backstop for anything that arrives later.

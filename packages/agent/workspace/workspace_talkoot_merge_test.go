@@ -352,6 +352,14 @@ func TestEachFirstPartyToolHasAPlaceInTheMergeRule(t *testing.T) {
 		"talkoot_send", "talkoot_handoff", "talkoot_roster", "talkoot_teams", "talkoot_templates",
 		"talkoot_draft", "talkoot_note_write", "talkoot_note_read", "talkoot_propose",
 		"talkoot_workspace", "talkoot_wake", "talkoot_routine",
+		// watchers lists and cancels watchers. It runs no command. The watch
+		// tool is not first-party trusted, so the guard reads it.
+		"watchers",
+		// goal records the model's report on its goal. It runs no command.
+		// The check that a wait leads to is a person's command, and it runs
+		// through the session's own bash tool and gate. A talkoot member
+		// cannot have a goal at all (goalAttended).
+		"goal",
 		// A worktree is another directory of the same repository. The tools
 		// make one and give it back, and they push nothing.
 		"worktree_list", "worktree_create", "worktree_claim", "worktree_release", "worktree_remove",
@@ -368,6 +376,13 @@ func TestEachFirstPartyToolHasAPlaceInTheMergeRule(t *testing.T) {
 		// (UnattendedChildRungs). The tool refuses a backend in such a
 		// turn, because an external worker has no terva gate.
 		"swarm_spawn",
+		// One call makes one request to a model with no tools, and the
+		// answer comes back as text. It runs no command and reaches no
+		// forge. It does send the conversation to the provider that the
+		// person named, in an unattended turn too, as each request of the
+		// host model does. An agent wrote this entry, and the pull request
+		// asks a person to confirm it.
+		"advisor",
 	}
 	for _, name := range permissions.BuiltinNames() {
 		if name != "bash" && !slices.Contains(inert, name) {

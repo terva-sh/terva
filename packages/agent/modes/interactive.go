@@ -896,14 +896,6 @@ type Interactive struct {
 	// status-bar badge, as "provider model", from the same settings surface.
 	// Empty while the session holds no advisor tool. Guarded by mu.
 	carrierAdvisor string
-	// carrierTierProviders mirrors the tier_providers item of the daemon's
-	// settings surface, and is empty while no rung names another provider.
-	// Guarded by mu.
-	carrierTierProviders string
-	// carrierSwarmPosture mirrors the session's swarm posture from the
-	// daemon's settings surface while it is orchestrator, and is empty
-	// otherwise. Guarded by mu.
-	carrierSwarmPosture string
 
 	// shellResultContext caches the daemon's shell_result_context engine feature
 	// (default OFF), refreshed alongside the approval mode above. Read before a

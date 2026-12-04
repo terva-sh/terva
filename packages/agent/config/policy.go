@@ -55,37 +55,6 @@ func SwarmDefaultTier() string {
 	return strings.ToLower(strings.TrimSpace(cfg.SwarmDefaultTier))
 }
 
-// The values of swarm_posture.
-const (
-	SwarmPostureParallel     = "parallel"
-	SwarmPostureOrchestrator = "orchestrator"
-	SwarmPostureDelegate     = "delegate"
-)
-
-// DelegatePostureActive reports whether a new session's prompt would hold
-// the delegate text: the posture is delegate, and auto_swarm_enabled and
-// auto_swarm_nudge are both on. A report of the cheap fallback reads this,
-// and not the posture alone, because a session with the nudge off holds no
-// posture and so takes no fallback.
-func DelegatePostureActive() bool {
-	return AutoSwarmEnabled() && AutoSwarmNudgeEnabled() && SwarmPosture() == SwarmPostureDelegate
-}
-
-// SwarmPosture reads the user's swarm_posture. Any value other than
-// orchestrator or delegate, the key's absence included, is the parallel
-// default, so a typing mistake keeps the text that every session runs on today.
-func SwarmPosture() string {
-	cfg, err := LoadConfig()
-	if err != nil {
-		return SwarmPostureParallel
-	}
-	switch p := strings.ToLower(strings.TrimSpace(cfg.SwarmPosture)); p {
-	case SwarmPostureOrchestrator, SwarmPostureDelegate:
-		return p
-	}
-	return SwarmPostureParallel
-}
-
 // The defaults and the tops of the advisor's two bounds. The tops stop a
 // typing mistake from turning a bound into no bound.
 const (

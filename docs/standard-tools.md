@@ -509,7 +509,7 @@ conditional tools, though, and the rest are tabled further down.
 
 | Tool | Injected when | Authority | Skin |
 |---|---|---|---|
-| `swarm_spawn` | auto-swarm on (coding sessions only) | process execution | fire-and-forget parallel coding sub-agents; a `tier` picks a cheaper model, never stronger than the host. An optional `deliverable_schema` (JSON Schema, object at the top level) demands a structured report back, and an optional `targets` list fans one task template out to one sub-agent for each target, see below. See [tui.md](tui.md) (auto-swarm). |
+| `swarm_spawn` | auto-swarm on (coding sessions only) | process execution | fire-and-forget parallel coding sub-agents; a `tier` picks a cheaper model, never stronger than the host. An optional `deliverable_schema` (JSON Schema, object at the top level) demands a structured report back, see below. See [tui.md](tui.md) (auto-swarm). |
 | `actor_spawn` | `--play` with a declared cast | process execution | synchronous "director voices an actor", hands the actor a situation, waits, returns its line. Cast is closed and named; the model dispatches by name, never a path. See [personas.md](personas.md#cast-and-actor-dispatch). |
 
 Because they wrap the same engine they share its lifecycle, session
@@ -533,20 +533,6 @@ text and report via a fenced ` ```json ` block instead; the supervisor
 re-validates either route when the task ends and surfaces the parsed
 deliverable, or its absence with the reason, on the task record and in the
 auto-swarm recap. See [tui.md](tui.md) (auto-swarm) for the operator's view.
-
-**Fan-out** (`targets`): a `swarm_spawn` call can carry a `targets` list of 1
-to 8 items and a task that holds `{target}`. The tool starts one sub-agent for
-each target, with `{target}` in the task replaced by that target. Each child is
-an ordinary spawn with the call's tier, persona, and `deliverable_schema`, so
-the reports come back in one shape and the host writes one brief instead of
-many. The tool refuses the call before any spawn when the task has no
-`{target}`, when the list holds more than 8 items, an empty item, or a repeated
-item, or when the call also names a `ticket`. An empty list beside a task that
-holds `{target}` is refused too. An empty list beside a plain task is a single
-spawn. A spawn that fails part-way stops
-the fan-out. The result then names the targets that started and the targets
-that did not, and the started sub-agents keep running. In an untrusted
-workspace the person answers the trust gate once for the call.
 
 `generate_image` is likewise conditional, injected only when an `image` config
 block resolves a backend (opt-in, off by default). It turns a prompt into an

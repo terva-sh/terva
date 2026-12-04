@@ -592,8 +592,6 @@ func (i *Interactive) redraw() {
 		ApprovalMode:     i.approvalModeLabel(),
 		ClassifierMode:   i.classifierModeLabel(),
 		Advisor:          i.advisorLabel(),
-		TierProviders:    i.tierProvidersLabel(),
-		SwarmPosture:     i.swarmPostureLabel(),
 		Usage:            snap.cumUsage,
 		Subscription:     i.cfg.AuthMethod == "oauth" || snap.carrierSubscription,
 		ContextUsed:      snap.lastCtxInput,

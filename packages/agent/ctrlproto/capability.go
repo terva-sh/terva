@@ -67,9 +67,10 @@ var readOnlyMethods = map[Method]bool{
 	// the session's file path is in sessions.list, the spend is in
 	// usage.get, the loaded extensions are a surface, and what the context
 	// holds is in context.get. The default tier is a setting of the person
-	// beside the tier ladder, which model.tiers gives. A key that a
-	// read-only caller must not see does not belong in the status details,
-	// and its reviewer checks it against this list.
+	// beside the tier ladder, which model.tiers gives. The advisor's route
+	// is an item of the settings surface. A key that a read-only caller
+	// must not see does not belong in the status details, and its reviewer
+	// checks it against this list.
 	MethodStatusGet:  true,
 	MethodContextGet: true, MethodContextNode: true,
 	MethodSurfacesList: true, MethodSurfaceGet: true,

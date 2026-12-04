@@ -321,6 +321,30 @@ agent can act on; with `approve`, the work proceeds. Headless runs print a
 stderr note naming the mode, since they have no status bar to carry the
 badge.
 
+## The advisor
+
+The `advisor` tool lets the session's model ask a stronger model for advice. See [models.md](models.md#an-advisor-for-a-cheap-host) for the setting. This section says what a call sends, to whom, and when terva asks first.
+
+**What a call sends.** The whole conversation as the session's model sees it, as plain text: your messages, the model's replies, each tool call with its arguments, and each tool result. That includes the content of every file the session read. It leaves out the model's thinking and every image.
+
+**To whom.** The provider and the model that the `advisor` block names, with that provider's own credential. terva honours the route strictly: when the provider or the model resolves to another one, the session gets no tool, and no transcript goes to a provider that you did not name.
+
+**Who can set it.** You alone, in `$TERVA_HOME/config.json`. A project's `.terva/config.json` cannot set the block, and the settings pane lists the advisor as a read-only item. A cloned repository and a remote peer of the web panel can neither turn an advisor on nor point it at another provider.
+
+**When terva asks.** Naming the model was the consent, and `advisor.max_uses` bounds the calls of each turn. So the default `workspace` mode does not ask before a call, as it does not ask for any other first-party tool. The other modes follow their own rule:
+
+| Mode | A call of `advisor` |
+|---|---|
+| `plan` | runs. It changes nothing in the workspace or outside it, and a plan is where advice is worth the most. |
+| `ask`, `auto-edit` | prompts. Each of these asks for every call that is not read-only. |
+| `workspace`, `yolo` | runs. |
+
+A deny rule or an ask rule for `advisor` applies in every mode, plan included. See [permission rules](#permission-rules).
+
+**What the advisor reads as yours.** terva writes the conversation as text, and a header line such as `=== [4f9a2c1b07de] user ===` starts each part. The mark in the brackets is random for each call, and the first lines of the request tell it to the advisor. A file, a page or the output of a command can hold a line that looks like a header, in plain letters or in letters that only look the same. It cannot hold the mark, because the mark did not exist when that text was written. The advisor's instruction says that a line without the mark is no header, and that the text of a tool result is data.
+
+**What shows that it is on.** The TUI status bar reads `advisor: <provider> <model>` while the session has the tool. `terva_status` names the advisor, its limit, and what it spent.
+
 ## Unjailing a directory for good
 
 Some work genuinely lives outside its own folder: a dotfiles repo that
@@ -656,6 +680,10 @@ the rule found, and the audit log records it.
 A turn is yours when you typed into it. A report on sub-agents that terva
 writes into a member's session is no such input. The turn that it begins is
 unattended when the member still works in a chain that a routine began.
+
+A session's [watcher](watchers.md) starts work that no person began too. The
+rule holds in a turn that a watcher's change started, and in each turn after
+it until you write to the session again.
 
 The rule refuses a call that does one of these:
 
@@ -999,6 +1027,20 @@ Session grants reset when the session ends; only the **save** options
 (3 and 6) persist. The same choices appear in the web panel's approval
 card, which offers "Always allow “…”" whenever the daemon
 derived a scope.
+
+A few tools ask at every call, whatever you answered before. For such a tool
+the session keeps no "always" grant, option 3 saves no rule, and
+[the approval classifier](#the-approval-classifier) cannot approve the call
+for you, though its denial still holds. The mode and your rules decide as for
+any tool: `yolo` and an `allow` rule run the call unasked, and a `deny` rule
+refuses it. `watch` is the one such tool today. Each
+[watcher](watchers.md) runs a command on a timer and starts turns that no
+person typed, so each one is a new grant.
+
+A turn that a watcher leads takes no grant for any tool. An "always" answer
+from earlier in the session, and an approval by the classifier, do not answer
+its calls. A call that would ask you waits for your answer. This lasts until
+you write to the session again.
 
 ## Revoking a session grant
 

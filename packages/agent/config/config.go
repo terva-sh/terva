@@ -236,7 +236,7 @@ type Config struct {
 	AutoSwarmNudge *bool `json:"auto_swarm_nudge,omitempty"`
 
 	// SwarmTiers maps a provider id to the concrete model ids used for the
-	// swarm_spawn `tier` parameter (weak / medium / strong / cheap). It overrides the
+	// swarm_spawn `tier` parameter (weak / medium / strong). It overrides the
 	// built-in family guesses and, crucially, supplies tiers for providers
 	// terva can't guess on its own (gateways like opencode-go, litellm,
 	// openrouter), so `tier: weak` spawns a cheap sub-agent instead of falling
@@ -258,29 +258,6 @@ type Config struct {
 	// to a weaker model on upgrade would change the quality of delegated work
 	// before anyone measured it (docs/proposals/delegation-economy.md).
 	SwarmDefaultTier string `json:"swarm_default_tier,omitempty"`
-
-	// SwarmPosture chooses the swarm addendum of a new session: "parallel",
-	// the default, keeps AutoSwarmSystemAddendum, and "orchestrator" replaces
-	// it with the text that tells a strong host to hand routine work to cheap
-	// sub-agents. "delegate" replaces it with a directive to plan first and
-	// hand the reading and the edits to sub-agents, and a spawn with no tier
-	// and no valid swarm_default_tier then takes cheap. It acts only while auto_swarm_enabled and auto_swarm_nudge
-	// are both on. A change applies to new sessions, because the addendum is
-	// part of the cached system prompt.
-	//
-	// 🔑 User layer only: the posture changes how much a session spends
-	// through sub-agents, and a cloned repository must not decide that.
-	SwarmPosture string `json:"swarm_posture,omitempty"`
-
-	// SwarmStepUp moves a sub-agent that failed to the next rung of its
-	// ladder, once, and resumes it on its session and its worktree. It acts
-	// on a failed turn and on a report that does not match its schema. Off by
-	// default.
-	//
-	// 🔑 User layer only: a step raises what a session spends, and a cloned
-	// repository must not decide that. The step reads the effective config,
-	// so a test holds the key out of the project overlay.
-	SwarmStepUp bool `json:"swarm_step_up,omitempty"`
 
 	// Escalation configures rung 3 of the stuck-loop hatch (docs/plans/
 	// stuck-loop-escalation-rung3.md): the stronger model the harness offers to
@@ -744,11 +721,6 @@ type TalkootChatConfig struct {
 	// Quiet is the range in which the bridge holds everything except a
 	// question and a reply, such as "22:00-07:00".
 	Quiet string `json:"quiet,omitempty"`
-	// Grants lets the person approve a routine or a roster proposal from
-	// the chat (decision 0029 rules 20 and 21). It is off by default, and
-	// only this user-layer key turns it on. Even then, the host counts an
-	// approval only from a device that the connector verified.
-	Grants bool `json:"grants,omitempty"`
 }
 
 // TalkootWakesConfig is the talkoot_wakes key: the two caps on the wakes that
@@ -925,13 +897,7 @@ func (t TierConfig) Rungs() map[string]TierRung {
 // Reasoning is a level string (off | minimum | low | medium | high | maximum),
 // the same vocabulary as --reasoning, which is where it ends up. Empty leaves
 // the effort to the child, exactly as before.
-//
-// Provider puts the rung on another provider, such as a DeepSeek model on a
-// Kimi ladder. Empty means the host provider. A rung on another provider sends
-// the task and the files to a second vendor, which is one more reason the
-// ladder is read from the user layer alone.
 type TierRung struct {
-	Provider  string `json:"provider,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Reasoning string `json:"reasoning,omitempty"`
 }
@@ -968,14 +934,13 @@ func (r *TierRung) UnmarshalJSON(b []byte) error {
 	// A distinct type, so unmarshalling the object form does not recurse
 	// back into this method.
 	var obj struct {
-		Provider  string `json:"provider"`
 		Model     string `json:"model"`
 		Reasoning string `json:"reasoning"`
 	}
 	if err := json.Unmarshal(b, &obj); err != nil {
-		return fmt.Errorf("swarm tier rung: want a model id or {\"provider\": …, \"model\": …, \"reasoning\": …}, got %s", s)
+		return fmt.Errorf("swarm tier rung: want a model id or {\"model\": …, \"reasoning\": …}, got %s", s)
 	}
-	r.Provider, r.Model, r.Reasoning = obj.Provider, obj.Model, obj.Reasoning
+	r.Model, r.Reasoning = obj.Model, obj.Reasoning
 	return nil
 }
 
@@ -983,18 +948,17 @@ func (r *TierRung) UnmarshalJSON(b []byte) error {
 // rung is only a model, so round-tripping a config that never mentioned
 // reasoning does not rewrite every tier into an object.
 func (r TierRung) MarshalJSON() ([]byte, error) {
-	if r.Reasoning == "" && r.Provider == "" {
+	if r.Reasoning == "" {
 		return json.Marshal(r.Model)
 	}
 	return json.Marshal(struct {
-		Provider  string `json:"provider,omitempty"`
 		Model     string `json:"model,omitempty"`
 		Reasoning string `json:"reasoning,omitempty"`
-	}{r.Provider, r.Model, r.Reasoning})
+	}{r.Model, r.Reasoning})
 }
 
 // IsZero lets `omitzero` drop an unset rung instead of writing "".
-func (r TierRung) IsZero() bool { return r.Provider == "" && r.Model == "" && r.Reasoning == "" }
+func (r TierRung) IsZero() bool { return r.Model == "" && r.Reasoning == "" }
 
 // EscalationConfig names the stronger model rung 3 switches to. Provider and
 // Model are both required for escalation to do anything — a partial target is

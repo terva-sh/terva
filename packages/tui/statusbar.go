@@ -66,11 +66,6 @@ type StatusBarParams struct {
 	// tool sends the conversation there, so the bar names it while it is on.
 	Advisor string
 
-	// TierProviders are the providers other than the host's that a rung of
-	// the host's ladder names, joined, and empty when none does. A rung there
-	// sends work to a second vendor, so the bar names it.
-	TierProviders string
-
 	// ApprovalMode is the live approval mode (plan/ask/auto-edit/yolo).
 	// When non-empty it drives the tag instead of NoYolo; "yolo" shows
 	// nothing (the default needs no badge).
@@ -120,11 +115,6 @@ type StatusBarParams struct {
 	// SwarmAgents counts live (running or pending) background swarm
 	// agents; 0 renders the segment absent.
 	SwarmAgents int
-
-	// SwarmPosture is the session's swarm posture while it is "orchestrator",
-	// and empty for the parallel default. The system prompt then tells the
-	// model to hand routine work to sub-agents, so the bar says so.
-	SwarmPosture string
 
 	// TaskGlance is the built-in task board's short status line (e.g.
 	// "▸ Wiring the panel (2/5)"), computed by tasks.StatusGlance; empty
@@ -814,23 +804,12 @@ func segPersona(p StatusBarParams, _ segOpts) []string {
 // segSwarm surfaces live background agents so a running swarm is
 // visible without opening /swarm. Absent at zero; hidden in immersive
 // modes, where dispatched agents are cast members, not machinery.
-//
-// The orchestrator posture shows at zero agents too: it explains why the
-// model delegates before the first spawn, not only after it.
 func segSwarm(p StatusBarParams, _ segOpts) []string {
-	if p.HideWorkspace {
+	if p.HideWorkspace || p.SwarmAgents <= 0 {
 		return nil
 	}
 	th := p.Theme
-	color := th.StatusColor(SegSwarm, th.Muted)
-	var atoms []string
-	if p.SwarmPosture != "" {
-		atoms = append(atoms, th.FG256(color, i18n.T("⛭ %s", p.SwarmPosture)))
-	}
-	if p.SwarmAgents > 0 {
-		atoms = append(atoms, th.FG256(color, i18n.TN(p.SwarmAgents, "⛭ %d agent", "⛭ %d agents")))
-	}
-	return atoms
+	return []string{th.FG256(th.StatusColor(SegSwarm, th.Muted), i18n.TN(p.SwarmAgents, "⛭ %d agent", "⛭ %d agents"))}
 }
 
 // segTasks renders the built-in task board's glance (the active task + a
@@ -1080,9 +1059,6 @@ func segTags(p StatusBarParams, _ segOpts) []string {
 	}
 	if p.Advisor != "" {
 		atoms = append(atoms, th.FG256(color, i18n.T("advisor: %s", p.Advisor)))
-	}
-	if p.TierProviders != "" {
-		atoms = append(atoms, th.FG256(color, i18n.T("tiers → %s", p.TierProviders)))
 	}
 	if p.Locked {
 		atoms = append(atoms, th.FG256(color, i18n.T("jailed")))

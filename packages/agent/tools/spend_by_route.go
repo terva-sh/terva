@@ -50,7 +50,7 @@ func SpendFigure(u provider.Usage) string {
 // and its reader could not tell that from a session on one route.
 func spendRouteLines(rows []core.SpendRow) []string {
 	routes, unrecorded := spendRouteCount(rows)
-	if routes < 2 && !unrecorded {
+	if routes < 2 && !unrecorded && !hasAdvisorRow(rows) {
 		return nil
 	}
 	lines := []string{i18n.P("status.spend.header", "spend by role and route:")}
@@ -73,6 +73,18 @@ func spendRouteLines(rows []core.SpendRow) []string {
 		lines = append(lines, "  "+line)
 	}
 	return lines
+}
+
+// hasAdvisorRow reports whether an advisor spent anything. Advice is spend
+// that the person bounded and wants to see, so its row prints even when the
+// advisor is the host's own route and the count of routes is one.
+func hasAdvisorRow(rows []core.SpendRow) bool {
+	for _, r := range rows {
+		if r.Role == core.SpendAdvisor {
+			return true
+		}
+	}
+	return false
 }
 
 // spendRouteCount counts the routes the rows spent on, and reports whether a
