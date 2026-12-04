@@ -14,13 +14,19 @@ import (
 // the schema denied.
 //
 // The ladder is the authority for both.
+//
+// swarm_spawn offers one value more. `host` is a route and not a rung: it asks
+// for the host model, which a spawn needs a word for once the user sets a
+// default tier. An actor's tier comes from its casting, with no default under
+// it, so actor_spawn offers the ladder alone.
 func TestSpawnSchemasOfferEveryLadderTier(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		schema json.RawMessage
+		also   []string
 	}{
-		{"swarm_spawn", (&SwarmSpawnTool{}).Schema()},
-		{"actor_spawn", (&ActorSpawnTool{Cast: map[string]CastMember{"a": {}}}).Schema()},
+		{"swarm_spawn", (&SwarmSpawnTool{}).Schema(), []string{TierHost}},
+		{"actor_spawn", (&ActorSpawnTool{Cast: map[string]CastMember{"a": {}}}).Schema(), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var schema map[string]any
@@ -43,11 +49,11 @@ func TestSpawnSchemasOfferEveryLadderTier(t *testing.T) {
 			for _, e := range raw {
 				got = append(got, e.(string))
 			}
-			want := slices.Clone(SwarmTierNames())
+			want := append(slices.Clone(SwarmTierNames()), tc.also...)
 			slices.Sort(got)
 			slices.Sort(want)
 			if !slices.Equal(got, want) {
-				t.Errorf("tier enum = %v, the ladder is %v", got, want)
+				t.Errorf("tier enum = %v, want the ladder and %v: %v", got, tc.also, want)
 			}
 		})
 	}

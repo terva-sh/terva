@@ -104,7 +104,7 @@ func TestResolveSpawnRoute(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			route, errMsg := resolveSpawnRoute(c.args, c.hostProvider, c.hostModel, tiers)
+			route, errMsg := resolveSpawnRoute(c.args, c.hostProvider, c.hostModel, tiers, "")
 			if c.wantErr {
 				if errMsg == "" {
 					t.Fatalf("expected an error, got route %+v", route)

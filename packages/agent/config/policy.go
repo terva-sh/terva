@@ -1,13 +1,19 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
 	"terva.sh/terva/packages/core"
+	"terva.sh/terva/packages/envcompat"
+	"terva.sh/terva/packages/provider"
 )
 
 // Policy derived from config. These read config and nothing else, so they
@@ -34,6 +40,120 @@ func AutoSwarmEnabled() bool {
 		return false
 	}
 	return cfg.AutoSwarmEnabled != nil && *cfg.AutoSwarmEnabled
+}
+
+// SwarmDefaultTier reads the user's swarm_default_tier as it was written,
+// trimmed and in lower case. It reads the user layer alone, as LoadConfig
+// does, so a project cannot set it. The caller decides whether the value
+// names a tier: tools.SwarmDefaultTier does that, and `terva models tiers`
+// reports a value that names none.
+func SwarmDefaultTier() string {
+	cfg, err := LoadConfig()
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(cfg.SwarmDefaultTier))
+}
+
+// The values of swarm_posture.
+const (
+	SwarmPostureParallel     = "parallel"
+	SwarmPostureOrchestrator = "orchestrator"
+	SwarmPostureDelegate     = "delegate"
+)
+
+// DelegatePostureActive reports whether a new session's prompt would hold
+// the delegate text: the posture is delegate, and auto_swarm_enabled and
+// auto_swarm_nudge are both on. A report of the cheap fallback reads this,
+// and not the posture alone, because a session with the nudge off holds no
+// posture and so takes no fallback.
+func DelegatePostureActive() bool {
+	return AutoSwarmEnabled() && AutoSwarmNudgeEnabled() && SwarmPosture() == SwarmPostureDelegate
+}
+
+// SwarmPosture reads the user's swarm_posture. Any value other than
+// orchestrator or delegate, the key's absence included, is the parallel
+// default, so a typing mistake keeps the text that every session runs on today.
+func SwarmPosture() string {
+	cfg, err := LoadConfig()
+	if err != nil {
+		return SwarmPostureParallel
+	}
+	switch p := strings.ToLower(strings.TrimSpace(cfg.SwarmPosture)); p {
+	case SwarmPostureOrchestrator, SwarmPostureDelegate:
+		return p
+	}
+	return SwarmPostureParallel
+}
+
+// The defaults and the tops of the advisor's two bounds. The tops stop a
+// typing mistake from turning a bound into no bound.
+const (
+	DefaultAdvisorMaxUses   = 3
+	DefaultAdvisorMaxTokens = 2048
+	MaxAdvisorMaxUses       = 20
+	MaxAdvisorMaxTokens     = 16384
+)
+
+// AdvisorPolicy is the advisor block as a host acts on it. On is true when the
+// block names a provider and a model and every bound is valid. Problem says
+// why a block that is present is not on, so a host can print it once and a
+// person does not wonder why the tool is absent.
+type AdvisorPolicy struct {
+	On        bool
+	Provider  string
+	Model     string
+	Reasoning string
+	MaxUses   int
+	MaxTokens int
+	Problem   string
+}
+
+// Advisor reads the advisor block from the user layer. It reads LoadConfig and
+// never the effective configuration, so a project file cannot set it.
+//
+// 🚨 Every doubt reads as off. A bound that does not parse must not become no
+// bound, and a block with half a route must not send a transcript anywhere.
+func Advisor() AdvisorPolicy {
+	cfg, err := LoadConfig()
+	if err != nil || cfg.Advisor == nil {
+		return AdvisorPolicy{}
+	}
+	return advisorPolicy(*cfg.Advisor)
+}
+
+func advisorPolicy(c AdvisorConfig) AdvisorPolicy {
+	prov, model := strings.TrimSpace(c.Provider), strings.TrimSpace(c.Model)
+	reasoning := strings.ToLower(strings.TrimSpace(c.Reasoning))
+	switch {
+	case prov == "" && model == "":
+		return AdvisorPolicy{}
+	case prov == "" || model == "":
+		return AdvisorPolicy{Problem: "advisor needs both provider and model, and it has one of them"}
+	}
+	if reasoning != "" {
+		known := false
+		for _, level := range provider.ReasoningLevels {
+			known = known || level == reasoning
+		}
+		if !known {
+			return AdvisorPolicy{Problem: fmt.Sprintf("advisor.reasoning is %q, and it must be one of %s", c.Reasoning, provider.ReasoningLadder())}
+		}
+	}
+	p := AdvisorPolicy{On: true, Provider: prov, Model: model, Reasoning: reasoning, MaxUses: c.MaxUses, MaxTokens: c.MaxTokens}
+	switch {
+	case c.MaxUses == 0:
+		p.MaxUses = DefaultAdvisorMaxUses
+	case c.MaxUses < 0 || c.MaxUses > MaxAdvisorMaxUses:
+		return AdvisorPolicy{Problem: fmt.Sprintf("advisor.max_uses is %d, and it must be from 1 to %d", c.MaxUses, MaxAdvisorMaxUses)}
+	}
+	switch {
+	case c.MaxTokens == 0:
+		p.MaxTokens = DefaultAdvisorMaxTokens
+	case c.MaxTokens < 0 || c.MaxTokens > MaxAdvisorMaxTokens:
+		return AdvisorPolicy{Problem: fmt.Sprintf("advisor.max_tokens is %d, and it must be from 1 to %d", c.MaxTokens, MaxAdvisorMaxTokens)}
+	}
+	return p
 }
 
 // TicketsEnabled reports whether the ticket_* tools may register for cwd.
@@ -97,6 +217,58 @@ func TalkootChatProblem() string {
 	return ""
 }
 
+// DefaultGoalCheckTimeout bounds one run of a goal's check command when
+// goal_check_timeout names no duration.
+const DefaultGoalCheckTimeout = 10 * time.Minute
+
+// MinGoalCheckTimeout is the shortest check timeout the key accepts. A
+// shorter bound times out every real command and reads as a failing check.
+const MinGoalCheckTimeout = time.Second
+
+// GoalCheckPolicy is the goal_checks and goal_check_timeout keys as the goal
+// driver applies them.
+type GoalCheckPolicy struct {
+	// Checks maps a preset name to its command. It is never nil.
+	Checks map[string]string
+	// Timeout bounds one run of a check.
+	Timeout time.Duration
+	// Problem says why goal_check_timeout is set and does not parse. A goal
+	// that would use the default refuses to start while it is set, because a
+	// person who wrote "20mins" asked for twenty minutes, not ten.
+	Problem string
+	// ProjectNames lists the preset names that a project configuration
+	// defines under goal_checks. The driver never runs them. It names them
+	// only to say why a preset the person asked for does not resolve.
+	ProjectNames []string
+}
+
+// GoalChecks reads goal_checks and goal_check_timeout from the user layer.
+// Read live per call, so an edit applies to the next goal without a restart.
+//
+// 🔑 The user layer only, by construction: this reads LoadConfig, never a
+// ResolveConfig view, and ProjectConfig has neither field.
+func GoalChecks() GoalCheckPolicy {
+	cfg, _ := LoadConfig()
+	return goalCheckPolicy(cfg.GoalChecks, cfg.GoalCheckTimeout)
+}
+
+func goalCheckPolicy(checks map[string]string, timeout string) GoalCheckPolicy {
+	p := GoalCheckPolicy{Checks: map[string]string{}, Timeout: DefaultGoalCheckTimeout}
+	for name, cmd := range checks {
+		p.Checks[name] = cmd
+	}
+	if timeout == "" {
+		return p
+	}
+	d, err := time.ParseDuration(timeout)
+	if err != nil || d < MinGoalCheckTimeout {
+		p.Problem = fmt.Sprintf("goal_check_timeout %q is not a duration of one second or more, such as 10m or 20m", timeout)
+		return p
+	}
+	p.Timeout = d
+	return p
+}
+
 // DefaultTalkootWakeDelay is the longest delay of a wake when the
 // talkoot_wakes key names none.
 const DefaultTalkootWakeDelay = 24 * time.Hour
@@ -151,6 +323,63 @@ func talkootWakePolicy(c TalkootWakesConfig) TalkootWakePolicy {
 		max = d
 	}
 	return TalkootWakePolicy{On: true, PerMember: c.PerMember, MaxDelay: max}
+}
+
+// The defaults and the tops of the caps of a session watcher.
+const (
+	DefaultSessionWatcherTurns = 6
+	DefaultSessionWatcherSpend = 1.0
+	MaxSessionWatcherTurns     = 1000
+	MaxSessionWatcherSpend     = 10000.0
+	MaxSessionWatchers         = 100
+)
+
+// SessionWatcherPolicy is the session_watchers key as the daemon applies it.
+type SessionWatcherPolicy struct {
+	// On reports whether a session may set a watcher.
+	On bool
+	// PerSession caps the watchers of one session.
+	PerSession int
+	// TurnsPerDay and SpendUSDPerDay are the default caps of one watcher,
+	// and the most that a watcher may ask for.
+	TurnsPerDay    int
+	SpendUSDPerDay float64
+	// Problem says why the key is set and watchers are still off. It is
+	// empty when the key is unset, and when watchers are on.
+	Problem string
+}
+
+// SessionWatchers reads the session_watchers key from the user layer. Read
+// live per call, so an edit applies to the next check without a restart.
+//
+// 🚨 Every doubt reads as off. A cap that does not parse must not become no
+// cap.
+func SessionWatchers() SessionWatcherPolicy {
+	cfg, err := LoadConfig()
+	if err != nil || cfg.SessionWatchers == nil {
+		return SessionWatcherPolicy{}
+	}
+	return sessionWatcherPolicy(*cfg.SessionWatchers)
+}
+
+func sessionWatcherPolicy(c SessionWatchersConfig) SessionWatcherPolicy {
+	if c.PerSession < 1 || c.PerSession > MaxSessionWatchers {
+		return SessionWatcherPolicy{Problem: fmt.Sprintf("session_watchers.per_session is %d, and watchers need 1 to %d", c.PerSession, MaxSessionWatchers)}
+	}
+	p := SessionWatcherPolicy{On: true, PerSession: c.PerSession, TurnsPerDay: c.TurnsPerDay, SpendUSDPerDay: c.SpendUSDPerDay}
+	switch {
+	case c.TurnsPerDay == 0:
+		p.TurnsPerDay = DefaultSessionWatcherTurns
+	case c.TurnsPerDay < 0 || c.TurnsPerDay > MaxSessionWatcherTurns:
+		return SessionWatcherPolicy{Problem: fmt.Sprintf("session_watchers.turns_per_day is %d, and it must be from 1 to %d", c.TurnsPerDay, MaxSessionWatcherTurns)}
+	}
+	switch {
+	case c.SpendUSDPerDay == 0:
+		p.SpendUSDPerDay = DefaultSessionWatcherSpend
+	case !(c.SpendUSDPerDay > 0 && c.SpendUSDPerDay <= MaxSessionWatcherSpend):
+		return SessionWatcherPolicy{Problem: fmt.Sprintf("session_watchers.spend_usd_per_day is %v, and it must be above 0 and at most %v", c.SpendUSDPerDay, MaxSessionWatcherSpend)}
+	}
+	return p
 }
 
 // The top of each limit of a routine. A member's ask and a default of a kind
@@ -449,4 +678,43 @@ func AutoSwarmNudgeEnabled() bool {
 		return true
 	}
 	return cfg.AutoSwarmNudge == nil || *cfg.AutoSwarmNudge
+}
+
+// ProjectGoalCheckNames returns the preset names that the project
+// configuration nearest cwd defines under goal_checks, sorted. It reads the
+// names and never the commands, so nothing a cloned repository wrote there
+// can run. A missing or unreadable file names nothing.
+func ProjectGoalCheckNames(cwd string) []string {
+	if cwd == "" {
+		return nil
+	}
+	dir, err := filepath.Abs(cwd)
+	if err != nil {
+		return nil
+	}
+	for {
+		for _, dirName := range envcompat.ProjectDirNames() {
+			b, err := os.ReadFile(filepath.Join(dir, dirName, "config.json"))
+			if err != nil {
+				continue
+			}
+			var raw struct {
+				GoalChecks map[string]json.RawMessage `json:"goal_checks"`
+			}
+			if json.Unmarshal(b, &raw) != nil {
+				return nil
+			}
+			names := make([]string, 0, len(raw.GoalChecks))
+			for name := range raw.GoalChecks {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			return names
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return nil
+		}
+		dir = parent
+	}
 }

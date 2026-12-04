@@ -93,7 +93,9 @@ It is **not three independent judges**, and two things follow:
 - **It cannot hold an auto-resolved gate.** The honesty rule reads the resolved seats, not the level number: a gate whose seats all carry the same weights refuses, and says whether the problem is identical seats or one model spanning efforts. An *explicit* level is still your call, as it always has been.
 - **Its default seat order becomes `turn`.** With three different models, shuffling once per convening is enough, because the weights disagree on their own. With one model at three efforts the *only* thing distinguishing the seats is the effort, so holding it fixed for a whole deliberation fuses "the benevolence seat" with "the one that wasn't thinking". Rotating per round keeps the effort a property of the round instead of the prior. Only the default moves: `turn` respawns every seat cold in round two (no cross-round prompt cache, evidence re-read per seat), and writing `"seat_order": "convene"` refuses that trade.
 
-Level 1 needs a **full** weak/medium/strong ladder for the host provider.
+Level 1 needs a **full** weak/medium/strong ladder for the host provider. A
+rung that names another provider ([models.md](models.md#a-rung-on-another-provider))
+seats its member on that provider, with that provider's model.
 terva ships one for Anthropic, GitHub Copilot, Google, OpenAI and Codex, so on
 those a fresh install convenes at level 1 with no configuration, which is also
 what lets a gate-class profile like `code-review` run at all (see the gate

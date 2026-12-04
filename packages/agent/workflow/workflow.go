@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -92,7 +93,22 @@ type Options struct {
 	ScriptPath string
 	// Now is a clock seam for tests; defaults to time.Now.
 	Now func() time.Time
+	// ResolveTier turns the tier of an agent() call into a route on the host
+	// of the run. The CLI host resolves it with the function that swarm_spawn
+	// uses, so the two cannot drift. Nil refuses a call that names a tier.
+	ResolveTier func(tier string) (TierRoute, error)
 }
+
+// TierRoute is the route that a tier resolved to on the host of a run.
+type TierRoute struct {
+	Provider  string
+	Model     string
+	Reasoning string
+}
+
+// agentTiers are the values of the tier option: the rungs of swarm_tiers and
+// host. A test compares the list with the tools package.
+var agentTiers = []string{"weak", "medium", "strong", "cheap", "host"}
 
 func (o Options) now() time.Time {
 	if o.Now != nil {
@@ -288,7 +304,7 @@ func Run(ctx context.Context, eng Engine, script []byte, opts Options) (res Resu
 				return nil, fmt.Errorf("agent opts must be an object")
 			}
 		}
-		req, label, err := buildSpawnRequest(prompt, agentOpts)
+		req, label, tier, err := buildSpawnRequest(prompt, agentOpts)
 		if err != nil {
 			return nil, err
 		}
@@ -305,6 +321,12 @@ func Run(ctx context.Context, eng Engine, script []byte, opts Options) (res Resu
 			mu.Unlock()
 			progress(fmt.Sprintf("agent %s: replayed from journal", label))
 			return decodeResult(raw)
+		}
+		// The tier resolves only after a journal miss. A replay needs no route,
+		// so a resumed run replays a finished call even when the host can no
+		// longer resolve its tier.
+		if err := applyTier(&req, tier, opts.ResolveTier); err != nil {
+			return nil, err
 		}
 		mu.Lock()
 		if agents >= agentLifetimeCap {
@@ -384,9 +406,12 @@ func Run(ctx context.Context, eng Engine, script []byte, opts Options) (res Resu
 // buildSpawnRequest maps agent() opts onto a SpawnRequest, rejecting
 // unknown keys so a typo (or an unconverted Claude Code option) fails
 // loudly instead of silently spawning a default agent.
-func buildSpawnRequest(prompt string, opts map[string]any) (swarm.SpawnRequest, string, error) {
-	req := swarm.SpawnRequest{Task: prompt}
-	label := trunc(prompt, 48)
+//
+// The tier comes back apart from the request, because it resolves against the
+// host of the run. applyTier does that after this function.
+func buildSpawnRequest(prompt string, opts map[string]any) (req swarm.SpawnRequest, label, tier string, err error) {
+	req = swarm.SpawnRequest{Task: prompt}
+	label = trunc(prompt, 48)
 	for k, v := range opts {
 		switch k {
 		case "label":
@@ -418,22 +443,56 @@ func buildSpawnRequest(prompt string, opts map[string]any) (swarm.SpawnRequest, 
 			s, _ := v.(string)
 			s = strings.ToLower(strings.TrimSpace(s))
 			if !provider.ValidReasoningLevel(s) {
-				return req, label, fmt.Errorf("agent reasoning %q is not an effort: use %s", s, provider.ReasoningLadder())
+				return req, label, "", fmt.Errorf("agent reasoning %q is not an effort: use %s", s, provider.ReasoningLadder())
 			}
 			req.Reasoning = s
+		case "tier":
+			s, _ := v.(string)
+			s = strings.ToLower(strings.TrimSpace(s))
+			if !slices.Contains(agentTiers, s) {
+				return req, label, "", fmt.Errorf("agent tier %q is not a tier: use %s", s, strings.Join(agentTiers, ", "))
+			}
+			tier = s
 		case "schema":
 			raw, err := json.Marshal(v)
 			if err != nil {
-				return req, label, fmt.Errorf("agent schema not serializable: %w", err)
+				return req, label, "", fmt.Errorf("agent schema not serializable: %w", err)
 			}
 			req.Schema = raw
 		case "agentType", "effort", "isolation":
-			return req, label, fmt.Errorf("agent option %q is Claude Code's, not terva's — convert it: agentType→persona, effort→reasoning (%s), isolation is the host's --swarm-worktrees setting rather than a per-agent opt", k, provider.ReasoningLadder())
+			return req, label, "", fmt.Errorf("agent option %q is Claude Code's, not terva's — convert it: agentType→persona, effort→reasoning (%s), isolation is the host's --swarm-worktrees setting rather than a per-agent opt", k, provider.ReasoningLadder())
 		default:
-			return req, label, fmt.Errorf("unknown agent option %q (known: label, phase, model, provider, persona, backend, reasoning, schema)", k)
+			return req, label, "", fmt.Errorf("unknown agent option %q (known: label, phase, model, provider, persona, backend, reasoning, tier, schema)", k)
 		}
 	}
-	return req, label, nil
+	return req, label, tier, nil
+}
+
+// applyTier gives the request the route of its tier. The tier acts only when
+// the call names no model, no provider and no backend, which is the rule of
+// swarm_spawn. A call that names one runs on that route, and the tier beside
+// it has no effect. A reasoning option beats the effort that the tier
+// resolved.
+//
+// 🔑 The journal key holds the tier as the script wrote it, not this route.
+// A resumed run then replays a result after the catalog or swarm_tiers moved
+// the rung to another model.
+func applyTier(req *swarm.SpawnRequest, tier string, resolve func(string) (TierRoute, error)) error {
+	if tier == "" || req.Model != "" || req.Provider != "" || req.Backend != "" {
+		return nil
+	}
+	if resolve == nil {
+		return fmt.Errorf("agent tier %q: this host resolves no tier, so name a model and a provider", tier)
+	}
+	route, err := resolve(tier)
+	if err != nil {
+		return fmt.Errorf("agent tier %q: %w", tier, err)
+	}
+	req.Provider, req.Model = route.Provider, route.Model
+	if req.Reasoning == "" {
+		req.Reasoning = route.Reasoning
+	}
+	return nil
 }
 
 // decodeResult turns a journaled result back into script values.

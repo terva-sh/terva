@@ -227,6 +227,9 @@ func raatiRun(args build.Args, o raatiOpts) error {
 	if err != nil {
 		return err
 	}
+	if err := tools.CheckLevel1Seats(o.level, r.Provider, r.Provider, build.SwarmTierMap(uc.SwarmTiers), build.CheckTierRoute(r.CWD)); err != nil {
+		return err
+	}
 	// The gate honesty check reads the resolved SEATS: a ladder that is one
 	// model at several thinking efforts is a real advisory panel and not
 	// three independent judges.

@@ -102,6 +102,82 @@ describe('SettingsBody', () => {
     expect(container.querySelectorAll('.set-row')).toHaveLength(1)
   })
 
+  // The daemon sends the advisor item only while the session holds the advisor
+  // tool. The pane has no code for it: it shows the item as it shows any other,
+  // and that is the web client's whole notice that a call sends the
+  // conversation to another model. One option, so the pane offers no change.
+  it('shows the advisor model while the daemon sends its item, and nothing otherwise', () => {
+    const advisor: SettingItem = {
+      key: 'advisor',
+      label: 'Advisor model',
+      type: 'enum',
+      value: 'anthropic claude-opus-5-5',
+      options: [{ value: 'anthropic claude-opus-5-5', label: 'anthropic claude-opus-5-5' }],
+      description: 'The stronger model that this session can ask for advice.',
+      note: 'read-only here',
+      group: 'security',
+    }
+    const on = render(<SettingsBody v={view({ items: [item('approval', 'security'), advisor] })} onAction={vi.fn()} />)
+    const row = [...on.container.querySelectorAll('.set-row')].find((r) => r.textContent?.includes('Advisor model'))
+    expect(row).toBeTruthy()
+    const options = [...row!.querySelectorAll('option')].map((o) => o.textContent)
+    expect(options).toEqual(['anthropic claude-opus-5-5'])
+    expect(row!.querySelector('.set-note')?.textContent).toBe('read-only here')
+    cleanup()
+
+    const off = render(<SettingsBody v={view()} onAction={vi.fn()} />)
+    expect(off.container.textContent).not.toContain('Advisor')
+  })
+
+  // The daemon sends the tier_providers item only while a rung of the host's
+  // ladder names another provider. The pane shows it as any other item, and
+  // that is the web client's notice that a rung sends work to a second vendor.
+  it('shows the other provider of a tier rung while the daemon sends its item, and nothing otherwise', () => {
+    const provs: SettingItem = {
+      key: 'tier_providers',
+      label: 'Swarm tiers on another provider',
+      type: 'enum',
+      value: 'deepseek',
+      options: [{ value: 'deepseek', label: 'deepseek' }],
+      description: 'A rung of swarm_tiers names another provider.',
+      note: 'read-only here',
+      group: 'security',
+    }
+    const on = render(<SettingsBody v={view({ items: [item('approval', 'security'), provs] })} onAction={vi.fn()} />)
+    const row = [...on.container.querySelectorAll('.set-row')].find((r) => r.textContent?.includes('Swarm tiers on another provider'))
+    expect(row).toBeTruthy()
+    expect([...row!.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['deepseek'])
+    cleanup()
+
+    const off = render(<SettingsBody v={view()} onAction={vi.fn()} />)
+    expect(off.container.textContent).not.toContain('another provider')
+  })
+
+  // The daemon sends the swarm_posture item only while the session's prompt
+  // holds the orchestrator text. The pane shows it as any other item, and that
+  // is the web client's notice that the model was told to delegate.
+  it('shows the orchestrator posture while the daemon sends its item, and nothing otherwise', () => {
+    const posture: SettingItem = {
+      key: 'swarm_posture',
+      label: 'Swarm posture',
+      type: 'enum',
+      value: 'orchestrator',
+      options: [{ value: 'orchestrator', label: 'orchestrator' }],
+      description: 'The system prompt of this session tells the model to hand routine work to cheaper sub-agents.',
+      note: 'read-only here',
+      group: 'agents',
+    }
+    const on = render(<SettingsBody v={view({ items: [item('approval', 'security'), posture] })} onAction={vi.fn()} />)
+    const row = [...on.container.querySelectorAll('.set-row')].find((r) => r.textContent?.includes('Swarm posture'))
+    expect(row).toBeTruthy()
+    const options = [...row!.querySelectorAll('option')].map((o) => o.textContent)
+    expect(options).toEqual(['orchestrator'])
+    cleanup()
+
+    const off = render(<SettingsBody v={view()} onAction={vi.fn()} />)
+    expect(off.container.textContent).not.toContain('Swarm posture')
+  })
+
   // Grouping changed where a row is drawn, not what clicking it sends.
   it('still fires settings/set for the row that was toggled', () => {
     const onAction = vi.fn()

@@ -16,6 +16,7 @@ import (
 	"terva.sh/terva/packages/agent/config"
 	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/extensions"
+	"terva.sh/terva/packages/agent/hooks"
 	"terva.sh/terva/packages/agent/imagegen"
 	"terva.sh/terva/packages/agent/lore"
 	"terva.sh/terva/packages/agent/modelreg"
@@ -56,6 +57,7 @@ type wsSession struct {
 	agent      *core.Agent
 	sess       *session.Session
 	gate       *permission.ConfirmGate // nil in pure-yolo (no confirmation needed)
+	hookEng    *hooks.Engine           // workspace hook engine, shared across tool-call doors and rebuilds
 	// policyNotice holds the permission-policy warnings not yet shown to a
 	// client, such as a project config that could not be parsed and so lost
 	// its deny rules. Guarded by mu. See setPolicyWarnings.
@@ -65,6 +67,9 @@ type wsSession struct {
 	tasks        *tasktool.Controller // the built-in task board (nil when the session has no base workspace tools)
 	// reads are the talkoot deliveries queued here that no turn has read yet.
 	reads talkootReads
+	// watch is the session's view of the watchers that feed it
+	// (workspace_session_watchers.go).
+	watch sessionWatchState
 	// signals turns a talkoot member's failed tool calls and retries into
 	// room lines (workspace_talkoot_signals.go).
 	signals     nativeSignals
@@ -208,6 +213,10 @@ type wsSession struct {
 	swarmStallLoop  bool
 	swarmClock      func() time.Time
 	swarmStallAfter func() time.Duration
+	// swarmStepRoute is the host route and the ladder that a step to the next
+	// rung resolves against (workspace_swarm_step.go). Nil until swarm_spawn
+	// is wired, and no step runs while it is nil.
+	swarmStepRoute atomic.Pointer[tools.StepUpRoute]
 
 	// sidechat holds this session's open /btw snapshots — frozen system + msgs
 	// + client, keyed by an id minted at open. Guarded by its own mutex, and
@@ -412,6 +421,9 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 		// core stays free of shell parsing (same layering as the policy's
 		// DecomposeCommand).
 		gate.SetScopeDeriver(permissions.DeriveGrantScopes)
+		// A turn that a session watcher leads takes no earlier grant
+		// (workspace_session_watchers.go).
+		gate.SetUnattended(s.watch.led.Load)
 		// The screening classifier, when the operator turned one on. It reads
 		// the USER config itself — a project's config can never enable it, since
 		// approve mode lets a model permit tool calls on the operator's behalf.
@@ -476,9 +488,14 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 	// state exists to collide when a host_tool_call approval parks concurrently
 	// with a model call's.
 	hookEng := w.hookEng
-	ag := r.NewAgent(build.BuildToolGate(hookEng, gate, extMgr, s.rungs()...), build.ExtensionFilters(w.ctx, extMgr)...)
+	// The goal gate ends a turn after the goal tool reports blocked or wait
+	// (workspace_goal_tool.go). It is attached at build, because a step gate
+	// cannot join a built agent, and it does nothing while no goal runs.
+	ag := r.NewAgent(build.BuildToolGate(hookEng, gate, extMgr, s.rungs()...),
+		append(build.ExtensionFilters(w.ctx, extMgr), core.WithComponent(goalTurnGate{s: s}))...)
 	s.agent = ag
 	s.gate = gate
+	s.hookEng = hookEng
 	// The tool-refresh seam: a tool that changes what registration itself can
 	// offer (ticket_init provisioning a .tickets store) asks for the same
 	// re-resolve an extension reload gets, so the ten ticket_* tools land on the
@@ -691,7 +708,10 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 	ag.AddQueueDrainedObserver(s.queueDrained)
 	// A talkoot member's reads, attached before any turn so the first one
 	// sees a guard's refusal.
-	s.reads.watch.Do(func() { s.reads.attach(ag) })
+	s.reads.watch.Do(func() {
+		s.reads.attach(ag)
+		s.attachWatch(ag)
+	})
 
 	// Durable persistence: every message/usage/compaction flows to the session
 	// JSONL as it happens (also adopts the session identity). Sets the On*
@@ -808,12 +828,16 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 	// so the tool must exist to match.
 	if build.HasBaseWorkspaceTools(args) && config.AutoSwarmEnabled() {
 		cfg, _ := config.LoadConfig()
+		delegate := promptHoldsDelegate(r)
 		spawnTool := &tools.SwarmSpawnTool{
-			Swarm:           w.swarm,
-			Enabled:         config.AutoSwarmEnabled,
-			HostProvider:    r.Provider,
-			HostModel:       r.Model,
-			Tiers:           build.SwarmTierMap(cfg.SwarmTiers),
+			Swarm:        w.swarm,
+			Enabled:      config.AutoSwarmEnabled,
+			HostProvider: r.Provider,
+			HostModel:    r.Model,
+			Tiers:        build.SwarmTierMap(cfg.SwarmTiers),
+			CheckRoute:   build.CheckTierRoute(s.cwd),
+			// Live, as Enabled is. The delegate fallback follows the prompt.
+			DefaultTier:     func() string { return tools.SpawnDefaultTier(config.SwarmDefaultTier(), delegate) },
 			PersonaResolver: build.ResolveDispatchPersona,
 			Personas:        build.DispatchablePersonaNames(),
 			Trusted:         w.Trusted, // live: a Trust/Untrust flip applies to the next spawn
@@ -841,6 +865,12 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 		// turn on a prompt that can never be answered.
 		spawnTool.ConfirmUntrusted = build.UntrustedSpawnConfirmer(s.gate)
 		r.ToolRegistry["swarm_spawn"] = spawnTool
+		s.setSwarmStepRoute(tools.StepUpRoute{
+			HostProvider: spawnTool.HostProvider,
+			HostModel:    spawnTool.HostModel,
+			Tiers:        spawnTool.Tiers,
+			CheckRoute:   spawnTool.CheckRoute,
+		})
 	}
 	// terva_status reports spend by sub-agents that are still RUNNING, which the
 	// session's delegated total cannot include (a child is booked only when its
@@ -855,11 +885,32 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 	// A read of a watcher's output or an outside event's file comes back
 	// inside the mark of outside data, in every session (TKT-01M7N389B).
 	if rt, ok := r.ToolRegistry["read"].(*tools.ReadTool); ok {
-		rt.OutsideData = outsideDataFile
+		rt.OutsideData = w.outsideDataFile
 	}
-	if w.swarm != nil {
-		if st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool); ok {
+	// The watch tools: while the person's configuration turns session
+	// watchers on, in a session that holds no talkoot seat. A member has
+	// its team's routines. The tools read the key again at each call. A
+	// host with no timer service still registers them, and a call says
+	// that watchers need the daemon (TKT-01M8JK186).
+	if _, seated := w.talkootSeatOf(s.id); !seated && build.HasBaseWorkspaceTools(args) && config.SessionWatchers().On {
+		host := sessionWatchHost{s: s}
+		r.ToolRegistry["watch"] = &tools.WatchTool{Host: host, Dir: s.cwd}
+		r.ToolRegistry["watchers"] = &tools.WatchersTool{Host: host}
+	}
+	// The goal tool, while the session's goal runs (workspace_goal_tool.go).
+	if s != nil && s.goalToolWanted(args) {
+		r.ToolRegistry["goal"] = &goalTool{s: s}
+	}
+	if st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool); ok {
+		if w.swarm != nil {
 			st.Swarm = w.swarm
+		}
+		// Bound only where this session can build swarm_spawn, and read at
+		// each call, as the spawn tool reads it. The report then names a
+		// default exactly when a spawn would use one.
+		if build.HasBaseWorkspaceTools(args) {
+			delegate := promptHoldsDelegate(r)
+			st.SwarmDefaultTier = func() string { return sessionSwarmDefaultTier(delegate) }
 		}
 	}
 	// The model's World hands (Worlds W4b): the play director records world
@@ -883,6 +934,7 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 			HostProvider: r.Provider,
 			HostModel:    r.Model,
 			Tiers:        build.SwarmTierMap(cfg.SwarmTiers),
+			CheckRoute:   build.CheckTierRoute(s.cwd),
 			// Worlds W6: each dispatch renders the audience-filtered lore block
 			// for the named actor against the current situation + scene tail —
 			// the same L2 seam voiceLine uses in chat, so what an actor "knows"
@@ -894,11 +946,13 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 	}
 	// raati_convene: convene a deliberation panel on a decisive question
 	// (docs/proposals/raati-deliberation.md). Opt-in via the user config's
-	// raati.convene_tool — a convening spends real sub-agent turns — and
-	// left unclassified in permissions so it always hits the approval gate.
-	// Base workspace sessions only (the skin-gate lesson: no deliberation
-	// tool inside --chat/--play). The Board hook mirrors the run onto the
-	// live raati pane, so an agent's deliberation is watchable.
+	// raati.convene_tool — a convening spends real sub-agent turns. Classified
+	// as a built-in (non-read-only) tool in permissions/permissions.go
+	// (decision 2026-07-27): auto-admitted in workspace mode once opted in,
+	// still approval-gated in ask/auto-edit and absent in plan mode. Base
+	// workspace sessions only (the skin-gate lesson: no deliberation tool
+	// inside --chat/--play). The Board hook mirrors the run onto the live
+	// raati pane, so an agent's deliberation is watchable.
 	if build.HasBaseWorkspaceTools(args) {
 		if cfg, _ := config.LoadConfig(); cfg.Raati.ConveneTool {
 			r.ToolRegistry["raati_convene"] = &tools.RaatiConveneTool{
@@ -908,6 +962,7 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 				HostProvider: r.Provider,
 				HostModel:    r.Model,
 				Tiers:        build.SwarmTierMap(cfg.SwarmTiers),
+				CheckRoute:   build.CheckTierRoute(s.cwd),
 				Level2:       build.RaatiLevel2Bindings(cfg),
 				SeatOrder:    raati.SeatOrder(cfg.Raati.SeatOrder),
 				SeatMap:      cfg.Raati.SeatMap,
@@ -1233,6 +1288,7 @@ func (s *wsSession) launchTurn(turnCtx context.Context, gen func(context.Context
 		s.reads.turnRecaps.Store(s.reads.recaps.Load())
 		s.unanswered.Store(false)
 		s.reads.fresh.Store(true)
+		s.watchTurnBegin()
 		// 🚨 A successful turn can append no assistant message. The transcript's
 		// last reply then belongs to an earlier turn, and the member's chain may
 		// have moved since. Only a reply this turn produced may be published.
@@ -1250,6 +1306,8 @@ func (s *wsSession) launchTurn(turnCtx context.Context, gen func(context.Context
 		if afterTurn != nil {
 			afterTurn()
 		}
+		// Before endTurn, which can start the next turn from the queue.
+		s.watchTurnEnd()
 		if perr := s.agent.PersistenceError(); perr != nil && !errors.Is(err, core.ErrPersistence) {
 			err = errors.Join(err, perr)
 		}
@@ -1706,7 +1764,7 @@ func (s *wsSession) rebuildTools(reason string) {
 	// can ask when requirements are unclear.
 	s.bindResolvedChannels(&rr)
 	// Publication includes classification and fully bound script dispatchers.
-	toolsChanged := rr.PublishTools(s.agent, s.gate)
+	toolsChanged := rr.PublishTools(s.agent, s.hookEng, s.gate, s.extMgr, s.rungs()...)
 	// The system prompt carries view state too — the prompt's tool list, the
 	// auto-swarm nudge, an extension's static context — so install the
 	// freshly-resolved render alongside the tools (same fidelity as
@@ -2873,11 +2931,11 @@ func (s *wsSession) broadcast(ev ctrlproto.Event) { s.hub.broadcast(ev) }
 // diag emits a host-side session-build diagnostic through the workspace's sink
 // (os.Stderr by default; redirected by the in-process TUI carrier so it can't
 // corrupt the full-screen UI). Nil-safe for sessions built outside a Workspace
-// (tests). Callers hold w.mu (buildSession runs locked), so the field read is
-// synchronized with SetDiag's write under the same lock.
+// (tests). emitDiag copies w.diag under w.noteMu so concurrent SetDiag calls
+// never race.
 func (s *wsSession) diag(msg string) {
-	if s.ws != nil && s.ws.diag != nil {
-		s.ws.diag(msg)
+	if s.ws != nil {
+		s.ws.emitDiag(msg)
 	}
 }
 

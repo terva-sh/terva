@@ -261,6 +261,7 @@ func (i *Interactive) SwitchCarrierSession(id string) error {
 	// (surface_updated("taskboard") or the resync) refills it under the new id.
 	i.carrierTaskBoard = nil
 	i.carrierTaskBoardSession = id
+	i.carrierGoal = nil
 	i.carrierMemory = nil
 	i.carrierMemorySession = id
 	// Shared-file previews go with the thread too: a share id resolves only
@@ -558,6 +559,8 @@ func (i *Interactive) handleCarrierEvent(ev ctrlproto.Event) {
 		if ev.Resolved != nil && !i.walkCarrierAsk(*ev.Resolved) {
 			i.dismissCarrierAsk(ev.Resolved.AskID)
 		}
+	case ctrlproto.EventGoal:
+		i.applyGoal(i.carrierSession(), ev.Goal, true)
 	case ctrlproto.EventReplayState:
 		// A replay session's transport changed (position/playing/speed).
 		// Stash it for the transport keys and the status-bar scrubber.
@@ -616,6 +619,7 @@ func (i *Interactive) handleCarrierEvent(ev ctrlproto.Event) {
 		// (re)subscribe/resume/session-switch without waiting for the next turn.
 		go i.refreshCarrierTaskBoard()
 		go i.refreshCarrierMemory()
+		go i.refreshCarrierGoal()
 		// Same for the worktree cache — its only other fill points are the
 		// /worktree panel's open and refresh (no push event exists for it).
 		go i.refreshCarrierWorktrees()
@@ -961,9 +965,18 @@ func (i *Interactive) refreshCarrierApprovalMode() {
 			return
 		}
 		changed := false
+		// The advisor item is present only while the session holds the tool,
+		// so an absent item must clear the badge.
+		advisor, tierProviders, posture := "", "", ""
 		i.mu.Lock()
 		for _, it := range sf.Settings.Items {
 			switch it.Key {
+			case "advisor":
+				advisor = it.Value
+			case "tier_providers":
+				tierProviders = it.Value
+			case "swarm_posture":
+				posture = it.Value
 			case "approval":
 				changed = changed || i.carrierApprovalMode != it.Value
 				i.carrierApprovalMode = it.Value
@@ -987,6 +1000,10 @@ func (i *Interactive) refreshCarrierApprovalMode() {
 				i.shellResultContext = it.Value == "true"
 			}
 		}
+		changed = changed || i.carrierAdvisor != advisor || i.carrierTierProviders != tierProviders || i.carrierSwarmPosture != posture
+		i.carrierAdvisor = advisor
+		i.carrierTierProviders = tierProviders
+		i.carrierSwarmPosture = posture
 		i.mu.Unlock()
 		if changed {
 			i.invalidate()

@@ -5,6 +5,7 @@ package tools
 // tools package because level 1 rides the swarm tier machinery.
 
 import (
+	"fmt"
 	"sort"
 
 	"terva.sh/terva/packages/agent/raati"
@@ -101,7 +102,10 @@ func ResolveRaatiBindings(level int, hostProvider, hostModel, ladderProvider str
 		for i := range out {
 			// Strong→weak in seat order, cycling for larger panels.
 			rank := len(picks) - 1 - (i % len(picks))
-			out[i] = raati.Binding{Provider: ladderProvider, Model: picks[rank].Model, Reasoning: picks[rank].Reasoning}
+			// A rung on another provider seats its member there. The seat
+			// carries the provider with the model, or a DeepSeek model id
+			// goes to Kimi.
+			out[i] = raati.Binding{Provider: picks[rank].RouteProvider(ladderProvider), Model: picks[rank].Model, Reasoning: picks[rank].Reasoning}
 		}
 		return out, nil
 	case 2:
@@ -184,4 +188,37 @@ func RefuseCorrelatedGate(profileName string, class raati.Class, pool []raati.Bi
 		return i18n.Errorf("profile %q: a correlated panel cannot hold a gate — configure swarm_tiers (level 1) or raati.level2 (level 2), raise the profile's auto ceiling, or convene counsel/triage instead", profileName)
 	}
 	return i18n.Errorf("profile %q: these seats are one model at %d thinking levels — a real advisory panel, but not %d independent judges, so it cannot hold a gate. Give %s a cross-model ladder in swarm_tiers, configure raati.level2, or convene counsel instead", profileName, len(pool), len(pool), pool[0].Provider)
+}
+
+// CheckLevel1Seats refuses a level 1 panel whose ladder seats a member on a
+// rung of another provider that cannot run. Every other reader of the ladder
+// checks the same route before it starts work. A nil check refuses every
+// such seat, as it does for a spawn. Other levels pass.
+func CheckLevel1Seats(level int, hostProvider, ladderProvider string, tiers SwarmTierMap, check func(provider, model string) error) error {
+	if level != 1 {
+		return nil
+	}
+	if ladderProvider == "" {
+		ladderProvider = hostProvider
+	}
+	picks, _ := SwarmTierLadder(ladderProvider, tiers)
+	for rank, p := range picks {
+		if p.Provider == "" {
+			continue
+		}
+		setting := "swarm_tiers." + ladderProvider + "." + swarmRankName[rank]
+		var err error
+		switch {
+		case p.Model == "":
+			err = fmt.Errorf("it names provider %q and no model, and that provider has no built-in model for the rung", p.Provider)
+		case check == nil:
+			err = fmt.Errorf("this host cannot check a route on another provider")
+		default:
+			err = check(p.Provider, p.Model)
+		}
+		if err != nil {
+			return i18n.Errorf("rigor level 1: %s names %s, and that route cannot run: %v. Fix the rung or its credential (see terva models tiers)", setting, p.Label(), err)
+		}
+	}
+	return nil
 }

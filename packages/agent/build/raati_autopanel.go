@@ -94,6 +94,14 @@ func AutoRaatiPanel(uc config.Config, seats int) ([]raati.Binding, []AutoPanelCa
 			cands = append(cands, c)
 			continue
 		}
+		// A strong rung on another provider seats there, and needs that
+		// provider's credential too.
+		seatProvider := strong.RouteProvider(p)
+		if seatProvider != p && !hasCredential(seatProvider, creds, states) {
+			c.Why = i18n.T("the strong tier runs on %s, which is not logged in", seatProvider)
+			cands = append(cands, c)
+			continue
+		}
 		c.Lineage = tools.ModelLineage(c.Model)
 		if held, dup := lineage[c.Lineage]; dup {
 			c.Why = i18n.T("same weights as %s (both %s) — a panel of one lineage is not decorrelated", held, c.Lineage)
@@ -107,7 +115,7 @@ func AutoRaatiPanel(uc config.Config, seats int) ([]raati.Binding, []AutoPanelCa
 		}
 		c.Seated = true
 		lineage[c.Lineage] = p
-		panel = append(panel, raati.Binding{Provider: p, Model: c.Model, Reasoning: c.Reasoning})
+		panel = append(panel, raati.Binding{Provider: seatProvider, Model: c.Model, Reasoning: c.Reasoning})
 		cands = append(cands, c)
 	}
 	if len(panel) < seats {

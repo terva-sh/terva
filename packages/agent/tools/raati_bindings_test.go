@@ -216,3 +216,23 @@ func TestSpareHostLadderCandidates(t *testing.T) {
 		t.Errorf("ladder = %q, want the level2 seat's provider", got)
 	}
 }
+
+// A level 1 seat on a rung of another provider sits on that provider with its
+// model. The test fails when a seat keeps the model and drops the provider.
+func TestALevel1SeatFollowsTheProviderOfItsRung(t *testing.T) {
+	tiers := SwarmTierMap{"kimi": {
+		"weak":   {Provider: "deepseek", Model: "deepseek-v4-flash"},
+		"medium": {Model: "k3-mid"},
+		"strong": {Model: "k3"},
+	}}
+	got, err := ResolveRaatiBindings(1, "kimi", "k3", "kimi", tiers, nil, 3)
+	if err != nil {
+		t.Fatalf("level 1: %v", err)
+	}
+	want := []struct{ provider, model string }{{"kimi", "k3"}, {"kimi", "k3-mid"}, {"deepseek", "deepseek-v4-flash"}}
+	for i, b := range got {
+		if b.Provider != want[i].provider || b.Model != want[i].model {
+			t.Errorf("seat %d = %s/%s, want %s/%s", i, b.Provider, b.Model, want[i].provider, want[i].model)
+		}
+	}
+}

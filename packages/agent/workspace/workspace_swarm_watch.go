@@ -109,6 +109,10 @@ type swarmWatchEntry struct {
 	// reportedAt is the last event time that a stall report covered. A report
 	// names an open entry once per silence (workspace_swarm_stall.go).
 	reportedAt time.Time
+	// stepping is set while a step moves the entry to its next rung
+	// (workspace_swarm_step.go). The step stops the old agent, and the
+	// waiter of that agent must not take the stop for the end of the task.
+	stepping bool
 }
 
 // trackSwarmAgent registers a freshly-spawned sub-agent so its completion feeds
@@ -142,12 +146,33 @@ func (s *wsSession) trackSwarmAgentEntry(a *swarm.Agent, task string) *swarmWatc
 	s.startSwarmStallLoopLocked()
 	s.swarmWatchMu.Unlock()
 
-	a.SetOnTurnEnd(func(_ int, errMsg string) { s.finalizeSwarmEntry(entry, errMsg) })
+	a.SetOnTurnEnd(func(_ int, errMsg string) { s.swarmTurnEnded(entry, errMsg) })
+	s.waitSwarmEntry(entry, a)
+	return entry
+}
+
+// waitSwarmEntry finalizes the entry when agent a ends, unless a step has
+// moved the entry to another agent or is moving it now.
+func (s *wsSession) waitSwarmEntry(entry *swarmWatchEntry, a *swarm.Agent) {
 	go func() {
 		a.Wait()
+		s.swarmWatchMu.Lock()
+		moved := entry.stepping || entry.agent != a
+		s.swarmWatchMu.Unlock()
+		if moved {
+			return
+		}
 		s.finalizeSwarmEntry(entry, "")
 	}()
-	return entry
+}
+
+// swarmTurnEnded is the end of a sub-agent's task-level turn. A step to the
+// next rung keeps the entry open. Every other end finalizes it.
+func (s *wsSession) swarmTurnEnded(entry *swarmWatchEntry, errMsg string) {
+	if s.stepSwarmEntry(entry, errMsg) {
+		return
+	}
+	s.finalizeSwarmEntry(entry, errMsg)
 }
 
 // stopSwarmWatch ends the watch without a report. A session that closes calls
@@ -317,7 +342,7 @@ func (s *wsSession) queueSwarmReport(header string, done []*swarmWatchEntry, ope
 		rows[i] = swarmRecapRow{id: e.agent.ID, snap: e.agent.Snapshot(), task: e.task, turnErr: e.err}
 		ids[i] = e.agent.ID
 	}
-	text, spent := swarmRecapText(header, rows, openBlock+instruction)
+	text, spent := swarmRecapText(header, rows, openBlock+s.savingLinesFor(rows)+instruction)
 	// 🔑 The batch ended here, so its spend is booked here, once. A recap can
 	// wait in the queue for a long time, and a daemon that stops while it
 	// waits must not lose what the batch cost.
@@ -428,6 +453,17 @@ func swarmRecapText(header string, rows []swarmRecapRow, instruction string) (te
 		// coordinator learns the outcome — so it is where the price belongs.
 		if snap.Usage.CostUSD > 0 {
 			sb.WriteString(i18n.P("swarm.summary.cost", "   cost: $%.4f", snap.Usage.CostUSD))
+			sb.WriteByte('\n')
+		}
+		// A step to the next rung (swarm_step_up). The row names both routes
+		// and the reason, so the coordinator knows which model gave the
+		// findings below and why the cost is higher.
+		if st := snap.Step; st != nil {
+			if st.Refused != "" {
+				sb.WriteString(i18n.P("swarm.summary.step_refused", "   step-up: refused. The step to %s did not run (%s). The reason for the step: %s", st.To, truncateForSummary(st.Refused, 240), st.Reason))
+			} else {
+				sb.WriteString(i18n.P("swarm.summary.step", "   step-up: moved from %s to %s, because %s", st.From, st.To, st.Reason))
+			}
 			sb.WriteByte('\n')
 		}
 		if snap.Err != "" {

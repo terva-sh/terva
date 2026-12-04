@@ -137,7 +137,12 @@ func IngestEvent(ev Event, log *EventLog, sink Sink, a *Agent) {
 		// OnTurnEnd fan-out, so a recap subscriber reading the snapshot in
 		// its callback sees the validated document, not a race.
 		a.captureDeliverable()
+		class, _ := ev.Data["error_class"].(string)
+		if stopped, _ := ev.Data["interrupted"].(bool); stopped {
+			class = TurnInterrupted
+		}
 		a.mu.Lock()
+		a.turnErrClass = class
 		fn := a.OnTurnEnd
 		a.mu.Unlock()
 		if fn != nil {

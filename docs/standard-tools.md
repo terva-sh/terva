@@ -509,7 +509,7 @@ conditional tools, though, and the rest are tabled further down.
 
 | Tool | Injected when | Authority | Skin |
 |---|---|---|---|
-| `swarm_spawn` | auto-swarm on (coding sessions only) | process execution | fire-and-forget parallel coding sub-agents; a `tier` picks a cheaper model, never stronger than the host. An optional `deliverable_schema` (JSON Schema, object at the top level) demands a structured report back, see below. See [tui.md](tui.md) (auto-swarm). |
+| `swarm_spawn` | auto-swarm on (coding sessions only) | process execution | fire-and-forget parallel coding sub-agents; a `tier` picks a cheaper model, never stronger than the host. An optional `deliverable_schema` (JSON Schema, object at the top level) demands a structured report back, and an optional `targets` list fans one task template out to one sub-agent for each target, see below. See [tui.md](tui.md) (auto-swarm). |
 | `actor_spawn` | `--play` with a declared cast | process execution | synchronous "director voices an actor", hands the actor a situation, waits, returns its line. Cast is closed and named; the model dispatches by name, never a path. See [personas.md](personas.md#cast-and-actor-dispatch). |
 
 Because they wrap the same engine they share its lifecycle, session
@@ -534,6 +534,20 @@ re-validates either route when the task ends and surfaces the parsed
 deliverable, or its absence with the reason, on the task record and in the
 auto-swarm recap. See [tui.md](tui.md) (auto-swarm) for the operator's view.
 
+**Fan-out** (`targets`): a `swarm_spawn` call can carry a `targets` list of 1
+to 8 items and a task that holds `{target}`. The tool starts one sub-agent for
+each target, with `{target}` in the task replaced by that target. Each child is
+an ordinary spawn with the call's tier, persona, and `deliverable_schema`, so
+the reports come back in one shape and the host writes one brief instead of
+many. The tool refuses the call before any spawn when the task has no
+`{target}`, when the list holds more than 8 items, an empty item, or a repeated
+item, or when the call also names a `ticket`. An empty list beside a task that
+holds `{target}` is refused too. An empty list beside a plain task is a single
+spawn. A spawn that fails part-way stops
+the fan-out. The result then names the targets that started and the targets
+that did not, and the started sub-agents keep running. In an untrusted
+workspace the person answers the trust gate once for the call.
+
 `generate_image` is likewise conditional, injected only when an `image` config
 block resolves a backend (opt-in, off by default). It turns a prompt into an
 image via a registry of backends (hosted or self-hosted, adapter-per-protocol,
@@ -541,6 +555,21 @@ and separate from the model catalog), returns it inline, and optionally writes i
 into the workspace through the sandbox. Workspace-mutating and it spends money on
 hosted backends, so it is approval-gated and absent in plan mode. See
 [image-generation.md](image-generation.md).
+
+`advisor` is conditional too. `Resolve` registers it in a host session when the
+user's `advisor` block names a model that resolves strictly with a credential.
+It is a core built-in and not an extension, for the reasons decision 0009 asks
+a built-in to give. No lower rung of the footprint ladder can carry it: a
+prompt or a skill cannot call a second model, a hook does not run on the
+model's request, and an MCP server or an extension does not receive the
+conversation, which is the whole input. It also needs harness-level lifecycle:
+the limit on the calls of one turn, and the booking of its spend. The cost
+that decision 0009 guards against is a tool in every session, and a session
+without the block carries nothing.
+
+| Tool | Registered when | Authority | Notes |
+|---|---|---|---|
+| `advisor` | the `advisor` block of the user file names a provider and a model that resolve with a credential, in a host session with the base workspace tools. Never in a swarm sub-agent | network read, kept in plan | asks a stronger model for advice. It takes no arguments and sends the conversation as plain text in one request with no tool definitions. First-party, so `workspace` mode does not ask: the person named the model, and `advisor.max_uses` bounds each turn. `ask` and `auto-edit` prompt. Plan keeps it, because it changes nothing. See [models.md](models.md#an-advisor-for-a-cheap-host) and [permissions.md](permissions.md#the-advisor). |
 
 The remaining conditional tools are injected by
 `packages/agent/workspace/workspace_session.go`, each from a declarative
@@ -562,6 +591,9 @@ rather than patching a live one:
 | `talkoot_propose` | the session holds a seat in a talkoot | local data | proposes a roster change: an add, an edit, a removal, or a look change, alone or in a batch, or the undo of an approved proposal. It never writes the roster. The daemon applies the batch to a copy and checks every roster rule, then records the proposal as an envelope to no member, so the sender's rate limit and the chain's hop limit count it, and puts a card in the talkoot's inbox. Only a person's `talkoot.decide` applies it (decision 0025). The seat names the proposer, and a card whose member changes its own authority says so in its title. Plan mode keeps it, and the user's rules still apply. |
 | `talkoot_wake` | the session holds a seat in a talkoot as a native member, and `talkoot_wakes` in user configuration turns wakes on. A worker member has it through the Talkoot MCP bridge at all times, and the daemon refuses its call while that key is off | external mutation | sets one later turn for the member itself: a delay in minutes and a reason of one line. The daemon's timer service keeps the due time, and the firing is an envelope of kind `wake` from the member to itself, so a pause, the working limit, and the queue's safe boundary hold it as they hold any envelope. The router refuses it outside a chain with a person at its root. The firing takes one hop of its chain, so the chain's hop limit stops a member that sets a new wake in each turn a wake started. The seat refuses a wake past the person's caps, and names the cap. It also refuses in a daemon that keeps no timers. It starts a turn that spends the member's budget, so it classifies like `talkoot_send`: plan mode keeps it, and the user's rules still apply. It is not a seat tool, so a roster's `tools` list narrows it, for a native member and for a worker. The MCP bridge serves it since the 2026-11-19 amendment of decision 0023, under the same caps and the same test of the chain (decision 0029 rules 4 and 9). A worker's woken turn runs in the worker's own harness, outside terva's gate, and that amendment records the cost. The session of a routine's run holds a tool of the same name with its own text, while the routine's card allows a follow-up. There it sets one more run of the routine, and the router counts the follow-ups from the room (rule 11). |
 | `talkoot_routine` | the session holds a seat in a talkoot as a native member, and `talkoot_routines` in user configuration turns routines on | local data | asks the person for a routine: a kind (`watcher`, `brief`, or `task`), a recurring schedule, a prompt or a command, and any of six limits. It never stores a routine. The seat checks the request, records it as an envelope to no member, as `talkoot_propose` does, and puts a card in the talkoot's inbox. Only a person's `talkoot.decide` stores the routine and sets its timer, and the approval reads the configuration again. The card shows each limit that differs from the default of its kind, and the room's line holds every limit. The seat refuses a request while the team holds `talkoot_routines.max` routines, a second request from a member whose first one still waits, and a watcher command with a control character, which could hide a part of the command from the person who approves it. An approved task or brief runs at each of its times in a session of its own. That session has the roster and the note tools and none of the other seat tools, and no `talkoot_routine`. It has `talkoot_wake` only while its card allows a follow-up and wakes are on. It keeps `ask_user_question`, with a deadline from `talkoot_routines.question_wait`: a question that nobody answers ends the run, and the daemon answers nothing for the person (decision 0029 rule 12). Its last text goes to the member as a report. A watcher does not run in this version. It classifies like `talkoot_propose`, so plan mode keeps it, and the user's rules still apply. It is not a seat tool, and the MCP bridge does not serve it, for the reasons `talkoot_wake` gives (decision 0029 rules 4 and 5). |
+| `watch` | `session_watchers` in user configuration turns watchers on, and the session holds no talkoot seat. A host with no timer service, such as the plain terminal, registers it and refuses each call, saying that watchers need the daemon | process execution | sets a watcher of this session: a shell command, a recurring schedule, a reason, an end, and two daily caps. The daemon's timer service runs the command with no model, under the confinement of a talkoot watcher, and a changed output queues a text from the source `watcher:change` into the idle session, which starts a turn. It stays out of the first-party trusted set, so workspace mode asks for it, and it is personal (`PermissionPolicy.Personal`): no session grant, saved rule, or approval classifier answers a call for the person. Its approval shows the whole plan, defaults filled in, and the call stores that plan. A turn that a watcher leads gets the unattended merge rule and cannot call it. See [watchers.md](watchers.md). |
+| `watchers` | the same as `watch` | local data | lists the session's watchers, or cancels one by id. It only takes authority away, so it runs unasked and plan mode keeps it. |
+| `goal` | the session's goal runs, in a session with the base tools. A pause or an end removes it | local read-only | the model reports on the goal that a person set: `done` with evidence, `blocked` with a reason, or `wait` with a duration. Each action calls a driver entry point and changes no file, so it runs unasked and plan mode keeps it. `blocked` and `wait` end the turn through a step gate. The entry points refuse a call unless the goal runs, so a stale tool set grants nothing. See [goals.md](goals.md). |
 | `terva_restart` | self-restart is enabled (`--allow-restart`) on a platform with `exec(2)`, in the TUI as well as web | *(unclassified, always prompts)* | re-execs the running binary in place, preserving the session. See below. |
 | `terva_arm_restart` | self-restart is enabled (`--allow-restart`), web session | *(unclassified, always prompts)* | declares that an imminent **supervisor** restart is planned for this session, just before the agent runs the supervisor command itself (e.g. `systemctl --user restart` to apply a changed unit, which `terva_restart`'s self-exec cannot do). Writes a short-lived on-disk marker so the SIGTERM that replaces the process is treated as planned: the interrupted command reconciles as expected (not a failure) and the exact session resumes. terva stays supervisor-agnostic, this only records intent. Shares `terva_restart`'s unclassified treatment for the same reason. |
 

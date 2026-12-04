@@ -12,6 +12,8 @@ import (
 	tervadocs "terva.sh/terva"
 	tervaexamples "terva.sh/terva/examples"
 	"terva.sh/terva/packages/agent/config"
+	"terva.sh/terva/packages/agent/extensions"
+	"terva.sh/terva/packages/agent/hooks"
 	"terva.sh/terva/packages/agent/imagegen"
 	"terva.sh/terva/packages/agent/lore"
 	"terva.sh/terva/packages/agent/mcpbridge"
@@ -203,6 +205,11 @@ type Resolved struct {
 	// self-context on a mid-session re-render. Empty for every normal run.
 	Portable string
 
+	// Advisor is the route of the advisor model, as "provider model", while
+	// this session's registry holds the `advisor` tool. Empty otherwise. An
+	// interface shows it, because a call sends the conversation there.
+	Advisor string
+
 	// NoTools mirrors args.NoTools. Like chat it suppresses ALL tools — but
 	// the tools only: built-ins are dropped in BuildToolRegistry, and the
 	// skill tool + extension/MCP merges are skipped (MergeExtensionTools),
@@ -304,8 +311,8 @@ func (r *Resolved) AdoptReadOnlySet(s *core.ReadOnlySet) {
 
 // PublishTools binds instance-local dispatchers before publishing the registry
 // and its classification together. The caller must finish assembly first.
-func (r *Resolved) PublishTools(ag *core.Agent, gate *permission.ConfirmGate) bool {
-	wireScriptingRegistry(ag, gate, r.ToolRegistry, r.readOnlySet)
+func (r *Resolved) PublishTools(ag *core.Agent, hookEng *hooks.Engine, gate *permission.ConfirmGate, extMgr *extensions.Manager, rungs ...Rung) bool {
+	wireScriptingRegistry(ag, hookEng, gate, extMgr, r.ToolRegistry, r.readOnlySet, rungs...)
 	return ag.SetToolsWithReadOnly(r.ToolRegistry, r.readOnlySet)
 }
 
@@ -1350,7 +1357,14 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 	// both are on, so a session can keep the tool without the nudge.
 	if HasBaseWorkspaceTools(args) && config.AutoSwarmEnabled() && config.AutoSwarmNudgeEnabled() {
 		logPersonaRosterTripwire()
-		append_ = append(append_, PromptSegment{Source: SourceAutoSwarm, Text: autoSwarmAddendum()})
+		source := SourceAutoSwarm
+		switch config.SwarmPosture() {
+		case config.SwarmPostureOrchestrator:
+			source = SourceAutoSwarmOrchestrator
+		case config.SwarmPostureDelegate:
+			source = SourceAutoSwarmDelegate
+		}
+		append_ = append(append_, PromptSegment{Source: source, Text: autoSwarmAddendum()})
 	}
 	// Where the sub-agents' files land. Gated on the swarm TOOL (Toggle 1), not
 	// on the nudge: this is not a disposition the user can find pushy, it is a
@@ -1369,6 +1383,19 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 	if CastSkinActive(args) && config.AutoSwarmNudgeEnabled() {
 		if refs := MergedCastRefs(args, args.CWD, trusted); len(refs) > 0 {
 			append_ = append(append_, PromptSegment{Source: SourceCast, Text: castAddendum()})
+		}
+	}
+	// The advisor: a stronger model that the host can consult. The tool and
+	// its addendum come from one value, so the prompt names the tool exactly
+	// when the registry holds it. The status tool learns the route for its
+	// own line. See advisorTool for who gets one.
+	var advisorLabel string
+	if adv := advisorTool(args); adv != nil {
+		reg[tools.AdvisorToolName] = adv
+		advisorLabel = adv.Route.Label()
+		append_ = append(append_, PromptSegment{Source: SourceAdvisor, Text: AdvisorAddendum()})
+		if st, ok := reg["terva_status"].(*tools.StatusTool); ok {
+			st.Advisor = adv.Route
 		}
 	}
 	// Swarm children (--swarm-agent) report back through the auto-swarm
@@ -1604,6 +1631,19 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 
 	max := args.MaxSteps // 0 = unlimited
 
+	// The status tool reports the posture that this prompt holds. It is set
+	// here, beside the prompt, so every front end reports it, and so a config
+	// change after the build cannot make the report and the prompt disagree.
+	// It also names the providers that a rung of this host's ladder puts work
+	// on, from the user layer the ladder is read from.
+	if st, ok := reg["terva_status"].(*tools.StatusTool); ok {
+		st.SwarmPosture = SessionSwarmPosture(sysSegs)
+		st.SwarmStepUp = eff.Config.SwarmStepUp
+		if uc, uerr := config.LoadConfig(); uerr == nil {
+			st.TierProviders = tools.TierProviders(provName, SwarmTierMap(uc.SwarmTiers))
+		}
+	}
+
 	return Resolved{
 		Provider:                 provName,
 		Model:                    model,
@@ -1641,6 +1681,7 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 		LazyToolActive:           lazyToolActive(eff.Config.LazyToolActive, args),
 		EngineFeatures:           eff.Config.EngineFeatures,
 		EscalateAuto:             eff.Config.Escalation != nil && eff.Config.Escalation.Auto,
+		Advisor:                  advisorLabel,
 		Trusted:                  trusted,
 		promptOpts:               sysOpts,
 		SystemSegments:           sysSegs,
@@ -1849,7 +1890,7 @@ func (r Resolved) dispatchClient() provider.Client {
 // stale token so the request surfaces a clear provider 401 rather than a bare
 // refresh error (the prior wrapper's behavior).
 
-// UseSandbox replaces the sandbox pointer that every tool in r's
+// UseSandbox replaces the sandbox pointer that every sandboxed tool in r's
 // registry references. Used to keep the /jail state stable across
 // agent rebuilds (e.g. /login, /model switching providers).
 func (r *Resolved) UseSandbox(s *tools.Sandbox) {
@@ -1857,22 +1898,10 @@ func (r *Resolved) UseSandbox(s *tools.Sandbox) {
 		return
 	}
 	r.Sandbox = s
-	for name, t := range r.ToolRegistry {
-		switch v := t.(type) {
-		case *tools.ReadTool:
-			v.Sandbox = s
-		case *tools.WriteTool:
-			v.Sandbox = s
-		case *tools.EditTool:
-			v.Sandbox = s
-		case *tools.BashTool:
-			v.Sandbox = s
-		case *tools.GrepTool:
-			v.Sandbox = s
-		case *tools.GlobTool:
-			v.Sandbox = s
+	for _, t := range r.ToolRegistry {
+		if b, ok := t.(tools.SandboxBinder); ok {
+			b.SetSandbox(s)
 		}
-		_ = name
 	}
 }
 
@@ -2200,6 +2229,11 @@ func (r Resolved) NewAgent(gate core.Gate, extra ...core.Option) *core.Agent {
 	if st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool); ok {
 		st.Agent = a
 	}
+	// The advisor's count of calls watches this agent from here on, before
+	// the session takes its first message. See tools.AdvisorTool.Bind.
+	if adv, ok := r.ToolRegistry[tools.AdvisorToolName].(*tools.AdvisorTool); ok {
+		adv.Bind(a)
+	}
 	// Same late-binding fallback for session_inspect's current-session default.
 	if si, ok := r.ToolRegistry["session_inspect"].(*tools.SessionInspectTool); ok {
 		si.Agent = a
@@ -2510,15 +2544,27 @@ func BuildToolRegistry(args Args, approval permission.ApprovalMode, cwd string, 
 	}
 	// Recognized built-in tool names, captured BEFORE the plan-mode prune below
 	// so a --tools entry for a tool that plan mode legitimately drops (write,
-	// bash, …) isn't mistaken for a typo. skill and activate_tools are added to
-	// the registry by the caller after this --tools filter, so they count as
-	// recognized here too. Backs the unknown-name warning at the bottom.
-	recognized := make(map[string]bool, len(all)+2)
+	// bash, …) isn't mistaken for a typo. Stage-2 tools registered by Resolve
+	// after this --tools filter (skill, activate_tools, advisor, deliver_result,
+	// and the task board tools) count as recognized here too. Backs the
+	// unknown-name warning at the bottom.
+	stage2Builtins := []string{
+		"skill",
+		"activate_tools",
+		tools.AdvisorToolName,
+		"deliver_result",
+		"task_list",
+		"task_create",
+		"task_update",
+		"task_archive",
+	}
+	recognized := make(map[string]bool, len(all)+len(stage2Builtins))
 	for name := range all {
 		recognized[name] = true
 	}
-	recognized["skill"] = true
-	recognized["activate_tools"] = true
+	for _, name := range stage2Builtins {
+		recognized[name] = true
+	}
 	// Plan mode promises read-only: mutating tools don't enter the
 	// registry at all (the model shouldn't even see them), with the
 	// confirm gate as the backstop for anything that arrives later.

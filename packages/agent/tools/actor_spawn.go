@@ -64,6 +64,9 @@ type ActorSpawnTool struct {
 	HostProvider string
 	HostModel    string
 	Tiers        SwarmTierMap
+	// CheckRoute refuses a tier whose rung runs on another provider that
+	// cannot run, as for swarm_spawn. Nil refuses every such rung.
+	CheckRoute func(provider, model string) error
 	// WorldLore renders the World-lore block the named actor is cleared to see
 	// for this situation (Worlds W6): the L2 audience filter applied to the
 	// session's lorebook, keyword-scanned against the situation and the recent
@@ -226,7 +229,9 @@ func (t *ActorSpawnTool) acquire(ctx context.Context, name, task string, member 
 	hostProvider, hostModel := t.host()
 	// One route resolver for both spawn tools, so the effort rules cannot drift:
 	// it validates the effort word and lets an explicit one beat the tier's.
-	route, errMsg := resolveSpawnRoute(swarmSpawnArgs{Tier: tier, Reasoning: reasoning}, hostProvider, hostModel, t.Tiers)
+	// No default tier: swarm_default_tier is for swarm_spawn alone, and an
+	// actor's tier is the one its casting names.
+	route, errMsg := resolveSpawnRoute(swarmSpawnArgs{Tier: tier, Reasoning: reasoning}, hostProvider, hostModel, t.Tiers, "")
 	if errMsg != "" {
 		return nil, nil, errors.New(errMsg)
 	}
@@ -235,6 +240,19 @@ func (t *ActorSpawnTool) acquire(ctx context.Context, name, task string, member 
 		// An explicit per-actor pin (Phase 7) overrides the host/tier route — the
 		// author chose this model for this actor, so it may differ from the host.
 		spawnProvider, spawnModel = member.Provider, member.Model
+	} else if route.Tier.Provider != "" {
+		// A rung on another provider runs there with its own credential, or
+		// the actor does not start, as for swarm_spawn.
+		setting := "swarm_tiers." + hostProvider + "." + route.TierName
+		switch {
+		case route.Tier.Model == "":
+			return nil, nil, fmt.Errorf("%s names provider %q and no model, and that provider has no built-in model for the rung", setting, route.Tier.Provider)
+		case t.CheckRoute == nil:
+			return nil, nil, fmt.Errorf("%s names provider %q, and this host cannot check a route on another provider", setting, route.Tier.Provider)
+		}
+		if err := t.CheckRoute(route.Tier.Provider, route.Tier.Model); err != nil {
+			return nil, nil, fmt.Errorf("%s names %s, and that route cannot run: %w", setting, route.Tier.Label(), err)
+		}
 	}
 	// The effort survives a cast pin that replaced the model, because effort is
 	// orthogonal to the route.

@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	"terva.sh/terva/packages/agent/config"
 	"terva.sh/terva/packages/agent/persona"
 	"terva.sh/terva/packages/i18n"
 )
@@ -78,6 +79,12 @@ func personaRoster(ps []persona.Persona) string {
 // toggle strips/re-adds the exact same string.
 func autoSwarmAddendum() string {
 	addendum := i18n.P("swarm.addendum", AutoSwarmSystemAddendum)
+	switch config.SwarmPosture() {
+	case config.SwarmPostureOrchestrator:
+		addendum = orchestratorAddendum()
+	case config.SwarmPostureDelegate:
+		addendum = delegateAddendum()
+	}
 	roster := personaRoster(dispatchablePersonas())
 	if roster == "" {
 		return addendum
@@ -111,4 +118,20 @@ func logPersonaRosterTripwire() {
 	if n := len(dispatchablePersonas()); n > personaRosterTripwire {
 		fmt.Fprintf(os.Stderr, "terva: %d dispatchable personas exceed the inject-roster tripwire (%d); consider an on-demand persona-search tool (see docs/proposals/persona-swarm-dispatch.md)\n", n, personaRosterTripwire)
 	}
+}
+
+// SessionSwarmPosture returns the posture that a session's prompt holds:
+// orchestrator or delegate when its segments carry that addendum, and empty
+// otherwise. A session that cannot spawn, or that runs with the nudge off,
+// holds no addendum and so no posture.
+func SessionSwarmPosture(segs []PromptSegment) string {
+	for _, s := range segs {
+		switch s.Source {
+		case SourceAutoSwarmOrchestrator:
+			return config.SwarmPostureOrchestrator
+		case SourceAutoSwarmDelegate:
+			return config.SwarmPostureDelegate
+		}
+	}
+	return ""
 }

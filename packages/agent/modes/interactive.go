@@ -892,6 +892,19 @@ type Interactive struct {
 	// user config, never over the wire — so this only ever mirrors. Guarded by mu.
 	carrierClassifierMode string
 
+	// carrierAdvisor caches the route of the session's advisor model for the
+	// status-bar badge, as "provider model", from the same settings surface.
+	// Empty while the session holds no advisor tool. Guarded by mu.
+	carrierAdvisor string
+	// carrierTierProviders mirrors the tier_providers item of the daemon's
+	// settings surface, and is empty while no rung names another provider.
+	// Guarded by mu.
+	carrierTierProviders string
+	// carrierSwarmPosture mirrors the session's swarm posture from the
+	// daemon's settings surface while it is orchestrator, and is empty
+	// otherwise. Guarded by mu.
+	carrierSwarmPosture string
+
 	// shellResultContext caches the daemon's shell_result_context engine feature
 	// (default OFF), refreshed alongside the approval mode above. Read before a
 	// "!" escape's output is sent, so output the daemon would discard never goes
@@ -951,6 +964,18 @@ type Interactive struct {
 	// Cached as ctrlproto items; taskBoardRows maps them to tasks.Task for the
 	// shared renderers.
 	carrierTaskBoard []ctrlproto.TaskBoardItem
+	// carrierGoal caches the bound session's goal for the status chip and
+	// /goal status. The goal event and each goal verb's result fill it, and a
+	// snapshot refreshes it (refreshCarrierGoal). goalReported is the start
+	// time of each goal whose end report was written or is not owed, by
+	// UnixNano, so one goal reports once whatever order its views arrive
+	// in. Guarded by mu.
+	carrierGoal  *ctrlproto.GoalView
+	goalReported map[int64]bool
+	// goalSeenOpen is the start time of the last goal this client saw
+	// running or paused. A refresh that finds that goal ended leaves its
+	// report to the end event. Guarded by mu.
+	goalSeenOpen time.Time
 	// carrierTaskBoardSession is the session id carrierTaskBoard was filled for.
 	// The board fetch is async (refreshCarrierTaskBoard runs off the pump), so a
 	// switch can land while a fetch is in flight; keying the cache lets a commit

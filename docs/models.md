@@ -938,7 +938,23 @@ The built-in GPT-6 rows declare OpenAI's published sets, so an `openai-compatibl
 
 ## Swarm sub-agent tiers (weak / medium / strong / cheap)
 
-When auto-swarm is on, the agent picks a `tier` for each background sub-agent it spawns. A tier always resolves **for the host's own provider** (a sub-agent stays on the provider you're using), and each provider maps the tiers to its own models.
+These keys in `$TERVA_HOME/config.json` decide how a session delegates. A project's `.terva/config.json` can set none of them.
+
+| Key | Default | What it does | First release |
+|---|---|---|---|
+| `auto_swarm_enabled` | off | Gives the model the `swarm_spawn` tool. | v0.143.0 or earlier |
+| `auto_swarm_nudge` | on | Puts the swarm text into the system prompt. A posture needs it on. | v0.143.0 or earlier |
+| `swarm_tiers` | the built-in table below | Maps each tier to a model, per provider. | v0.143.0 or earlier |
+| `swarm_posture` | `parallel` | Chooses the swarm text: `parallel`, `orchestrator` or `delegate`. | v0.144.0 |
+| `swarm_default_tier` | absent | Sets the tier of a spawn that names none. Absent, such a spawn runs on the host model, except under `delegate`. | v0.144.0 |
+| `swarm_step_up` | off | Moves a failed sub-agent to the next rung, once. | v0.144.0 |
+| `advisor` | absent | Names a strong model that a cheap host can consult. | v0.144.0 |
+
+A release older than the one in the last column ignores the key, and it gives no warning. Run `terva --version` to see your release.
+
+`auto_swarm_enabled` and `auto_swarm_nudge` are two separate switches, and a posture needs both on. With the nudge off, the model has the tool but the prompt holds no swarm text, so `swarm_posture` has no effect.
+
+When auto-swarm is on, the agent picks a `tier` for each background sub-agent it spawns. A tier resolves on **the ladder of the host's own provider**, and each provider maps the tiers to its own models. A sub-agent stays on the provider you're using unless a rung that you set names another one ([a rung on another provider](#a-rung-on-another-provider)).
 
 There are two axes, and they answer different questions:
 
@@ -970,6 +986,8 @@ A resolved tier never picks a *speculative* catalog entry, meaning a model terva
 
 **Every other provider, gateways like opencode-go, OpenRouter and LiteLLM included, has no built-in mapping**, so `tier` is ignored there and sub-agents fall back to the full host model (which is why a `tier: weak` spawn on opencode-go still costs host-model price). To get cheap tiers on those providers, configure them yourself.
 
+An `anthropic-compatible` or `openai-compatible` endpoint is such a provider too, even when it serves Claude or GPT models. The built-in Anthropic row applies to the `anthropic` provider alone. An endpoint that you named `cpa` and that serves Claude needs its own ladder (see [A gateway in front of Claude](#a-gateway-in-front-of-claude)).
+
 **See what resolves today, and what to set:**
 
 ```bash
@@ -995,6 +1013,191 @@ Providers with no mapping are flagged, with a ready-to-paste config block and ca
 ```
 
 The ids must be real models in that provider's catalog (`terva models tiers` flags ones that aren't). Your entries **override** the built-in guesses; a **partial** map is fine, and any tier you leave out falls back to the built-in guess for that provider, then to the host model. The host-cap rule still applies: when terva can identify the host model's own tier (by your configured ids or the built-in families), it never resolves a *stronger* tier than the host.
+
+### A gateway in front of Claude
+
+An `anthropic-compatible` endpoint that serves Claude gets no tier from the built-in table. Copy the Anthropic row into `swarm_tiers` under the endpoint's name. For an endpoint named `cpa`:
+
+```json
+{
+  "swarm_tiers": {
+    "cpa": {
+      "cheap":  { "model": "claude-haiku-5-5", "reasoning": "minimum" },
+      "weak":   { "model": "claude-haiku-5-5", "reasoning": "high" },
+      "medium": { "model": "claude-opus-5-5",  "reasoning": "low" },
+      "strong": { "model": "claude-opus-5-5",  "reasoning": "high" }
+    }
+  }
+}
+```
+
+Use the model ids that the endpoint lists. `terva models tiers` then shows each rung as `override`, and it flags an id that the endpoint does not list.
+
+A gateway also sends no prices, so terva prices its models at zero. A session on it then reports no spend, and the recap leaves out its cost lines ([What the recap says under a cost posture](#what-the-recap-says-under-a-cost-posture)). To see the costs, set `priceInput`, `priceOutput`, `priceCacheRead` and `priceCacheWrite` on each model in `$TERVA_HOME/models.json` ([Custom models](#custom-models)).
+
+### A rung on another provider
+
+A rung can name a provider beside its model. The rung then runs on that provider, with that provider's credential. This is the recipe for two direct accounts, such as a Kimi host whose cheap work goes to DeepSeek:
+
+```json
+{
+  "swarm_tiers": {
+    "kimi": {
+      "cheap":  { "provider": "deepseek", "model": "deepseek-v4-flash", "reasoning": "minimum" },
+      "weak":   { "provider": "deepseek", "model": "deepseek-v4-flash" },
+      "medium": { "provider": "deepseek", "model": "deepseek-v4-pro" }
+    }
+  }
+}
+```
+
+A gateway that lists both vendors needs no provider field. On `opencode-go`, for example, `swarm_tiers.opencode-go.weak` can name `deepseek-v4.1-flash` beside a `kimi-k3.1-pro` host. The field is for two direct accounts.
+
+**Every caller follows the provider.** `swarm_spawn`, the workflow `tier` option, an actor's `tier`, the approval classifier, `terva ticket groom`, a talkoot member's tier, and a raati rigor level 1 seat all run a rung on its own provider. A rung that names the provider of its own ladder is a rung on the host.
+
+**A rung that cannot run refuses.** When the rung's provider has no credential, or its model is not in that provider's catalog, a spawn returns an error that names the setting, such as `swarm_tiers.kimi.weak`, and starts no sub-agent. It does not fall back to the host model, because that would bill the dearest route in place of the cheap one you chose. The workflow host, an actor, the classifier, the groomer, a talkoot member and a raati rigor level 1 panel refuse the same way. `terva models tiers` prints the provider of every rung and flags a rung with no credential.
+
+A rung can name a provider and no model. It then takes that provider's built-in model for the rung. A provider with no built-in table, such as a custom endpoint, has no such model, and the rung refuses until you name the model.
+
+**The host cap compares prices across providers.** A rung on another provider is priced in that provider's catalog, so a host that costs less than such a rung cannot reach it through `medium` or `strong`. Where a price is missing or zero, the cap does not rank the host, which is the rule inside one provider too.
+
+**It shows wherever you are.** A rung on another provider sends a task and its files to a second vendor. While a rung of any ladder names a provider other than the host's, `terva_status` prints `swarm tiers on another provider: deepseek` and carries the list as `tier_providers` in its `Details`. The TUI status bar shows `tiers → deepseek`, and the settings pane of the web client shows a read-only row. All of this shows with `auto_swarm_enabled` off too, because the classifier, the groomer, a talkoot, a workflow and raati read the same ladder. The list covers every ladder and not the host's alone, because raati can seat a panel from another provider's ladder.
+
+Like the rest of `swarm_tiers`, the field is read from `$TERVA_HOME/config.json` alone. A project's `.terva/config.json` cannot set it.
+
+### A default tier for a spawn that names none
+
+A `swarm_spawn` call that names no `tier`, no `model` and no `provider` runs on the host model. That is the dearest route a session has, and a model rarely asks for a cheaper one unprompted. `swarm_default_tier` changes what such a call gets:
+
+```json
+{ "swarm_default_tier": "cheap" }
+```
+
+The value is one of the four tier names: `weak`, `medium`, `strong` or `cheap`. The key ships absent, and without it nothing changes.
+
+The default acts on that one call alone:
+
+| The call names | The sub-agent runs on |
+|---|---|
+| nothing | the default tier |
+| a `tier` | that tier |
+| `tier: host` | the host model |
+| a `model` and a `provider` | that model, with a `tier` beside them or without one |
+
+`host` is a fifth value of `tier`, and it is valid whether a default is set or not. It asks for the model the session itself runs on. `strong` is not the same request: on the Anthropic ladder `strong` is Opus, whatever the host is.
+
+A default tier follows every rule of a tier that a call names. `weak`, `medium` and `strong` stay capped at the host model's own strength, and `cheap` is never capped. On a provider with no model for the tier, the sub-agent runs on the host model, and the result of the spawn says that the default tier is not available.
+
+The result of a spawn marks a tier that came from the default, so the model knows that it did not choose it and that `tier: host` is there to ask for. `terva_status` prints the default tier while auto-swarm is on, and its `Details` carry it as `swarm_default_tier`.
+
+```bash
+terva models tiers
+```
+
+prints the default tier first, and then the model it resolves to under each provider. A value that names no tier is reported there and is treated as absent. A misspelled word must not stop every spawn.
+
+Like `swarm_tiers`, the key is read from `$TERVA_HOME/config.json` alone. A project's `.terva/config.json` cannot set it.
+
+### An orchestrator posture
+
+With `auto_swarm_enabled` on, the system prompt tells the model to spawn sub-agents for parallel work and to keep large reads out of its own context. It says nothing about cost. A strong host under that text still reads and edits most things itself. `swarm_posture` replaces the text:
+
+```json
+{ "swarm_posture": "orchestrator" }
+```
+
+The value is `parallel`, the default, `orchestrator`, or `delegate` (below). Any other value is the default. Under `orchestrator` the system prompt carries these six rules in place of the parallel text:
+
+1. Give a sub-agent the work to read files, to search, and to make mechanical edits. Keep the design, the diagnosis, and the final check.
+2. Make a small change yourself. A change of a few lines costs less than the brief for it.
+3. Write a brief that names the files, states what you already know, and states what done means.
+4. Ask for a short report in a fixed shape.
+5. Check the result against the diff and the tests. Do not read the sources again.
+6. Name a tier on every `swarm_spawn` call. Use `cheap` for a task that reads or searches. Use `weak` for a mechanical edit. Use `host` for a task that needs your own model.
+
+Rule 6 names a tier on every spawn, so the posture does not depend on `swarm_default_tier`. Set either one alone or both. The rules do not forbid the host's own tools: rule 2 keeps a small change with the host.
+
+The posture acts only while `auto_swarm_enabled` is on. With `auto_swarm_nudge` set to false, the prompt carries neither text, whatever the posture is. The persona roster follows the text under both postures.
+
+A change applies to new sessions. The text is part of the system prompt, and a change in the middle of a session would discard the cached prompt. While a session's prompt holds the orchestrator text, `terva_status` prints `swarm posture: orchestrator` and its `Details` carry it as `swarm_posture`. The TUI status bar shows `⛭ orchestrator`, and the settings pane of the web client shows a read-only "Swarm posture" row.
+
+Like `swarm_tiers`, the key is read from `$TERVA_HOME/config.json` alone. A project's `.terva/config.json` cannot set it, because the posture changes how much a session spends through sub-agents.
+
+### A delegate posture
+
+The orchestrator rules say how to hand work off. They do not say to hand it off, and a strong host reads them as optional. On 2026-12-03, 27 runs of the delegation comparison on an Opus host gave no `swarm_spawn` call under either the parallel text or the orchestrator text. `delegate` is a directive:
+
+```json
+{ "swarm_posture": "delegate" }
+```
+
+Under `delegate` the system prompt tells the host these rules:
+
+1. Write a short plan before it reads or changes files. The plan names each part of the work, the sub-agent for it, and its tier.
+2. Give each part that reads files, searches the tree, or edits more than one file to a sub-agent. Start the sub-agents for independent parts in one turn. When many targets get the same task, make one `swarm_spawn` call with `targets` and one task that holds `{target}`.
+3. Keep the plan, the design, the diagnosis, and the final check. Make a change of a few lines in one file itself.
+4. Name a tier on every `swarm_spawn` call: `cheap` to read or search, and `weak` for a mechanical edit or a fix that a test failure points to. The `host` tier, or any tier that runs on the host's own model, saves nothing, so the host uses one only for a part that needs its judgment.
+5. Write a brief that names the files, the known facts, and what done means. Ask for a short report in a fixed shape.
+6. Check each report against the diff and the tests. Give the user only what was asked, and leave out what a sub-agent ruled out.
+
+Rules 4 and 6 changed after the first repetition of an A/B on 2026-12-03. On a four-package fix, the host sent each fix to `medium`, which on that ladder is the host's own model at low effort, and the delegated part cost $1.38 against $0.54 for the whole orchestrator run. On the listener survey, the merged answer named the files that the sub-agents had ruled out.
+
+Two short examples follow the rules: a search across the top directories, and a rename that 40 files call. Like the orchestrator rules, these rules do not forbid the host's own tools.
+
+Under `delegate`, a `swarm_spawn` call that names no tier, no model and no provider takes the `cheap` tier when `swarm_default_tier` names no tier. A host that leaves the tier out therefore does not run its sub-agents on its own model. A `swarm_default_tier` that names a tier still wins. The fallback follows the posture that the session's prompt holds, so a change to the file in the middle of a session moves neither the text nor the fallback. `terva_status` reports the fallback as the default tier, and `terva models tiers` names it.
+
+Everything else is as for `orchestrator`. The posture acts only while `auto_swarm_enabled` and `auto_swarm_nudge` are on, and a change applies to new sessions. `terva_status` prints `swarm posture: delegate`. The key is read from `$TERVA_HOME/config.json` alone. The `parallel` and `orchestrator` texts do not change, because the comparison measures against them.
+
+### What the recap says under a cost posture
+
+Under `orchestrator` or `delegate`, the `[auto-swarm update]` recap ends with two more lines before its instruction:
+
+```text
+On your own model, the work of this batch would cost about $0.4210. The sub-agents spent $0.0066.
+This session so far: your own turns spent $1.2000, and sub-agents spent $0.0066.
+```
+
+The first line prices what each sub-agent used at the host model's catalog rates, with the cache split kept, and puts the price beside what the sub-agents spent. A sub-agent that ran on the host route counts at its own cost on both sides. It uses the base rates and no long-context sheet, because a sub-agent's usage is the sum of many requests, so the figure errs low. The line is left out when a sub-agent route has no price, when the host model has no catalog price, when every sub-agent ran on the host route, or when the saving is not positive.
+
+The second line divides the session's spend so far between the host's own turns and its sub-agents, this batch included. Advisor calls count with the host.
+
+The host cannot see what delegation saves without these lines. The recap is a turn that already exists, so the lines add no turn and leave the cached prompt alone. Under `parallel` the recap carries neither line.
+
+### A step to the next rung when a sub-agent fails
+
+A cheap sub-agent can fail where a stronger model would succeed. The host then spawns a new sub-agent, which reads the same files again, or does the work at host price. `swarm_step_up` moves the sub-agent that failed to the next rung of its ladder instead, once, and resumes it on its session and its worktree:
+
+```json
+{ "swarm_step_up": true }
+```
+
+The key is off by default. With it on, the swarm steps a sub-agent in two cases:
+
+- Its task ends with an error that another model could fix. A rate limit, a usage limit, a credential failure, and a stop that a person asked for are not such errors, so none of them steps.
+- Its spawn carried a `deliverable_schema`, and its report does not match the schema.
+
+A step moves `cheap` to `weak`, `weak` to `medium`, and `medium` to `strong`. The sub-agent keeps what it read. It receives one turn that names the error or the schema problem and the new model, and it continues the task from there. The spend before the step and the spend after it book on their own routes.
+
+Each sub-agent steps once. A sub-agent that fails again after its step stays failed, and a report that misses the schema again ends the task with the schema error. The recap row of a stepped sub-agent names both models and the reason:
+
+```text
+   step-up: moved from anthropic claude-haiku-5-5 (thinking: high) to anthropic claude-opus-5-5 (thinking: low), because the turn failed
+```
+
+The next rung can be one that cannot run: a rung on another provider with no credential, or a model that the provider's catalog lacks. The sub-agent then keeps its model and its status, and the swarm tries no other rung. The recap row says that the step was refused, and it names the setting and the reason. The refusal counts as the one step.
+
+These sub-agents never step:
+
+- A sub-agent that the spawn pinned with `model` and `provider`. It has no rung.
+- A sub-agent spawned with no `tier` while `swarm_default_tier` is absent. It runs on the host model.
+- A sub-agent spawned with `tier` set to `host`.
+- An external worker, which has a `backend`.
+- A sub-agent whose owner holds its lease, such as a talkoot member.
+- A sub-agent on the top rung, or one whose next rung is no stronger under the host cap. A step never passes the host cap.
+
+A sub-agent spawned with no `tier` while `swarm_default_tier` is set has the rung of the default, and it steps from that rung.
+
+A step happens in the workspace that tracks the sub-agent for its recap, which is where `swarm_spawn` runs. While the key is on, `terva_status` prints `swarm step-up: on` and its `Details` carry `swarm_step_up`. Like `swarm_posture`, the key is read from `$TERVA_HOME/config.json` alone. A project's `.terva/config.json` cannot set it, because a step raises what a session spends.
 
 ### A rung can name a thinking level instead of a model
 
@@ -1028,3 +1231,53 @@ Two consequences worth knowing:
 - **The built-in table never names an effort.** terva recognises model families; it does not guess how hard you want your sub-agents to think.
 
 A thinking ladder counts as a full ladder for raati rigor level 1, with one restriction, covered in [raati.md](raati.md).
+
+## An advisor for a cheap host
+
+A strong host model reads its whole context at the strong price on every turn. The inverse shape runs the session on a cheap model and lets it ask a strong model for advice a few times in a task. The `advisor` block in `$TERVA_HOME/config.json` names that strong model:
+
+```json
+{
+  "advisor": {
+    "provider": "anthropic",
+    "model": "claude-opus-5-5",
+    "reasoning": "high"
+  }
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `provider`, `model` | none | The advisor. Both are required. |
+| `reasoning` | the model's default | The advisor's thinking effort. |
+| `max_uses` | 3 | The most calls in one turn of the user. The top is 20. |
+| `max_tokens` | 2048 | The cap on one answer. The top is 16384. |
+
+With the block set, a session gets a tool named `advisor`, and its system prompt gains a short note on when to call it: before the first write, when the work does not converge, and before the model reports the task as complete. The tool takes no arguments.
+
+A call sends the advisor one request. The request holds a fixed system prompt and one message, and the message is the conversation as plain text: each message under its role, each tool call as its name and its arguments, and each tool result as its text. Thinking is left out, and an image is named and not sent. The request holds no tool definitions. Plain text is valid on every provider, so the host and the advisor do not need to share one.
+
+The answer comes back as the result of the tool, and you can read it in the transcript.
+
+Three bounds hold, and each one is checked before a request is sent:
+
+- A call past `max_uses` in one turn returns an error. A new turn starts when you send a message. A message that the harness writes, such as the recap of a sub-agent, starts none.
+  The limit holds across a compaction and a rebuilt tool registry in the middle of a turn. One case has no count: terva starts again, resumes the session, and a compaction has folded the start of the turn away. When the session's spend already holds an advisor call, the limit then reads as reached until you send a message.
+- Every request carries `max_tokens`.
+- A conversation that does not fit the advisor's context window returns an error. Compact the conversation, or name an advisor with a larger window.
+
+An error of the advisor's provider is an error of the tool and not of the turn. The model reads it and continues without advice.
+
+The route is honoured strictly. A provider or a model that resolves to another one registers no tool, and terva prints the reason one time on standard error. The same holds for a provider with no credential, and for a block that names a provider with no model.
+
+What a call spends books under the `advisor` role on the advisor's route. `terva_status` prints that line beside the host's, and the two are inside the session total. Advice is not delegation, so the delegated total does not hold it. The status report also names the advisor and counts the calls that returned an error, and its `Details` carry both as `advisor` and `advisor_errors`.
+
+Who gets the tool:
+
+- A host session with the base workspace tools gets it, in every mode.
+- A swarm sub-agent does not. The host decides when advice is worth its price.
+- A chat, a play session, and a session under `--no-tools` do not.
+
+The TUI names the advisor in its status bar, and the settings pane of the TUI and of the web client lists it as a read-only item. No interface can change it.
+
+The block is read from `$TERVA_HOME/config.json` alone. A project's `.terva/config.json` cannot set it, because a call sends the conversation to the advisor's provider. See [permissions.md](permissions.md#the-advisor) for what that means for approval.

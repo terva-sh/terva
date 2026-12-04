@@ -240,3 +240,164 @@ func TestOnlyACheapRungStillCountsAsAMapping(t *testing.T) {
 		t.Errorf("scaffold printed for a provider that already has a rung:\n%s", out)
 	}
 }
+
+// tiersOutput runs `terva models tiers` against a scratch home that holds
+// cfgJSON, and returns what it printed.
+func tiersOutput(t *testing.T, cfgJSON string) string {
+	t.Helper()
+	home := testsupport.TempDir(t)
+	t.Setenv("TERVA_HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(cfgJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	done := make(chan string, 1)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	runErr := runModelsTiers(false)
+	_ = w.Close()
+	os.Stdout = old
+	out := <-done
+	if runErr != nil {
+		t.Fatalf("runModelsTiers: %v", runErr)
+	}
+	return out
+}
+
+// providerBlock returns the lines that `terva models tiers` printed for one
+// provider: from its header to the next empty line.
+func providerBlock(out, providerID string) string {
+	var block []string
+	in := false
+	for _, l := range strings.Split(out, "\n") {
+		switch {
+		case !in && (l == providerID || strings.HasPrefix(l, providerID+" ")):
+			in = true
+		case in && strings.TrimSpace(l) == "":
+			return strings.Join(block, "\n")
+		}
+		if in {
+			block = append(block, l)
+		}
+	}
+	return strings.Join(block, "\n")
+}
+
+// `terva models tiers` prints the default tier and the model it resolves to on
+// each provider. ollama is the fixture for the reason the test above gives: it
+// has no ladder of its own, so the model can come only from this file.
+func TestModelsTiersPrintsTheDefaultTierAndItsModel(t *testing.T) {
+	out := tiersOutput(t, `{"swarm_default_tier": "cheap", "swarm_tiers": {"ollama": {"cheap": {"model": "llama-3.2-1b"}}}}`)
+	if !strings.Contains(out, "Default tier: cheap (swarm_default_tier)") {
+		t.Errorf("the default tier is not printed:\n%s", out)
+	}
+	if block := providerBlock(out, "ollama"); !strings.Contains(block, "default cheap → llama-3.2-1b") {
+		t.Errorf("ollama does not show the model of the default tier:\n%s", block)
+	}
+
+	// A provider with no model for the default tier says what a spawn does
+	// there, which is to run on the host model.
+	out = tiersOutput(t, `{"swarm_default_tier": "strong", "swarm_tiers": {"ollama": {"cheap": {"model": "llama-3.2-1b"}}}}`)
+	if block := providerBlock(out, "ollama"); !strings.Contains(block, "default strong → not available here") || !strings.Contains(block, "host model") {
+		t.Errorf("ollama has no strong rung, and the block does not say so:\n%s", block)
+	}
+}
+
+// A value outside the four names is reported, and it is not applied: no
+// provider shows a default line. With the key absent the command says that
+// too, so "none" never reads as a line the command forgot to print.
+func TestModelsTiersReportsADefaultTierThatNamesNoTier(t *testing.T) {
+	for _, bad := range []string{"chep", "host"} {
+		out := tiersOutput(t, `{"swarm_default_tier": "`+bad+`", "swarm_tiers": {"ollama": {"cheap": {"model": "llama-3.2-1b"}}}}`)
+		if !strings.Contains(out, `swarm_default_tier is "`+bad+`", which names no tier (weak, medium, strong, cheap)`) {
+			t.Errorf("%s: the value is not reported:\n%s", bad, out)
+		}
+		if !strings.Contains(out, "The value is ignored") || strings.Contains(out, "default "+bad+" →") {
+			t.Errorf("%s: the value must be reported as ignored and resolved nowhere:\n%s", bad, out)
+		}
+	}
+
+	out := tiersOutput(t, `{"swarm_tiers": {"ollama": {"cheap": {"model": "llama-3.2-1b"}}}}`)
+	if !strings.Contains(out, "Default tier: none (swarm_default_tier is not set)") || strings.Contains(out, "default cheap →") {
+		t.Errorf("with the key absent the command should say that no default is set:\n%s", out)
+	}
+}
+
+// `terva models tiers` names the provider of every rung, and flags a rung on a
+// provider with no credential, which a spawn on it refuses.
+func TestModelsTiersNamesTheProviderOfEachRung(t *testing.T) {
+	home := testsupport.TempDir(t)
+	t.Setenv("TERVA_HOME", home)
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	cfgJSON := `{"swarm_tiers": {"ollama": {"weak": {"provider": "deepseek", "model": "deepseek-v4-flash"}, "medium": {"provider": "nofamily"}, "strong": {"model": "qwen3:32b"}}}}`
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(cfgJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := captureTiers(t)
+	weak, strong := tierLine(out, "ollama", "weak"), tierLine(out, "ollama", "strong")
+	if !strings.Contains(weak, "deepseek deepseek-v4-flash") || !strings.Contains(weak, "NO credential for deepseek") {
+		t.Errorf("weak row = %q, want the deepseek route and the missing credential", weak)
+	}
+	if !strings.Contains(strong, "ollama qwen3:32b") || strings.Contains(strong, "credential") {
+		t.Errorf("strong row = %q, want the ollama route and no credential note", strong)
+	}
+	// A rung that names a provider with no built-in model shows the provider
+	// and why a spawn on it refuses, and not the dash of an unset rung.
+	if medium := tierLine(out, "ollama", "medium"); !strings.Contains(medium, "nofamily") || !strings.Contains(medium, "NO model") {
+		t.Errorf("medium row = %q, want the provider and the missing model", medium)
+	}
+
+	t.Setenv("DEEPSEEK_API_KEY", "rung-key")
+	if weak := tierLine(captureTiers(t), "ollama", "weak"); strings.Contains(weak, "credential") {
+		t.Errorf("weak row with a deepseek credential = %q, want no credential note", weak)
+	}
+}
+
+// captureTiers returns what `terva models tiers` prints.
+func captureTiers(t *testing.T) string {
+	t.Helper()
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	done := make(chan string, 1)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	runErr := runModelsTiers(false)
+	_ = w.Close()
+	os.Stdout = old
+	out := <-done
+	if runErr != nil {
+		t.Fatalf("runModelsTiers: %v", runErr)
+	}
+	return out
+}
+
+// tierLine returns the row of one rung under one provider's header.
+func tierLine(out, provider, rung string) string {
+	in := false
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, provider) {
+			in = true
+			continue
+		}
+		if in && strings.HasPrefix(strings.TrimSpace(l), rung+" ") {
+			return l
+		}
+		if in && l == "" {
+			break
+		}
+	}
+	return ""
+}

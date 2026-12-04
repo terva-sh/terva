@@ -59,6 +59,9 @@ type RaatiConveneTool struct {
 
 	// Tiers is the user's per-provider tier ladder (level 1).
 	Tiers SwarmTierMap
+	// CheckRoute refuses a level 1 seat on a rung of another provider that
+	// cannot run. Nil refuses every such seat.
+	CheckRoute func(provider, model string) error
 
 	// Level2 is the user's cross-provider seat list (level 2).
 	Level2 []raati.Binding
@@ -284,6 +287,9 @@ func (t *RaatiConveneTool) Execute(ctx context.Context, raw json.RawMessage, pro
 
 	pool, err := ResolveRaatiBindings(level, hostProvider, hostModel, ladderProv, t.Tiers, level2, len(raati.DefaultPanel()))
 	if err != nil {
+		return toolErr("raati_convene: " + err.Error()), nil
+	}
+	if err := CheckLevel1Seats(level, hostProvider, ladderProv, t.Tiers, t.CheckRoute); err != nil {
 		return toolErr("raati_convene: " + err.Error()), nil
 	}
 	// The gate honesty check reads the resolved SEATS, not the level: a

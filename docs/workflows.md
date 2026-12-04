@@ -105,7 +105,16 @@ Spawns one sub-agent on the swarm and resolves when its task ends.
 | `persona` | persona identity for the agent |
 | `backend` | worker backend, refused by hosts that run native children only |
 | `reasoning` | thinking effort, on the `--thinking` ladder. Separate from the model, so it rides a `model` override or a bare spawn |
+| `tier` | a rung of the host's ladder: `weak`, `medium`, `strong`, `cheap`, or `host`. It resolves as the `tier` of `swarm_spawn` does, under the same host cap. It acts only when the call names no `model`, `provider` or `backend`. `reasoning` beside it overrides the rung's effort |
 | `schema` | JSON Schema for a structured deliverable (object at the top level) |
+
+A tier resolves against the route that a bare `agent()` call takes: the
+provider and the model that your configuration resolves in the run's
+directory. `terva models tiers` prints what each rung resolves to.
+`swarm_default_tier` does not reach a workflow, so a call with no `tier` runs
+on that route. The journal keys a call on the tier name as the script wrote
+it. A resumed run therefore replays a finished `tier` call after
+`swarm_tiers` or the catalog moves the rung to another model.
 
 Two failure behaviors, by design:
 

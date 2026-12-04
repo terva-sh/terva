@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"terva.sh/terva/packages/agent/config"
+	"terva.sh/terva/packages/agent/tools"
 	"terva.sh/terva/packages/core/permission"
 	"terva.sh/terva/packages/testsupport"
 )
@@ -320,4 +321,56 @@ func TestInstallClassifierLeavesTheGateAloneOnFailure(t *testing.T) {
 	}
 	// And a nil gate must not panic: headless yolo builds none at all.
 	InstallClassifier(nil, Resolved{}, "", nil)
+}
+
+// A weak rung on another provider screens on that provider, with that
+// provider's credential. A rung whose provider has no credential refuses with
+// an error that names the rung, and nothing screens on the host model.
+func TestClassifierScreensOnTheProviderOfItsRung(t *testing.T) {
+	isolateHome(t)
+	host := Resolved{Provider: "anthropic", Model: "claude-sonnet-4-5", CWD: testsupport.TempDir(t)}
+	cfg := config.Config{SwarmTiers: map[string]config.TierConfig{
+		"anthropic": {Weak: config.TierRung{Provider: "openai", Model: "gpt-5"}},
+	}}
+
+	t.Setenv("OPENAI_API_KEY", "")
+	if _, _, _, err := classifierTarget(host, cfg); err == nil || !strings.Contains(err.Error(), "swarm_tiers.anthropic.weak") {
+		t.Fatalf("a rung with no credential gave %v, want a refusal that names the rung", err)
+	}
+
+	t.Setenv("OPENAI_API_KEY", "rung-key")
+	res, model, _, err := classifierTarget(host, cfg)
+	if err != nil {
+		t.Fatalf("classifierTarget: %v", err)
+	}
+	if res.Provider != "openai" || model != "gpt-5" {
+		t.Fatalf("screener = %s/%s, want openai/gpt-5", res.Provider, model)
+	}
+}
+
+// The status tool that Resolve builds names the other providers of the host's
+// ladder, with auto-swarm on and with it off, and nothing for a ladder on the
+// host alone.
+func TestTheStatusToolNamesTheOtherProvidersOfTheLadder(t *testing.T) {
+	for _, c := range []struct{ name, cfg, want string }{
+		{"auto-swarm on", `{"auto_swarm_enabled": true, "swarm_tiers": {"anthropic": {"weak": {"provider": "openai", "model": "gpt-5"}}}}`, "openai"},
+		{"auto-swarm off", `{"auto_swarm_enabled": false, "swarm_tiers": {"anthropic": {"weak": {"provider": "openai", "model": "gpt-5"}}}}`, "openai"},
+		{"host only", `{"auto_swarm_enabled": true, "swarm_tiers": {"anthropic": {"weak": {"model": "claude-haiku-4-5"}}}}`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			seedUserConfig(t, c.cfg)
+			t.Setenv("ANTHROPIC_API_KEY", "host-key")
+			r, err := Resolve(Args{Provider: "anthropic", Model: "claude-haiku-4-5", CWD: testsupport.TempDir(t), NoExt: true, NoMCP: true}, false)
+			if err != nil {
+				t.Fatalf("Resolve: %v", err)
+			}
+			st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool)
+			if !ok {
+				t.Fatal("the session has no status tool")
+			}
+			if got := strings.Join(st.TierProviders, ","); got != c.want {
+				t.Errorf("TierProviders = %q, want %q", got, c.want)
+			}
+		})
+	}
 }

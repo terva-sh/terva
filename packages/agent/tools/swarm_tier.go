@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"sort"
 	"strings"
 
 	"terva.sh/terva/packages/agent/modelreg"
@@ -252,6 +253,50 @@ var swarmRankName = []string{"weak", "medium", "strong"}
 // so adding this cannot quietly change what a raati gate is trusted on.
 const TierCheap = "cheap"
 
+// TierHost is the value of swarm_spawn's `tier` that asks for the host model.
+//
+// It exists because of swarm_default_tier. Under a cheap default, a spawn that
+// names no tier runs cheap, and a model then needs a way to ask for the model
+// it runs on. `strong` is not that way: strong on the Anthropic ladder is Opus
+// whatever the host is. TierHost is a route and not a rung, so it has no entry
+// in a ladder and nobody can configure it.
+const TierHost = "host"
+
+// SwarmDefaultTier returns the tier that a configured swarm_default_tier
+// names, and whether it names one. Only a rung of the ladder is a default: an
+// empty value, `host`, and any other word all mean that no default is set.
+//
+// A value that names no tier is treated as absent and not as an error. A
+// typing mistake in a configuration file must not stop every spawn, and
+// `terva models tiers` is where a person sees that the value was not used.
+func SwarmDefaultTier(configured string) (tier string, ok bool) {
+	name := strings.ToLower(strings.TrimSpace(configured))
+	for _, known := range swarmTierNames {
+		if name == known {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// SpawnDefaultTier is the tier that a swarm_spawn call with no tier, no model
+// and no provider resolves. The user's swarm_default_tier wins when it names a
+// tier. Under the delegate posture, with no valid default, the call takes
+// cheap (TKT-01M8YH385V).
+//
+// 🔑 The delegate text tells the host to name a tier, but a host that leaves it
+// out would otherwise run every sub-agent on its own model. In the stage 6
+// pilot that cost $0.253 for one sub-agent that the cheap tier ran for $0.007.
+func SpawnDefaultTier(configured string, delegate bool) string {
+	if tier, ok := SwarmDefaultTier(configured); ok {
+		return tier
+	}
+	if delegate {
+		return TierCheap
+	}
+	return ""
+}
+
 // swarmTierNames is every tier a user can configure or see: the capability
 // ladder, then the cost axis last so the three still read as a ladder.
 var swarmTierNames = []string{"weak", "medium", "strong", TierCheap}
@@ -267,19 +312,41 @@ var swarmTierNames = []string{"weak", "medium", "strong", TierCheap}
 // Reasoning is empty for every built-in rung. terva names model FAMILIES it
 // can recognise; it does not guess how hard someone wants their sub-agents to
 // think, and an empty effort leaves that to the child exactly as before.
+//
+// Provider is set when a user rung puts the tier on another provider, and
+// empty for the host provider. A built-in rung never sets it. A caller that
+// takes the model must take the provider with it, or a DeepSeek model id goes
+// to Kimi.
 type TierPick struct {
+	Provider  string
 	Model     string
 	Reasoning string
 }
 
-func (p TierPick) IsZero() bool { return p.Model == "" && p.Reasoning == "" }
+// RouteProvider is the provider the pick runs on: its own, or the host's.
+func (p TierPick) RouteProvider(hostProvider string) string {
+	if p.Provider != "" {
+		return p.Provider
+	}
+	return hostProvider
+}
+
+// IsZero reports a pick that names nothing.
+//
+// 🚨 A pick that names a provider alone is not zero. build.SwarmTierMap drops
+// zero picks, and a rung such as {"provider": "deepseek"} once vanished there
+// before the resolver ever saw it.
+func (p TierPick) IsZero() bool { return p.Provider == "" && p.Model == "" && p.Reasoning == "" }
 
 // Label renders a pick for a human: "model" or "model (thinking: high)".
+//
+// A pick on another provider names it first: "deepseek deepseek-v4-flash".
 func (p TierPick) Label() string {
+	label := strings.TrimSpace(p.Provider + " " + p.Model)
 	if p.Reasoning == "" {
-		return p.Model
+		return label
 	}
-	return p.Model + " (thinking: " + p.Reasoning + ")"
+	return label + " (thinking: " + p.Reasoning + ")"
 }
 
 // SwarmTierMap is a user-configured per-provider tier override: providerID
@@ -394,13 +461,22 @@ func overridePick(providerID, rung string, overrides SwarmTierMap) (TierPick, bo
 		return TierPick{}, false
 	}
 	p := ov[rung]
-	p.Model, p.Reasoning = strings.TrimSpace(p.Model), strings.TrimSpace(p.Reasoning)
+	p.Provider, p.Model, p.Reasoning = strings.TrimSpace(p.Provider), strings.TrimSpace(p.Model), strings.TrimSpace(p.Reasoning)
+	// A rung that names its own ladder's provider is a rung on the host.
+	if strings.EqualFold(p.Provider, providerID) {
+		p.Provider = ""
+	}
 	if p.IsZero() {
 		return TierPick{}, false
 	}
 	if p.Model == "" {
-		p.Model = swarmTierFamilies[providerID][rung].resolve(providerID)
-		if p.Model == "" {
+		// The built-in model of the provider the rung runs on.
+		on := p.RouteProvider(providerID)
+		p.Model = swarmTierFamilies[on][rung].resolve(on)
+		// 🚨 A rung that names another provider keeps it with no model, so
+		// every route check refuses the rung. A rung dropped here would put
+		// the work on the host, which nobody named for this rung.
+		if p.Model == "" && p.Provider == "" {
 			return TierPick{}, false
 		}
 	}
@@ -439,6 +515,11 @@ func swarmTierRankOf(providerID, modelID string, overrides SwarmTierMap) (int, b
 		matched := 0
 		rankOf := -1
 		for rank, name := range swarmRankName {
+			// The provider and the model together: a rung on another provider
+			// is not the host, whatever its model id.
+			if rp := strings.TrimSpace(ov[name].Provider); rp != "" && !strings.EqualFold(rp, providerID) {
+				continue
+			}
 			if m := strings.TrimSpace(ov[name].Model); m != "" && strings.ToLower(m) == id {
 				matched++
 				if rankOf < 0 {
@@ -497,7 +578,9 @@ func swarmTierRankOf(providerID, modelID string, overrides SwarmTierMap) (int, b
 		if pick.Model == "" {
 			continue
 		}
-		m, err := modelreg.FindModel(providerID, pick.Model)
+		// A rung on another provider is priced in that provider's catalog,
+		// so the cap compares output prices across providers.
+		m, err := modelreg.FindModel(pick.RouteProvider(providerID), pick.Model)
 		if err != nil || m.PriceOutput <= 0 {
 			continue
 		}
@@ -506,4 +589,29 @@ func swarmTierRankOf(providerID, modelID string, overrides SwarmTierMap) (int, b
 		}
 	}
 	return best, found
+}
+
+// TierProviders returns the providers other than the host's that a rung of the
+// host provider's ladder names, sorted, and nil when no rung names one. Each
+// such rung sends the task and the files to a second vendor, so a host shows
+// this list whether auto-swarm is on or not: the classifier, the groomer, a
+// talkoot, a workflow and raati read the same ladder.
+func TierProviders(hostProvider string, tiers SwarmTierMap) []string {
+	seen := map[string]bool{}
+	var out []string
+	// Every ladder, and not the host's alone. Raati can seat a panel from
+	// another provider's ladder (spare_host, the autopanel), and a rung of
+	// that ladder can name a third provider.
+	for ladder := range tiers {
+		for _, name := range swarmTierNames {
+			p, ok := overridePick(ladder, name, tiers)
+			if !ok || p.Provider == "" || strings.EqualFold(p.Provider, hostProvider) || seen[p.Provider] {
+				continue
+			}
+			seen[p.Provider] = true
+			out = append(out, p.Provider)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

@@ -246,6 +246,11 @@ type Swarm struct {
 	ctx       context.Context
 	cancelAll context.CancelFunc
 
+	// background counts the goroutines the swarm itself starts, which today is
+	// the retention sweep (SweepRetentionInBackground). StopAllAndWait joins
+	// them after it cancels ctx.
+	background sync.WaitGroup
+
 	mu     sync.Mutex
 	agents map[string]*Agent
 	// claimed holds agent ids minted by an in-flight SpawnReq that has not
@@ -549,6 +554,9 @@ type SpawnRequest struct {
 	// impose it, and the supervisor validates against it at turn end.
 	Schema json.RawMessage
 
+	// Tier is the rung of the ladder that the route used (see Agent.Tier).
+	Tier string
+
 	// SessionID scopes the agent to the host terva session that spawned it:
 	// the /swarm dashboard narrows to matching agents, and the id persists in
 	// meta.json (the durable "which conversation do you belong to" stamp).
@@ -660,6 +668,25 @@ func (f *Swarm) SpawnReq(ctx context.Context, req SpawnRequest) (*Agent, error) 
 	if err := privfs.MkdirAll(stateDir); err != nil {
 		return nil, fmt.Errorf("swarm state dir: %w", err)
 	}
+	// A fresh id, so no other process can hold its lock. It is taken anyway,
+	// because a process that starts later reloads this agent as detached and
+	// must not archive it while it runs here.
+	runLock, err := f.takeRunLock(id)
+	if err != nil {
+		if releaseWorktree != nil {
+			releaseWorktree()
+		}
+		return nil, err
+	}
+	// Every return before the runner starts drops the lock. A lock kept by a
+	// failed spawn would refuse every later archive, remove, and resume of the
+	// id, in every process, until this one exits.
+	started := false
+	defer func() {
+		if !started {
+			runLock.Release()
+		}
+	}()
 	logPath := AgentEventLogPath(f.cfg.Root, id)
 	sessionPath := AgentSessionPath(f.cfg.Root, id)
 	// Unix sockets have a hard 104-byte path limit on darwin and 108
@@ -699,6 +726,7 @@ func (f *Swarm) SpawnReq(ctx context.Context, req SpawnRequest) (*Agent, error) 
 		Tools:        cloneTools(req.Tools),
 		Unattended:   cloneMark(req.Unattended),
 		Schema:       req.Schema,
+		Tier:         strings.TrimSpace(req.Tier),
 		SessionID:    sessionID,
 		InboxPath:    inboxPath,
 		EventLogPath: logPath,
@@ -709,6 +737,7 @@ func (f *Swarm) SpawnReq(ctx context.Context, req SpawnRequest) (*Agent, error) 
 		done:         make(chan struct{}),
 
 		releaseWorktree: releaseWorktree,
+		runLock:         runLock,
 		OnTurnEnd:       req.OnTurnEnd,
 		OnEvent:         req.OnEvent,
 	}
@@ -733,6 +762,7 @@ func (f *Swarm) SpawnReq(ctx context.Context, req SpawnRequest) (*Agent, error) 
 	// see this agent on the next launch.
 	_ = writeAgentMeta(stateDir, a)
 
+	started = true
 	go f.run(a)
 	return a, nil
 }
@@ -810,6 +840,10 @@ func (f *Swarm) run(a *Agent) {
 		a.activity = "done"
 	}
 	a.mu.Unlock()
+	// 🔑 After the terminal state, so the agent is finished here before another
+	// process can take the lock, and before done closes, because Remodel waits
+	// on done and then resumes, and the resume must find the lock free.
+	a.releaseRunLock()
 	close(a.done)
 	// Every live agent's runner goroutine ends here — completion,
 	// failure, or a Stop/StopAll cancel that made Run return. This is
@@ -985,10 +1019,13 @@ func (f *Swarm) StopAllAndWait(bound time.Duration) {
 		case <-done:
 		case <-deadline:
 			f.cancelAll()
+			f.background.Wait()
 			return
 		}
 	}
 	f.cancelAll()
+	// After the cancel, which stops a background archive within one read.
+	f.background.Wait()
 }
 
 // Remove tears down the per-agent state for a terminated agent. It
@@ -1008,6 +1045,23 @@ func (f *Swarm) Remove(id string) error {
 	}
 	a.mu.Lock()
 	st := a.status
+	a.mu.Unlock()
+	if st == StatusRunning || st == StatusPending {
+		return fmt.Errorf("agent %s still %s", a.ID, st)
+	}
+	// Another process may run this agent, and here it reads as detached.
+	runLock, err := f.takeRunLock(a.ID)
+	if err != nil {
+		return err
+	}
+	defer runLock.Release()
+	// Check again under the lock, as Archive does. A resume that finished
+	// before the lock was taken replaced the agent in f.agents.
+	if a = f.Get(id); a == nil {
+		return fmt.Errorf("no such agent %q", id)
+	}
+	a.mu.Lock()
+	st = a.status
 	a.mu.Unlock()
 	if st == StatusRunning || st == StatusPending {
 		return fmt.Errorf("agent %s still %s", a.ID, st)
@@ -1157,6 +1211,14 @@ type AgentSnapshot struct {
 	Deliverable      json.RawMessage
 	DeliverableError string
 
+	// Tier is the rung that the spawn used (see Agent.Tier). Step is the
+	// agent's one step to the next rung, nil until it steps.
+	Tier string
+	Step *StepMark
+	// TurnErrorClass is the class of the last task-level turn's error (see
+	// Agent.turnErrClass).
+	TurnErrorClass string
+
 	// Paths to the agent's durable state. Surface them in the
 	// snapshot so the dashboard / /swarm open can read events.jsonl
 	// or resume the session without going back through the Agent.
@@ -1269,6 +1331,9 @@ func (a *Agent) Snapshot() AgentSnapshot {
 		Backend:           a.Backend,
 		Deliverable:       a.deliverable,
 		DeliverableError:  a.deliverableErr,
+		Tier:              a.Tier,
+		Step:              cloneStep(a.step),
+		TurnErrorClass:    a.turnErrClass,
 		InboxPath:         a.InboxPath,
 		EventLogPath:      a.EventLogPath,
 		SessionPath:       a.SessionPath,

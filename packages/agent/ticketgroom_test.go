@@ -15,7 +15,9 @@ import (
 
 	ticket "github.com/terva-sh/git-ticket/ticket"
 
+	"terva.sh/terva/packages/agent/build"
 	"terva.sh/terva/packages/agent/groom"
+	"terva.sh/terva/packages/agent/tools"
 	"terva.sh/terva/packages/testsupport"
 )
 
@@ -346,5 +348,38 @@ func TestCountChecklistCountsBothBoxes(t *testing.T) {
 	}
 	if countChecklist("") != 0 {
 		t.Error("an empty section has no criteria")
+	}
+}
+
+// A weak rung on another provider grooms on that provider, with its own
+// credential. A rung whose provider has no credential refuses and names the
+// rung.
+func TestGroomRunsOnTheProviderOfItsRung(t *testing.T) {
+	t.Setenv("TERVA_HOME", testsupport.TempDir(t))
+	host := build.Resolved{Provider: "anthropic", Model: "claude-sonnet-4-5", CWD: testsupport.TempDir(t)}
+	tiers := tools.SwarmTierMap{"anthropic": {"weak": {Provider: "openai", Model: "gpt-5"}}}
+
+	t.Setenv("OPENAI_API_KEY", "")
+	if _, _, err := groomTarget(host, tiers); err == nil || !strings.Contains(err.Error(), "swarm_tiers.anthropic.weak") {
+		t.Fatalf("a rung with no credential gave %v, want a refusal that names the rung", err)
+	}
+	t.Setenv("OPENAI_API_KEY", "rung-key")
+	target, model, err := groomTarget(host, tiers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.Provider != "openai" || model != "gpt-5" {
+		t.Errorf("groom route = %s/%s, want openai/gpt-5", target.Provider, model)
+	}
+}
+
+// A weak rung that names another provider and no model, where that provider
+// has no built-in model for the rung, refuses. It does not groom on the host.
+func TestGroomRefusesARungWithAProviderAndNoModel(t *testing.T) {
+	t.Setenv("TERVA_HOME", testsupport.TempDir(t))
+	host := build.Resolved{Provider: "anthropic", Model: "claude-sonnet-4-5", CWD: testsupport.TempDir(t)}
+	tiers := tools.SwarmTierMap{"anthropic": {"weak": {Provider: "nofamily"}}}
+	if _, _, err := groomTarget(host, tiers); err == nil || !strings.Contains(err.Error(), "swarm_tiers.anthropic.weak") || !strings.Contains(err.Error(), "no model") {
+		t.Fatalf("err = %v, want a refusal that names the rung and the missing model", err)
 	}
 }

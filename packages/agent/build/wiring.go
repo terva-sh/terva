@@ -944,6 +944,7 @@ func SwarmTierMap(tiers map[string]config.TierConfig) tools.SwarmTierMap {
 		m := map[string]tools.TierPick{}
 		for tier, rung := range tc.Rungs() {
 			p := tools.TierPick{
+				Provider:  strings.TrimSpace(rung.Provider),
 				Model:     strings.TrimSpace(rung.Model),
 				Reasoning: strings.TrimSpace(rung.Reasoning),
 			}

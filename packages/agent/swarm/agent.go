@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"terva.sh/terva/packages/core"
+	"terva.sh/terva/packages/filelock"
 	"terva.sh/terva/packages/provider"
 )
 
@@ -123,6 +124,12 @@ type Agent struct {
 	// so a revived agent keeps its contract. Empty = no contract (the
 	// historical free-text report).
 	Schema json.RawMessage
+
+	// Tier is the rung of the ladder that the spawn used: the tier it named,
+	// or the default tier that applied. Empty for a spawn that named a model,
+	// a backend, the host tier, or no tier while no default applied. A step
+	// to the next rung reads it. Persisted in meta.json.
+	Tier string
 
 	// SessionID, when non-empty, scopes the agent to a particular
 	// host terva session: the dashboard only surfaces agents whose
@@ -263,6 +270,16 @@ type Agent struct {
 	deliverable    json.RawMessage
 	deliverableErr string
 
+	// step is the agent's one step to the next rung, and nil until it steps.
+	// Guarded by mu. Persisted in meta.json, so the step stays one step.
+	step *StepMark
+
+	// turnErrClass is the class of the last task-level turn's error, as the
+	// child named it (core.TurnErrorClass), or "interrupted" for a turn that
+	// was asked to stop. Empty for a turn that ended clean or with an error
+	// of no class. Guarded by mu.
+	turnErrClass string
+
 	// costUSD is the worker's cumulative spend so far — the CUMULATIVE
 	// session total, not a per-turn delta, so it is SET to the latest value
 	// (never summed). It arrives via costFromEvent from whichever shape the
@@ -329,6 +346,10 @@ type Agent struct {
 	// repeated terminal transitions can never double-release. Guarded by
 	// mu (set once at Spawn, read+cleared in finish).
 	releaseWorktree func()
+
+	// runLock is the cross-process run lock (runlock.go) this process holds
+	// while the agent's runner runs. Nil for a detached agent. Guarded by mu.
+	runLock *filelock.Lock
 }
 
 // finish runs the agent's worktree-release hook exactly once, no matter
@@ -567,12 +588,14 @@ func (a *Agent) MarkBooked(u provider.Usage) {
 	if same || u == (provider.Usage{}) || a.EventLogPath == "" {
 		return
 	}
-	log, err := OpenEventLog(a.EventLogPath)
-	if err != nil {
-		return
-	}
-	defer log.Close()
-	_ = log.Append(NewEvent(bookedEvent, map[string]any{"booked": core.UsageToWire(u)}))
+	// A recap books after the run ends, when this process no longer holds the
+	// run lock, so another terva may have archived the agent. OpenEventLog
+	// creates what is missing, and would rebuild agents/<id>/ around this one
+	// line, with no meta.json for Reload to find. appendEventInExistingDir
+	// creates the log but never its directory, so the kernel refuses the open
+	// once an archive has removed the directory, with no window between a
+	// check and the open.
+	_ = appendEventInExistingDir(a.EventLogPath, NewEvent(bookedEvent, map[string]any{"booked": core.UsageToWire(u)}))
 }
 
 // bookedFromEvent reads the mark out of a recap_booked event.

@@ -61,6 +61,16 @@ type StatusBarParams struct {
 	// than replacing it: a classifier answers the prompts the MODE raised.
 	ClassifierMode string
 
+	// Advisor is the route of the session's advisor model, as "provider
+	// model", and empty when the session has none. A call of the advisor
+	// tool sends the conversation there, so the bar names it while it is on.
+	Advisor string
+
+	// TierProviders are the providers other than the host's that a rung of
+	// the host's ladder names, joined, and empty when none does. A rung there
+	// sends work to a second vendor, so the bar names it.
+	TierProviders string
+
 	// ApprovalMode is the live approval mode (plan/ask/auto-edit/yolo).
 	// When non-empty it drives the tag instead of NoYolo; "yolo" shows
 	// nothing (the default needs no badge).
@@ -111,6 +121,11 @@ type StatusBarParams struct {
 	// agents; 0 renders the segment absent.
 	SwarmAgents int
 
+	// SwarmPosture is the session's swarm posture while it is "orchestrator",
+	// and empty for the parallel default. The system prompt then tells the
+	// model to hand routine work to sub-agents, so the bar says so.
+	SwarmPosture string
+
 	// TaskGlance is the built-in task board's short status line (e.g.
 	// "▸ Wiring the panel (2/5)"), computed by tasks.StatusGlance; empty
 	// renders the segment absent (no tasks / not this mode).
@@ -126,6 +141,10 @@ type StatusBarParams struct {
 	// /worktree panel's cache; empty renders the segment absent (no
 	// worktrees, or the panel has not been opened yet this session).
 	WorktreeGlance string
+
+	// GoalGlance is the session's open goal (e.g. "goal 3 · 2h14m left ·
+	// $1.80 · check: command"); empty renders the segment absent.
+	GoalGlance string
 
 	// SessionName is the short name of the live session file; empty
 	// renders the segment absent.
@@ -233,6 +252,7 @@ const (
 	SegTasks    SegmentID = "tasks"
 	SegWorktree SegmentID = "worktrees"
 	SegMemory   SegmentID = "memory"
+	SegGoal     SegmentID = "goal"
 
 	// SegSpacer is a pseudo-segment: zero content, and at layout time
 	// it absorbs the slack between the atoms before it and the atoms
@@ -322,6 +342,7 @@ var statusSegments = map[SegmentID]segmentFunc{
 	SegTasks:    segTasks,
 	SegWorktree: segWorktree,
 	SegMemory:   segMemory,
+	SegGoal:     segGoal,
 }
 
 // defaultStatusRows is the built-in layout. Three semantic rows, each
@@ -342,13 +363,13 @@ func defaultStatusRows(hideWorkspace bool) [][]SegmentID {
 		return [][]SegmentID{
 			{SegReplay, SegPersona, SegSpacer, SegCost},
 			{SegContext, SegUsage, SegSpacer, SegThinking, SegTokens},
-			{SegBridge, SegExt},
+			{SegGoal, SegBridge, SegExt},
 		}
 	}
 	return [][]SegmentID{
 		{SegReplay, SegCWD, SegGit, SegEdits, SegSpacer, SegModel, SegCost},
 		{SegContext, SegUsage, SegSpacer, SegThinking, SegTokens},
-		{SegTags, SegTasks, SegSwarm, SegSpacer, SegWorktree, SegMemory, SegBridge, SegExt},
+		{SegTags, SegGoal, SegTasks, SegSwarm, SegSpacer, SegWorktree, SegMemory, SegBridge, SegExt},
 	}
 }
 
@@ -793,12 +814,23 @@ func segPersona(p StatusBarParams, _ segOpts) []string {
 // segSwarm surfaces live background agents so a running swarm is
 // visible without opening /swarm. Absent at zero; hidden in immersive
 // modes, where dispatched agents are cast members, not machinery.
+//
+// The orchestrator posture shows at zero agents too: it explains why the
+// model delegates before the first spawn, not only after it.
 func segSwarm(p StatusBarParams, _ segOpts) []string {
-	if p.HideWorkspace || p.SwarmAgents <= 0 {
+	if p.HideWorkspace {
 		return nil
 	}
 	th := p.Theme
-	return []string{th.FG256(th.StatusColor(SegSwarm, th.Muted), i18n.TN(p.SwarmAgents, "⛭ %d agent", "⛭ %d agents"))}
+	color := th.StatusColor(SegSwarm, th.Muted)
+	var atoms []string
+	if p.SwarmPosture != "" {
+		atoms = append(atoms, th.FG256(color, i18n.T("⛭ %s", p.SwarmPosture)))
+	}
+	if p.SwarmAgents > 0 {
+		atoms = append(atoms, th.FG256(color, i18n.TN(p.SwarmAgents, "⛭ %d agent", "⛭ %d agents")))
+	}
+	return atoms
 }
 
 // segTasks renders the built-in task board's glance (the active task + a
@@ -808,6 +840,17 @@ func segSwarm(p StatusBarParams, _ segOpts) []string {
 func segTasks(p StatusBarParams, _ segOpts) []string {
 	if s := strings.TrimSpace(p.TaskGlance); s != "" {
 		return []string{p.Theme.FG256(p.Theme.StatusColor(SegTasks, p.Theme.Accent), s)}
+	}
+	return nil
+}
+
+// segGoal renders the session's open goal: the attempt, the time left, the
+// spend, and the check kind. Warning-coloured, because a goal re-prompts the
+// session and spends while it runs, and the person should see that at a
+// glance.
+func segGoal(p StatusBarParams, _ segOpts) []string {
+	if s := strings.TrimSpace(p.GoalGlance); s != "" {
+		return []string{p.Theme.FG256(p.Theme.StatusColor(SegGoal, p.Theme.Warning), s)}
 	}
 	return nil
 }
@@ -1034,6 +1077,12 @@ func segTags(p StatusBarParams, _ segOpts) []string {
 		atoms = append(atoms, th.FG256(th.Warning, i18n.T("⚖! approving")))
 	case "screen":
 		atoms = append(atoms, th.FG256(color, i18n.T("⚖ screened")))
+	}
+	if p.Advisor != "" {
+		atoms = append(atoms, th.FG256(color, i18n.T("advisor: %s", p.Advisor)))
+	}
+	if p.TierProviders != "" {
+		atoms = append(atoms, th.FG256(color, i18n.T("tiers → %s", p.TierProviders)))
 	}
 	if p.Locked {
 		atoms = append(atoms, th.FG256(color, i18n.T("jailed")))

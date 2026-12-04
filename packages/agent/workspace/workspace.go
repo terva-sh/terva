@@ -109,6 +109,9 @@ type Workspace struct {
 	// timers is the daemon's timer service. The zero value is a host that
 	// runs none. See workspace_timers.go.
 	timers wsTimers
+	// swatch holds the checks of the session watchers that are at work.
+	// See workspace_session_watchers.go.
+	swatch wsSessionWatchers
 
 	// raati is the deliberation board (the raati pane): at most one live
 	// deliberation, run over the workspace swarm. Zero value is an idle
@@ -288,18 +291,24 @@ func (w *Workspace) note(key, msg, level string) {
 	}
 }
 
-// diagf reports a host-side diagnostic, reading the sink UNDER THE LOCK.
-//
-// The other diag call sites run on the request path, after SetDiag has long
-// since landed. The refresher does not: it fires on its own goroutine and can
-// race the host installing its sink, which is a plain data race on the field.
-func (w *Workspace) diagf(format string, args ...any) {
+// emitDiag reports a host-side diagnostic, reading the sink under noteMu and
+// invoking it after releasing the lock so callers never race SetDiag and a
+// sink callback cannot deadlock re-entering Workspace.
+func (w *Workspace) emitDiag(msg string) {
+	if w == nil {
+		return
+	}
 	w.noteMu.Lock()
 	fn := w.diag
 	w.noteMu.Unlock()
 	if fn != nil {
-		fn(fmt.Sprintf(format, args...))
+		fn(msg)
 	}
+}
+
+// diagf formats and reports a host-side diagnostic through emitDiag.
+func (w *Workspace) diagf(format string, args ...any) {
+	w.emitDiag(fmt.Sprintf(format, args...))
 }
 
 var _ ctrlproto.WorkspaceService = (*Workspace)(nil)
@@ -412,14 +421,17 @@ func NewWorkspace(args build.Args, version string) (*Workspace, error) {
 	w.swarm = swarm.New(swarmCfg)
 	_, _ = w.swarm.Reload()
 	// Retire the records Reload just re-registered that nobody has wanted for a
-	// week. Straight after Reload, because that is the one moment the live tree
-	// is fully populated and no child is running yet.
+	// week. In the background, because an archive gzips the agent's event log:
+	// a 2.47 GB log held a launch for 17 seconds before the first frame. A
+	// resume that races the sweep is safe, because Archive and Resume take the
+	// agent's run lock, which also holds across terva processes. Close stops
+	// the sweep through stopSwarm and waits for it.
 	//
 	// Errors are dropped rather than surfaced: a state directory this cannot
 	// read is the same directory Reload already skipped, and a launch must not
 	// fail over housekeeping. The sweep archives and never removes, so the worst
 	// outcome is a record compressed a week early.
-	_, _ = w.swarm.SweepRetention(config.SwarmRetentionAge())
+	w.swarm.SweepRetentionInBackground(config.SwarmRetentionAge())
 	go w.pollTasks()
 
 	// Start the configured MCP servers once for the whole daemon; their tools are
@@ -516,6 +528,29 @@ type failedRunner struct{ err error }
 
 func (r failedRunner) Run(context.Context, swarm.Sink) error { return r.err }
 
+// sessionSwarmDefaultTier is the default tier as terva_status reports it: the
+// tier a spawn with no tier resolves now, and empty when none applies. It reads
+// both keys at each call, as swarm_spawn does. delegate reports whether the
+// session's prompt holds the delegate posture, which adds the cheap fallback.
+//
+// 🔑 Empty while auto_swarm_enabled is off. The model cannot spawn then, so a
+// default tier in the report would describe a route that nothing takes.
+func sessionSwarmDefaultTier(delegate bool) string {
+	if !config.AutoSwarmEnabled() {
+		return ""
+	}
+	return tools.SpawnDefaultTier(config.SwarmDefaultTier(), delegate)
+}
+
+// promptHoldsDelegate reports whether the status tool of a resolved session
+// carries the delegate posture. The posture comes from the session's prompt,
+// and not from the config file, so the fallback tier matches what the host
+// was told, even after the file changes.
+func promptHoldsDelegate(r *build.Resolved) bool {
+	st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool)
+	return ok && st.SwarmPosture == config.SwarmPostureDelegate
+}
+
 // allowWorkerBackend is the swarm_spawn `backend` gate, injected into the tool
 // (the tools package cannot import the worker registry without cycling through
 // build). It delegates to worker.AllowSpawn — the single gate shared with the
@@ -609,6 +644,7 @@ func (w *Workspace) Close() error {
 	// Timers first, before the swarm and everything else a firing could
 	// reach, so that no timer fires into a daemon that is shutting down.
 	w.stopTimers()
+	w.stopSessionWatchers()
 	// Drain swarm children BEFORE cancelling the workspace context: a
 	// graceful stop lets each child abort its turn, write its
 	// agent_stopped terminator, and flush its session — so the next
@@ -1629,6 +1665,8 @@ func (w *Workspace) DeleteSession(ctx context.Context, sess string) error {
 	// Outside w.mu, because a revoke waits for a Talkoot call in flight. The
 	// member's next delivery makes it a new session.
 	w.unseatTalkoot(sess)
+	// A watcher wakes its own session, and nothing is left to wake.
+	w.removeSessionWatchers(sess)
 	err := os.Remove(w.sessionPath(sess))
 	if err != nil && !os.IsNotExist(err) {
 		return ctrlproto.Errorf(ctrlproto.CodeInternal, "delete: %v", err)

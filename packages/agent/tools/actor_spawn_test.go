@@ -403,3 +403,44 @@ func TestActorSpawn_ComposeTaskWorldLore(t *testing.T) {
 		t.Errorf("an out-of-audience actor must not receive the block: %q", got)
 	}
 }
+
+// An actor's tier on a rung of another provider runs there after the route
+// check passes, and refuses when the route cannot run. The refusal names the
+// setting, and no actor starts.
+func TestActorSpawn_ATierOnAnotherProviderIsChecked(t *testing.T) {
+	newTool := func(fake *fakeEngine, tiers SwarmTierMap, check func(string, string) error) *ActorSpawnTool {
+		return &ActorSpawnTool{
+			Swarm: fake, Warm: NewWarmActors(5), Cast: map[string]CastMember{"aava": {Persona: "aava"}},
+			HostProvider: "kimi", HostModel: "k3", Tiers: tiers, CheckRoute: check,
+		}
+	}
+	tiers := SwarmTierMap{"kimi": {"weak": {Provider: "deepseek", Model: "deepseek-v4-flash"}}}
+	fake := &fakeEngine{}
+	tool := newTool(fake, tiers, func(string, string) error { return nil })
+	if _, _, err := tool.acquire(context.Background(), "aava", "s", tool.Cast["aava"], "weak", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if fake.lastReq.Provider != "deepseek" || fake.lastReq.Model != "deepseek-v4-flash" {
+		t.Errorf("request = %s/%s, want deepseek/deepseek-v4-flash", fake.lastReq.Provider, fake.lastReq.Model)
+	}
+
+	noCred := func(p, _ string) error { return errors.New(`no credential for provider "` + p + `"`) }
+	for name, c := range map[string]struct {
+		tiers SwarmTierMap
+		check func(string, string) error
+	}{
+		"no credential":        {tiers, noCred},
+		"no check":             {tiers, nil},
+		"a rung with no model": {SwarmTierMap{"kimi": {"weak": {Provider: "nofamily"}}}, func(string, string) error { return nil }},
+	} {
+		fake := &fakeEngine{}
+		tool := newTool(fake, c.tiers, c.check)
+		_, _, err := tool.acquire(context.Background(), "aava", "s", tool.Cast["aava"], "weak", "", nil)
+		if err == nil || !strings.Contains(err.Error(), "swarm_tiers.kimi.weak") {
+			t.Errorf("%s: err = %v, want a refusal that names swarm_tiers.kimi.weak", name, err)
+		}
+		if fake.lastReq.Task != "" {
+			t.Errorf("%s: an actor started: %+v", name, fake.lastReq)
+		}
+	}
+}

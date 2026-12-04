@@ -170,9 +170,20 @@ func classifierTarget(r Resolved, cfg config.Config) (res Resolved, model, reaso
 	// think this hard"), which is how a provider with one good model and no
 	// cheap sibling still gets a real ladder. No special case is needed for it
 	// here: overridePick fills the model in from the built-in family table and
-	// returns nothing at all when it cannot, so a resolved pick always carries
-	// a Model and the effort rides along on Reasoning.
+	// returns nothing at all when it cannot, so a resolved pick on the host
+	// carries a Model and the effort rides along on Reasoning. A pick on
+	// another provider can carry no model, and the strict route refuses it.
 	pick := tools.ResolveSwarmTier(r.Provider, r.Model, "weak", SwarmTierMap(cfg.SwarmTiers))
+	if pick.Provider != "" {
+		// A rung on another provider screens on that provider with its own
+		// credential, or not at all: the host's client would send a model id
+		// that the host provider does not serve.
+		alt, aerr := ResolveStrictRoute(pick.Provider, pick.Model, r.CWD)
+		if aerr != nil {
+			return res, "", "", i18n.Errorf("swarm_tiers.%s.weak names %s, and that route cannot run: %v", r.Provider, pick.Label(), aerr)
+		}
+		return alt, pick.Model, pick.Reasoning, nil
+	}
 	if pick.Model != "" {
 		return r, pick.Model, pick.Reasoning, nil
 	}

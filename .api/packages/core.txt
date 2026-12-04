@@ -1,101 +1,101 @@
 # packages/core (stable): its exported API, one symbol per line.
 # Written by `just api-snapshot`. `just api-check` fails when it no longer matches the code.
 Agent	type	struct
-Agent.AddContinuationGate	method	func(g ContinuationGate)
-Agent.AddEventObserver	method	func(fn func(AgentEvent))
-Agent.AddMessageObserver	method	func(fn func(provider.Message))
-Agent.AddQueueDrainedObserver	method	func(fn func(drained []QueuedMessage))
-Agent.AdoptSessionIdentity	method	func(id TranscriptIdentity)
-Agent.AppendDiagnostic	method	func(write func(TranscriptDiagnostics) error)
-Agent.AppendRecord	method	func(write func(TranscriptStore) error)
+Agent.AddContinuationGate	method	func(ContinuationGate)
+Agent.AddEventObserver	method	func(func(AgentEvent))
+Agent.AddMessageObserver	method	func(func(provider.Message))
+Agent.AddQueueDrainedObserver	method	func(func([]QueuedMessage))
+Agent.AdoptSessionIdentity	method	func(TranscriptIdentity)
+Agent.AppendDiagnostic	method	func(func(TranscriptDiagnostics) error)
+Agent.AppendRecord	method	func(func(TranscriptStore) error)
 Agent.Asker	method	func() Asker
 Agent.Assembler	method	func() ContextAssembler
-Agent.AttachTranscriptStore	method	func(store TranscriptStore)
+Agent.AttachTranscriptStore	method	func(TranscriptStore)
 Agent.Catalog	method	func() provider.ModelCatalog
 Agent.ClearReasoning	method	func()
 Agent.Client	method	func() provider.Client
-Agent.Compact	method	func(ctx context.Context, keepTail int, sink func(delta string)) (CompactResult, error)
-Agent.CompactIfDue	method	func(ctx context.Context, point CompactPoint, sink func(AgentEvent)) (res CompactResult, ran bool, err error)
-Agent.CompactWith	method	func(ctx context.Context, d CompactionDecision, sink func(delta string)) (CompactResult, error)
-Agent.Compaction	method	func(point CompactPoint) CompactionDecision
+Agent.Compact	method	func(context.Context, int, func(string)) (CompactResult, error)
+Agent.CompactIfDue	method	func(context.Context, CompactPoint, func(AgentEvent)) (CompactResult, bool, error)
+Agent.CompactWith	method	func(context.Context, CompactionDecision, func(string)) (CompactResult, error)
+Agent.Compaction	method	func(CompactPoint) CompactionDecision
 Agent.CompactionPolicy	method	func() CompactionPolicy
-Agent.ConsumeContinueResult	method	func() (index int, merged provider.Message, ok bool)
-Agent.ContextUsage	method	func() (used, window int)
-Agent.Continue	method	func(ctx context.Context, sink func(AgentEvent)) error
-Agent.ContinueAssistant	method	func(ctx context.Context, sink func(AgentEvent)) error
-Agent.ContinueWithCue	method	func(ctx context.Context, sink func(AgentEvent), cue string) error
+Agent.ConsumeContinueResult	method	func() (int, provider.Message, bool)
+Agent.ContextUsage	method	func() (int, int)
+Agent.Continue	method	func(context.Context, func(AgentEvent)) error
+Agent.ContinueAssistant	method	func(context.Context, func(AgentEvent)) error
+Agent.ContinueWithCue	method	func(context.Context, func(AgentEvent), string) error
 Agent.ContinuesAssistantPrefill	method	func() bool
 Agent.Cost	method	func() provider.Usage
 Agent.DelegatedCost	method	func() provider.Usage
-Agent.DeleteMessage	method	func(idx int) bool
-Agent.DispatchedPrefix	method	func(client provider.Client, model string) (system string, tools []provider.Tool, cacheKey string, ok bool)
-Agent.DispatchedReasoning	method	func(client provider.Client, model string) (reasoning string, set bool, ok bool)
+Agent.DeleteMessage	method	func(int) bool
+Agent.DispatchedPrefix	method	func(provider.Client, string) (string, []provider.Tool, string, bool)
+Agent.DispatchedReasoning	method	func(provider.Client, string) (string, bool, bool)
 Agent.DrainQueuedMessages	method	func() []QueuedMessage
 Agent.FramePreview	method	func() Frame
 Agent.Gate	method	func() Gate
 Agent.LastTurnUsage	method	func() provider.Usage
-Agent.LookupTool	method	func(name string) (Tool, bool)
+Agent.LookupTool	method	func(string) (Tool, bool)
 Agent.Messages	method	func() []provider.Message
 Agent.MessagesWithEpoch	method	func() ([]provider.Message, uint64)
 Agent.Model	method	func() string
 Agent.PendingQueuedMessages	method	func() []QueuedMessage
 Agent.PersistenceError	method	func() error
-Agent.Prompt	method	func(ctx context.Context, text string, images []provider.ImageBlock, sink func(AgentEvent)) error
-Agent.PromptWithPolicy	method	func(ctx context.Context, prompt string, images []provider.ImageBlock, sink func(AgentEvent)) error
-Agent.PromptWithPolicyExtra	method	func(ctx context.Context, prompt string, images []provider.ImageBlock, extras UserMessageExtras, sink func(AgentEvent)) error
+Agent.Prompt	method	func(context.Context, string, []provider.ImageBlock, func(AgentEvent)) error
+Agent.PromptWithPolicy	method	func(context.Context, string, []provider.ImageBlock, func(AgentEvent)) error
+Agent.PromptWithPolicyExtra	method	func(context.Context, string, []provider.ImageBlock, UserMessageExtras, func(AgentEvent)) error
 Agent.Provider	method	func() string
-Agent.QueueMessage	method	func(text string) bool
-Agent.QueueMessageFrom	method	func(source, text string) bool
+Agent.QueueMessage	method	func(string) bool
+Agent.QueueMessageFrom	method	func(string, string) bool
 Agent.QueuedMessageCount	method	func() int
-Agent.Reasoning	method	func() (level string, set bool)
+Agent.Reasoning	method	func() (string, bool)
 Agent.ReasoningSummary	method	func() string
 Agent.RecentUsage	method	func() []provider.Usage
-Agent.RecordDelegatedUsage	method	func(u provider.Usage)
-Agent.RecordPersistenceError	method	func(err error)
-Agent.RecordSideChannelUsage	method	func(source string, u provider.Usage)
-Agent.RecordSpend	method	func(s Spend)
-Agent.ReplaceMessage	method	func(idx int, msg provider.Message) bool
+Agent.RecordDelegatedUsage	method	func(provider.Usage)
+Agent.RecordPersistenceError	method	func(error)
+Agent.RecordSideChannelUsage	method	func(string, provider.Usage)
+Agent.RecordSpend	method	func(Spend)
+Agent.ReplaceMessage	method	func(int, provider.Message) bool
 Agent.RequestRepin	method	func()
-Agent.RequestToolRefresh	method	func(reason string) bool
-Agent.RequeueFront	method	func(m QueuedMessage) bool
-Agent.Resume	method	func(t Transcript)
+Agent.RequestToolRefresh	method	func(string) bool
+Agent.RequeueFront	method	func(QueuedMessage) bool
+Agent.Resume	method	func(Transcript)
 Agent.Revision	method	func() uint64
-Agent.Run	method	func(ctx context.Context, in Input, sink func(AgentEvent)) error
-Agent.SeedCost	method	func(u provider.Usage)
-Agent.SeedLastTurnUsage	method	func(u provider.Usage)
-Agent.SeedSpend	method	func(rows []SpendRow)
-Agent.SessionIdentity	method	func() (id, path string)
-Agent.SetAsker	method	func(ask Asker)
-Agent.SetCatalog	method	func(c provider.ModelCatalog)
-Agent.SetClientAndModel	method	func(client provider.Client, providerID, model string)
-Agent.SetMessages	method	func(msgs []provider.Message)
-Agent.SetModel	method	func(model string)
-Agent.SetQueuedEntries	method	func(entries []QueuedMessage)
-Agent.SetQueuedMessages	method	func(texts []string)
-Agent.SetReasoning	method	func(level string)
-Agent.SetReasoningSummary	method	func(mode string)
-Agent.SetShowReasoning	method	func(on bool)
-Agent.SetToolRefresher	method	func(fn func(reason string))
-Agent.SetTools	method	func(reg Registry) (changed bool)
-Agent.SetToolsWithReadOnly	method	func(reg Registry, readOnly *ReadOnlySet) bool
+Agent.Run	method	func(context.Context, Input, func(AgentEvent)) error
+Agent.SeedCost	method	func(provider.Usage)
+Agent.SeedLastTurnUsage	method	func(provider.Usage)
+Agent.SeedSpend	method	func([]SpendRow)
+Agent.SessionIdentity	method	func() (string, string)
+Agent.SetAsker	method	func(Asker)
+Agent.SetCatalog	method	func(provider.ModelCatalog)
+Agent.SetClientAndModel	method	func(provider.Client, string, string)
+Agent.SetMessages	method	func([]provider.Message)
+Agent.SetModel	method	func(string)
+Agent.SetQueuedEntries	method	func([]QueuedMessage)
+Agent.SetQueuedMessages	method	func([]string)
+Agent.SetReasoning	method	func(string)
+Agent.SetReasoningSummary	method	func(string)
+Agent.SetShowReasoning	method	func(bool)
+Agent.SetToolRefresher	method	func(func(string))
+Agent.SetTools	method	func(Registry) bool
+Agent.SetToolsWithReadOnly	method	func(Registry, *ReadOnlySet) bool
 Agent.ShiftQueuedMessage	method	func() (QueuedMessage, bool)
 Agent.SideChannelCost	method	func() provider.Usage
 Agent.SpendByRoute	method	func() []SpendRow
-Agent.TakeQueuedMessage	method	func(index int, text string, taken func()) (QueuedMessage, bool)
-Agent.ToolForCall	method	func(ctx context.Context, name string) (context.Context, Tool, bool)
+Agent.TakeQueuedMessage	method	func(int, string, func()) (QueuedMessage, bool)
+Agent.ToolForCall	method	func(context.Context, string) (context.Context, Tool, bool)
 Agent.ToolVisibility	method	func() ToolVisibility
 Agent.ToolsSnapshot	method	func() Registry
 Agent.ToolsWithReadOnlySnapshot	method	func() (Registry, *ReadOnlySet)
 Agent.TranscriptEpoch	method	func() uint64
 Agent.Translator	method unstable	func() i18n.Translator
-Agent.TruncateTo	method	func(idx int) bool
+Agent.TruncateTo	method	func(int) bool
 AgentEvent	type	interface
 AgentEvent.Type	method	func() string
-AgentFromContext	func	func(ctx context.Context) *Agent
+AgentFromContext	func	func(context.Context) *Agent
 AllowAll	var	allowAll
-AskOne	func	func(ctx context.Context, a Asker, q UserQuestion) (UserAnswer, error)
+AskOne	func	func(context.Context, Asker, UserQuestion) (UserAnswer, error)
 Asker	type	interface
-Asker.Ask	method	func(ctx context.Context, qs []UserQuestion) ([]UserAnswer, error)
+Asker.Ask	method	func(context.Context, []UserQuestion) ([]UserAnswer, error)
 AssembleMode	type	int
 AssemblePeek	const	AssembleMode
 AssembleRequest	const	AssembleMode
@@ -106,15 +106,15 @@ AutoCompactSteps	const	AutoCompactMode
 AutoCompactThreshold	const	untyped float
 AutoCompactTurns	const	AutoCompactMode
 Binder	type	interface
-Binder.Bind	method	func(a *Agent)
-BuildTitleSeed	func unstable	func(msgs []provider.Message, budget int) string
+Binder.Bind	method	func(*Agent)
+BuildTitleSeed	func unstable	func([]provider.Message, int) string
 CacheCliff	type	struct
 CacheCliff.Dispatches	field	int
 CacheCliff.End	field	CliffEnd
 CacheCliff.Ongoing	field	bool
 CacheCliff.RereadTokens	field	int
-ClassifyRecoverable	func	func(err error) (bool, string)
-CleanOneLine	func unstable	func(s string, max int) string
+ClassifyRecoverable	func	func(error) (bool, string)
+CleanOneLine	func unstable	func(string, int) string
 CliffEnd	type	string
 CliffEndNone	const	CliffEnd
 CliffEndRecovered	const	CliffEnd
@@ -150,16 +150,16 @@ CompactionPrompter	type	interface
 CompactionPrompter.CompactionPrompts	method	func() CompactionPrompts
 CompactionPrompts	type	struct
 CompactionPrompts.Instruction	field	string
-CompactionPrompts.LedgerFailed	field	func(tool string) string
+CompactionPrompts.LedgerFailed	field	func(string) string
 CompactionPrompts.LedgerHeader	field	string
-CompactionPrompts.LedgerOmitted	field	func(n int) string
+CompactionPrompts.LedgerOmitted	field	func(int) string
 CompactionPrompts.LedgerUnknown	field	string
 CompactionPrompts.MidTurnAddendum	field	string
 CompactionPrompts.ProviderNotice	field	string
 CompactionPrompts.System	field	string
 CompactionPrompts.TruncatedNotice	field	string
 CompactionPrompts.TruncatedNoticeBare	field	string
-CompactionPrompts.WarmKeepTail	field	func(n int) string
+CompactionPrompts.WarmKeepTail	field	func(int) string
 CompactionPrompts.WarmPreamble	field	string
 CompactionState	type	struct
 CompactionState.Fraction	field	float64
@@ -167,16 +167,16 @@ CompactionState.Messages	field	int
 CompactionState.Point	field	CompactPoint
 CompactionState.Used	field	int
 CompactionState.Window	field	int
-ContentFromWire	func unstable	func(blocks []WireBlock) []provider.Content
-ContentToWire	func unstable	func(blocks []provider.Content) []WireBlock
+ContentFromWire	func unstable	func([]WireBlock) []provider.Content
+ContentToWire	func unstable	func([]provider.Content) []WireBlock
 ContextAssembler	type	interface
-ContextAssembler.Assemble	method	func(mode AssembleMode) Frame
-ContextWithAgent	func	func(ctx context.Context, a *Agent) context.Context
+ContextAssembler.Assemble	method	func(AssembleMode) Frame
+ContextWithAgent	func	func(context.Context, *Agent) context.Context
 ContinuationGate	type	struct
 ContinuationGate.Cap	field	int
 ContinuationGate.Cause	field	string
 ContinuationGate.Fallback	field	bool
-ContinuationGate.Fire	field	func(stop provider.StopReason) (nudge string, ok bool)
+ContinuationGate.Fire	field	func(provider.StopReason) (string, bool)
 ContinuationGater	type	interface
 ContinuationGater.ContinuationGates	method	func() []ContinuationGate
 ContinueAssistantInput	type	struct
@@ -184,14 +184,14 @@ ContinueInput	type	struct
 ContinueInput.Cue	field	string
 CoreToolGroup	const	untyped string
 DefaultCompactionPolicy	type	struct
-DefaultCompactionPolicy.Decide	method	func(s CompactionState) CompactionDecision
+DefaultCompactionPolicy.Decide	method	func(CompactionState) CompactionDecision
 DefaultCompactionPolicy.KeepTail	field	int
 DefaultCompactionPolicy.Mode	field	func() AutoCompactMode
 DefaultCompactionPolicy.Strategies	field	[]CompactStrategy
 DefaultCompactionPolicy.Threshold	field	float64
 DispatchObserver	type	struct
-DispatchObserver.Event	field	func(ev provider.Event)
-DispatchObserver.Sent	field	func(req provider.Request)
+DispatchObserver.Event	field	func(provider.Event)
+DispatchObserver.Sent	field	func(provider.Request)
 DispatchWatcher	type	interface
 DispatchWatcher.DispatchObserver	method	func() DispatchObserver
 ErrBusy	var	error
@@ -300,46 +300,46 @@ EvUserMessageWithdrawn.Index	field	int
 EvUserMessageWithdrawn.Text	field	string
 EvUserMessageWithdrawn.Type	method	func() string
 EventObserver	type	interface
-EventObserver.ObserveEvent	method	func(ev AgentEvent)
-EventToWire	func unstable	func(ev AgentEvent) WireEvent
-EventToWireFull	func unstable	func(ev AgentEvent) WireEvent
-ExtractFailedProvider	func unstable	func(err error) string
+EventObserver.ObserveEvent	method	func(AgentEvent)
+EventToWire	func unstable	func(AgentEvent) WireEvent
+EventToWireFull	func unstable	func(AgentEvent) WireEvent
+ExtractFailedProvider	func unstable	func(error) string
 Frame	type	struct
 Frame.Segments	field	[]Segment
 Frame.SystemText	method	func() string
 Frame.Volatile	method	func() []TailBlock
 Frame.VolatileText	method	func() string
 Gate	type	interface
-Gate.CheckTool	method	func(ctx context.Context, call provider.ToolCallBlock, tool Tool) (allowed bool, reason string, modifiedArgs json.RawMessage)
-GateFunc	type	func(ctx context.Context, call provider.ToolCallBlock, tool Tool) (allowed bool, reason string, modifiedArgs json.RawMessage)
-GateFunc.CheckTool	method	func(ctx context.Context, call provider.ToolCallBlock, tool Tool) (bool, string, json.RawMessage)
+Gate.CheckTool	method	func(context.Context, provider.ToolCallBlock, Tool) (bool, string, json.RawMessage)
+GateFunc	type	func(context.Context, provider.ToolCallBlock, Tool) (bool, string, json.RawMessage)
+GateFunc.CheckTool	method	func(context.Context, provider.ToolCallBlock, Tool) (bool, string, json.RawMessage)
 GateWrapper	type	interface
-GateWrapper.WrapGate	method	func(inner Gate) Gate
+GateWrapper.WrapGate	method	func(Gate) Gate
 GroupRestorer	type	interface
-GroupRestorer.RestoreActiveGroups	method	func(groups []string)
+GroupRestorer.RestoreActiveGroups	method	func([]string)
 Input	type	interface
-IsToolImageMirror	func unstable	func(msg provider.Message) bool
-IsUserTurn	func unstable	func(msg provider.Message) bool
+IsToolImageMirror	func unstable	func(provider.Message) bool
+IsUserTurn	func unstable	func(provider.Message) bool
 LedgerArgsRenderer	type	interface
-LedgerArgsRenderer.LedgerArgs	method	func(args json.RawMessage) string
+LedgerArgsRenderer.LedgerArgs	method	func(json.RawMessage) string
 LedgerFailureNoter	type	interface
 LedgerFailureNoter.LedgerFailed	method	func() string
 MaxAskQuestions	const	untyped int
 MemoryTranscriptStore	type	struct
-MemoryTranscriptStore.AppendCompaction	method	func(messages []provider.Message, res CompactResult) error
-MemoryTranscriptStore.AppendImageExclusion	method	func(sha256Hex string) error
-MemoryTranscriptStore.AppendMessage	method	func(m provider.Message) error
-MemoryTranscriptStore.AppendToolGroupActivation	method	func(group string) error
-MemoryTranscriptStore.AppendUsage	method	func(r UsageRecord) error
+MemoryTranscriptStore.AppendCompaction	method	func([]provider.Message, CompactResult) error
+MemoryTranscriptStore.AppendImageExclusion	method	func(string) error
+MemoryTranscriptStore.AppendMessage	method	func(provider.Message) error
+MemoryTranscriptStore.AppendToolGroupActivation	method	func(string) error
+MemoryTranscriptStore.AppendUsage	method	func(UsageRecord) error
 MemoryTranscriptStore.Transcript	method	func() Transcript
 MessageFilter	type	interface
-MessageFilter.BeforeAssistantMessage	method	func(text string) (allowed bool, reason, replacement string)
-MessageFilter.BeforeUserMessage	method	func(text string) (allowed bool, reason, replacement string)
-MessageFromWire	func unstable	func(w WireMessage) provider.Message
+MessageFilter.BeforeAssistantMessage	method	func(string) (bool, string, string)
+MessageFilter.BeforeUserMessage	method	func(string) (bool, string, string)
+MessageFromWire	func unstable	func(WireMessage) provider.Message
 MessageObserver	type	interface
-MessageObserver.ObserveMessage	method	func(m provider.Message)
-MessageToWire	func unstable	func(m provider.Message) WireMessage
-MessageToWireFull	func unstable	func(m provider.Message) WireMessage
+MessageObserver.ObserveMessage	method	func(provider.Message)
+MessageToWire	func unstable	func(provider.Message) WireMessage
+MessageToWireFull	func unstable	func(provider.Message) WireMessage
 MetaActor	const	untyped string
 MetaAttachments	const	untyped string
 MetaAttachmentsMissing	const	untyped string
@@ -353,16 +353,16 @@ MetaShared	const	untyped string
 MetaSource	const	untyped string
 MetaSynthetic	const	untyped string
 MetaTokensBefore	const	untyped string
-New	func	func(client provider.Client, model string, opts ...Option) (*Agent, error)
+New	func	func(provider.Client, string, ...Option) (*Agent, error)
 NewMemoryTranscriptStore	func	func() *MemoryTranscriptStore
-NewReadOnlySet	func	func(names ...string) *ReadOnlySet
+NewReadOnlySet	func	func(...string) *ReadOnlySet
 Option	type	struct
-PadAnswers	func	func(ans []UserAnswer, n int) []UserAnswer
+PadAnswers	func	func([]UserAnswer, int) []UserAnswer
 ParkTable	type unstable	[T any] struct
-ParkTable.CancelAll	method unstable	func(v T)
-ParkTable.Deliver	method unstable	func(id string, v T) bool
+ParkTable.CancelAll	method unstable	func(T)
+ParkTable.Deliver	method unstable	func(string, T) bool
 ParkTable.Len	method unstable	func() int
-ParkTable.Park	method unstable	func(id string) (ch <-chan T, release func(), ok bool)
+ParkTable.Park	method unstable	func(string) (<-chan T, func(), bool)
 PrefixDivergence	type	struct
 PrefixDivergence.Appended	field	bool
 PrefixDivergence.CachedTokens	field	int
@@ -376,21 +376,21 @@ PromptInput.Extras	field	UserMessageExtras
 PromptInput.Images	field	[]provider.ImageBlock
 PromptInput.Text	field	string
 QueueObserver	type	interface
-QueueObserver.QueueDrained	method	func(drained []QueuedMessage)
+QueueObserver.QueueDrained	method	func([]QueuedMessage)
 QueuedMessage	type	struct
 QueuedMessage.Meta	method	func() map[string]string
 QueuedMessage.Source	field	string
 QueuedMessage.Text	field	string
-ReadOnlyForCall	func	func(ctx context.Context) *ReadOnlySet
+ReadOnlyForCall	func	func(context.Context) *ReadOnlySet
 ReadOnlySet	type	struct
-ReadOnlySet.Add	method	func(names ...string)
-ReadOnlySet.Has	method	func(name string) bool
+ReadOnlySet.Add	method	func(...string)
+ReadOnlySet.Has	method	func(string) bool
 ReadOnlySet.Snapshot	method	func() *ReadOnlySet
 Registry	type	map[string]Tool
-Registry.Get	method	func(name string) (Tool, error)
+Registry.Get	method	func(string) (Tool, error)
 Registry.Specs	method	func() []provider.Tool
-Registry.SpecsVisible	method	func(visible func(name string) bool) []provider.Tool
-ReportInnerCall	func	func(ctx context.Context, tool string, res ToolResult)
+Registry.SpecsVisible	method	func(func(string) bool) []provider.Tool
+ReportInnerCall	func	func(context.Context, string, ToolResult)
 ResumeAfterCutShort	const unstable	ResumeState
 ResumeAfterTools	const unstable	ResumeState
 ResumeAfterUser	const unstable	ResumeState
@@ -398,7 +398,7 @@ ResumeNotStuck	const unstable	ResumeState
 ResumeState	type unstable	int
 ResumeState.String	method unstable	func() string
 ResumeState.Stuck	method unstable	func() bool
-ResumeStateOf	func unstable	func(msgs []provider.Message) ResumeState
+ResumeStateOf	func unstable	func([]provider.Message) ResumeState
 RetryPhase	type	string
 RetryPhaseCompaction	const	RetryPhase
 RetryPhaseTurn	const	RetryPhase
@@ -409,7 +409,7 @@ RetryRecord.Err	field	string
 RetryRecord.Max	field	int
 RetryRecord.Phase	field	RetryPhase
 RetryRecord.Provider	field	string
-SanitizeSlug	func unstable	func(s string) string
+SanitizeSlug	func unstable	func(string) string
 Segment	type	struct
 Segment.Content	field	string
 Segment.Stability	field	Stability
@@ -433,8 +433,8 @@ SpendAdvisor	const	SpendRole
 SpendHost	const	SpendRole
 SpendInternal	const	SpendRole
 SpendLedger	type	struct
-SpendLedger.Book	method	func(s Spend)
-SpendLedger.Merge	method	func(rows []SpendRow)
+SpendLedger.Book	method	func(Spend)
+SpendLedger.Merge	method	func([]SpendRow)
 SpendLedger.Rows	method	func() []SpendRow
 SpendRole	type	string
 SpendRoute	type	struct
@@ -442,7 +442,7 @@ SpendRoute.Effort	field	string
 SpendRoute.IsZero	method	func() bool
 SpendRoute.Model	field	string
 SpendRoute.Provider	field	string
-SpendRouteOf	func	func(providerID string, req provider.Request) SpendRoute
+SpendRouteOf	func	func(string, provider.Request) SpendRoute
 SpendRow	type	struct
 SpendRow.Count	field	int
 SpendRow.Effort	field	string
@@ -461,24 +461,24 @@ StallRecord.Axis	field	string
 StallRecord.Detail	field	string
 StallRecord.Rung	field	int
 StallRecord.Tool	field	string
-StaticSystem	func	func(text string) ContextAssembler
+StaticSystem	func	func(string) ContextAssembler
 StepGate	type	struct
-StepGate.After	field	func(ctx context.Context, s StepState, emit func(AgentEvent)) (stop bool)
+StepGate.After	field	func(context.Context, StepState, func(AgentEvent)) bool
 StepGate.Begin	field	func()
 StepGate.Cause	field	string
-StepGate.Inner	field	func(outerCallID, tool string, res ToolResult)
+StepGate.Inner	field	func(string, string, ToolResult)
 StepGater	type	interface
 StepGater.StepGate	method	func() StepGate
 StepState	type	struct
 StepState.Assistant	field	provider.Message
 StepState.Results	field	provider.Message
-StripCompactionHeader	func unstable	func(s string) string
-SumSpend	func	func(rows []SpendRow, keep func(SpendRow) bool) provider.Usage
+StripCompactionHeader	func unstable	func(string) string
+SumSpend	func	func([]SpendRow, func(SpendRow) bool) provider.Usage
 TailBlock	type	struct
 TailBlock.ID	field	string
 TailBlock.Text	field	string
 TailDeliveryObserver	type	interface
-TailDeliveryObserver.TailDelivered	method	func(ids []string)
+TailDeliveryObserver.TailDelivered	method	func([]string)
 TailHost	const	untyped string
 TailRecord	type	struct
 TailRecord.Blocks	field	[]TailBlock
@@ -486,11 +486,11 @@ TailStageCue	const	untyped string
 TitleSeedBudget	const	untyped int
 Tool	type	interface
 Tool.Description	method	func() string
-Tool.Execute	method	func(ctx context.Context, args json.RawMessage, progress func(string)) (ToolResult, error)
+Tool.Execute	method	func(context.Context, json.RawMessage, func(string)) (ToolResult, error)
 Tool.Name	method	func() string
 Tool.Schema	method	func() json.RawMessage
-ToolEssential	func	func(t Tool) bool
-ToolGroup	func	func(t Tool) string
+ToolEssential	func	func(Tool) bool
+ToolGroup	func	func(Tool) string
 ToolImageMirrorPrefix	const	untyped string
 ToolResult	type	struct
 ToolResult.Content	field	[]provider.Content
@@ -502,9 +502,9 @@ ToolResult.Shared	field	[]SharedFile
 ToolResult.StructuredContent	field	json.RawMessage
 ToolResult.StructuredContentOmitted	field	bool
 ToolVisibility	type	interface
-ToolVisibility.Advertise	method	func(reg Registry, pin bool) func(name string) bool
-ToolVisibility.BeginPrompt	method	func() (repin bool)
-ToolVisibility.Grew	method	func(reg Registry) bool
+ToolVisibility.Advertise	method	func(Registry, bool) func(string) bool
+ToolVisibility.BeginPrompt	method	func() bool
+ToolVisibility.Grew	method	func(Registry) bool
 Transcript	type	struct
 Transcript.ActiveToolGroups	field	[]string
 Transcript.Cumulative	field	provider.Usage
@@ -524,24 +524,28 @@ TranscriptIdentity.CacheKey	field	string
 TranscriptIdentity.ID	field	string
 TranscriptIdentity.Path	field	string
 TranscriptStore	type	interface
-TranscriptStore.AppendCompaction	method	func(messages []provider.Message, res CompactResult) error
-TranscriptStore.AppendImageExclusion	method	func(sha256Hex string) error
+TranscriptStore.AppendCompaction	method	func([]provider.Message, CompactResult) error
+TranscriptStore.AppendImageExclusion	method	func(string) error
 TranscriptStore.AppendMessage	method	func(provider.Message) error
-TranscriptStore.AppendToolGroupActivation	method	func(group string) error
+TranscriptStore.AppendToolGroupActivation	method	func(string) error
 TranscriptStore.AppendUsage	method	func(UsageRecord) error
+TurnErrorClass	func	func(error) string
+TurnErrorCredential	const	untyped string
+TurnErrorRateLimit	const	untyped string
+TurnErrorUsageLimit	const	untyped string
 TurnFilter	type	interface
-TurnFilter.BeforeTurn	method	func(step int) (allowed bool, reason string)
+TurnFilter.BeforeTurn	method	func(int) (bool, string)
 UsageAdvisor	const	UsageKind
 UsageDelegated	const	UsageKind
 UsageFold	type	struct
-UsageFold.AddUsage	method	func(u, cum provider.Usage, sideways bool)
-UsageFold.BookSpend	method	func(s Spend)
-UsageFold.CompactedTo	method	func(msgs []provider.Message)
-UsageFold.CompactionSpend	method	func(u provider.Usage)
-UsageFold.MergeSpend	method	func(rows []SpendRow)
-UsageFold.Result	method	func() (cumulative, lastTurn, resumeContext provider.Usage)
+UsageFold.AddUsage	method	func(provider.Usage, provider.Usage, bool)
+UsageFold.BookSpend	method	func(Spend)
+UsageFold.CompactedTo	method	func([]provider.Message)
+UsageFold.CompactionSpend	method	func(provider.Usage)
+UsageFold.MergeSpend	method	func([]SpendRow)
+UsageFold.Result	method	func() (provider.Usage, provider.Usage, provider.Usage)
 UsageFold.Spend	method	func() []SpendRow
-UsageFromWire	func unstable	func(w WireUsage) provider.Usage
+UsageFromWire	func unstable	func(WireUsage) provider.Usage
 UsageKind	type	int
 UsageKind.Role	method	func() SpendRole
 UsageRecord	type	struct
@@ -553,7 +557,7 @@ UsageRecord.Source	field	string
 UsageRecord.Spend	method	func() Spend
 UsageRecord.Usage	field	provider.Usage
 UsageSideChannel	const	UsageKind
-UsageToWire	func unstable	func(u provider.Usage) WireUsage
+UsageToWire	func unstable	func(provider.Usage) WireUsage
 UsageTurn	const	UsageKind
 UserAnswer	type	struct
 UserAnswer.Answer	field	string
@@ -569,7 +573,7 @@ UserMessageExtras.QueueLead	field	int
 UserQuestion	type	struct
 UserQuestion.AllowCustom	field	bool
 UserQuestion.MultiSelect	field	bool
-UserQuestion.OptionRecommended	method	func(option string) bool
+UserQuestion.OptionRecommended	method	func(string) bool
 UserQuestion.Options	field	[]string
 UserQuestion.Question	field	string
 UserQuestion.RecommendedOptions	field	[]string
@@ -667,21 +671,21 @@ WireUsage.Input	field	int
 WireUsage.Output	field	int
 WireUsage.Reasoning	field	int
 WireUsage.ReasoningKnown	field	bool
-WithAsker	func	func(ask Asker) Option
-WithAssembler	func	func(asm ContextAssembler) Option
-WithCatalog	func	func(c provider.ModelCatalog) Option
-WithCompactionPolicy	func	func(p CompactionPolicy) Option
-WithComponent	func	func(c any) Option
-WithGate	func	func(g Gate) Option
-WithImageOutput	func	func(cfg *provider.ImageOutputConfig) Option
-WithMaxSteps	func	func(n int) Option
-WithMaxTokens	func	func(n int) Option
-WithProvider	func	func(id string) Option
-WithReasoning	func	func(level string) Option
-WithReasoningSummary	func	func(mode string) Option
-WithRetries	func	func(max int, base time.Duration) Option
-WithShowReasoning	func	func(show bool) Option
-WithTemperature	func	func(t float32) Option
-WithTools	func	func(tools Registry) Option
-WithTranscriptStore	func	func(store TranscriptStore) Option
-WithTranslator	func unstable	func(tr i18n.Translator) Option
+WithAsker	func	func(Asker) Option
+WithAssembler	func	func(ContextAssembler) Option
+WithCatalog	func	func(provider.ModelCatalog) Option
+WithCompactionPolicy	func	func(CompactionPolicy) Option
+WithComponent	func	func(any) Option
+WithGate	func	func(Gate) Option
+WithImageOutput	func	func(*provider.ImageOutputConfig) Option
+WithMaxSteps	func	func(int) Option
+WithMaxTokens	func	func(int) Option
+WithProvider	func	func(string) Option
+WithReasoning	func	func(string) Option
+WithReasoningSummary	func	func(string) Option
+WithRetries	func	func(int, time.Duration) Option
+WithShowReasoning	func	func(bool) Option
+WithTemperature	func	func(float32) Option
+WithTools	func	func(Registry) Option
+WithTranscriptStore	func	func(TranscriptStore) Option
+WithTranslator	func unstable	func(i18n.Translator) Option

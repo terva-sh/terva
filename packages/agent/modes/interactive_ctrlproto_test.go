@@ -1082,6 +1082,94 @@ func TestCarrierApprovalSetting(t *testing.T) {
 	}
 }
 
+// The advisor badge follows the daemon's settings surface in both directions.
+// It shows the route while the surface has the advisor item, and it clears
+// when the item is gone, which is how a session with no advisor answers.
+func TestCarrierAdvisorBadgeFollowsTheSettingsSurface(t *testing.T) {
+	i := newCtrlprotoTestInteractive()
+	fc := newFakeCarrier()
+	i.cfg.Carrier = fc
+	waitFor := func(want string) {
+		t.Helper()
+		i.refreshCarrierApprovalMode()
+		deadline := time.Now().Add(2 * time.Second)
+		for i.advisorLabel() != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("advisor badge = %q, want %q", i.advisorLabel(), want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	fc.mu.Lock()
+	fc.settingsExtra = []ctrlproto.SettingItem{{Key: "advisor", Type: "enum", Value: "openai gpt-5"}}
+	fc.mu.Unlock()
+	waitFor("openai gpt-5")
+
+	fc.mu.Lock()
+	fc.settingsExtra = nil
+	fc.mu.Unlock()
+	waitFor("")
+}
+
+// The tiers badge follows the daemon's settings surface in both directions,
+// as the advisor badge does.
+func TestCarrierTierProvidersBadgeFollowsTheSettingsSurface(t *testing.T) {
+	i := newCtrlprotoTestInteractive()
+	fc := newFakeCarrier()
+	i.cfg.Carrier = fc
+	waitFor := func(want string) {
+		t.Helper()
+		i.refreshCarrierApprovalMode()
+		deadline := time.Now().Add(2 * time.Second)
+		for i.tierProvidersLabel() != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("tiers badge = %q, want %q", i.tierProvidersLabel(), want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	fc.mu.Lock()
+	fc.settingsExtra = []ctrlproto.SettingItem{{Key: "tier_providers", Type: "enum", Value: "deepseek"}}
+	fc.mu.Unlock()
+	waitFor("deepseek")
+
+	fc.mu.Lock()
+	fc.settingsExtra = nil
+	fc.mu.Unlock()
+	waitFor("")
+}
+
+// The posture badge follows the daemon's settings surface in both directions,
+// as the advisor badge does.
+func TestCarrierSwarmPostureBadgeFollowsTheSettingsSurface(t *testing.T) {
+	i := newCtrlprotoTestInteractive()
+	fc := newFakeCarrier()
+	i.cfg.Carrier = fc
+	waitFor := func(want string) {
+		t.Helper()
+		i.refreshCarrierApprovalMode()
+		deadline := time.Now().Add(2 * time.Second)
+		for i.swarmPostureLabel() != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("posture badge = %q, want %q", i.swarmPostureLabel(), want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	fc.mu.Lock()
+	fc.settingsExtra = []ctrlproto.SettingItem{{Key: "swarm_posture", Type: "enum", Value: "orchestrator"}}
+	fc.mu.Unlock()
+	waitFor("orchestrator")
+
+	fc.mu.Lock()
+	fc.settingsExtra = nil
+	fc.mu.Unlock()
+	waitFor("")
+}
+
 // TestCarrierCompactAndClearRouteToService: /compact holds the local slot
 // across the service round-trip (spinner + prompt queueing) and releases it
 // after; /clear goes through the service instead of wiping the agent locally.

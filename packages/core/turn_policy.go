@@ -103,6 +103,42 @@ func ClassifyRecoverable(err error) (bool, string) {
 	return false, ""
 }
 
+// Turn error classes. A host reads one to decide whether another model could
+// finish a turn that failed. A rate limit, a usage limit and a credential
+// failure say nothing about the model, so a stronger model would fail the
+// same way.
+const (
+	TurnErrorRateLimit  = "rate_limit"
+	TurnErrorUsageLimit = "usage_limit"
+	TurnErrorCredential = "credential"
+)
+
+// TurnErrorClass names the class of a failed turn's error, and empty for an
+// error of no class above. It reads the typed *provider.ProviderError only.
+// An untyped error has no class, because its text is not a contract.
+func TurnErrorClass(err error) string {
+	var pe *provider.ProviderError
+	if err == nil || !errors.As(err, &pe) {
+		return ""
+	}
+	low := strings.ToLower(pe.Msg)
+	switch {
+	// A spent quota can arrive as a 429, so it is tested first.
+	case isNonRetryableProviderLimit(low):
+		return TurnErrorUsageLimit
+	case pe.Status == 429:
+		return TurnErrorRateLimit
+	case pe.Status == 401 || pe.Status == 403:
+		return TurnErrorCredential
+	// An in-stream error has no status. Its code still names the class.
+	case pe.Status == 0 && containsAnyText(low, "rate_limit", "rate limit", "too many requests"):
+		return TurnErrorRateLimit
+	case pe.Status == 0 && containsAnyText(low, "invalid_authentication", "authentication_error", "permission_error"):
+		return TurnErrorCredential
+	}
+	return ""
+}
+
 // isPayloadTooLargeError matches HTTP 413 responses surfaced by the
 // provider clients — typed status first, with a prose fallback for
 // untyped errors and for providers that phrase oversize rejections

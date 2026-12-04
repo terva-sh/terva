@@ -271,3 +271,29 @@ func TestModelLineage(t *testing.T) {
 		t.Errorf("empty model lineage = %q", got)
 	}
 }
+
+// A strong rung on another provider seats there, and only with a credential
+// for that provider. The seat carries the provider with the model.
+func TestAutoPanelSeatsAStrongRungOnItsOwnProvider(t *testing.T) {
+	uc := autoPanelConfig(t, "anthropic", "google", "deepseek")
+	uc.SwarmTiers = map[string]config.TierConfig{"anthropic": {Strong: config.TierRung{Provider: "openai", Model: "gpt-5"}}}
+	login(t, "ANTHROPIC_API_KEY")
+	login(t, "GEMINI_API_KEY")
+	login(t, "DEEPSEEK_API_KEY")
+
+	if _, cands := AutoRaatiPanel(uc, seats); !strings.Contains(whyNot(cands, "anthropic"), "openai") {
+		t.Fatalf("anthropic with its strong rung on a provider with no login: why = %q, want one that names openai", whyNot(cands, "anthropic"))
+	}
+
+	login(t, "OPENAI_API_KEY")
+	panel, cands := AutoRaatiPanel(uc, seats)
+	var seat *raati.Binding
+	for i := range panel {
+		if panel[i].Model == "gpt-5" {
+			seat = &panel[i]
+		}
+	}
+	if seat == nil || seat.Provider != "openai" {
+		t.Fatalf("panel = %+v (%+v), want a gpt-5 seat on openai", panel, cands)
+	}
+}

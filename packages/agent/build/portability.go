@@ -37,13 +37,21 @@ const (
 	SourceCardCharacterBook   = "card:character_book"
 	SourceRestrictedWorkspace = "restricted-workspace"
 	SourceAutoSwarm           = "auto-swarm"
-	SourceSwarmWorktrees      = "swarm-worktrees"
-	SourceCast                = "cast"
-	SourceSwarmChild          = "swarm-child"
-	SourceTasks               = "tasks"
-	SourceMemory              = "memory"
-	SourceTicket              = "ticket"
-	SourceExtensionContext    = "extension-context"
+	// SourceAutoSwarmOrchestrator is the swarm addendum under swarm_posture
+	// orchestrator. Its own source lets a host read the posture that a
+	// session's prompt holds, which a change to the config cannot move.
+	SourceAutoSwarmOrchestrator = "auto-swarm-orchestrator"
+	// SourceAutoSwarmDelegate is the swarm addendum under swarm_posture
+	// delegate, with its own source for the same reason.
+	SourceAutoSwarmDelegate = "auto-swarm-delegate"
+	SourceAdvisor           = "advisor"
+	SourceSwarmWorktrees    = "swarm-worktrees"
+	SourceCast              = "cast"
+	SourceSwarmChild        = "swarm-child"
+	SourceTasks             = "tasks"
+	SourceMemory            = "memory"
+	SourceTicket            = "ticket"
+	SourceExtensionContext  = "extension-context"
 
 	// Tail region (per-turn, after the cache breakpoint).
 	SourceCardPostHistory = "card:post_history"
@@ -120,16 +128,19 @@ var segmentPortability = map[string]Portability{
 	SourceVessel: PortabilityHarnessLocal,
 	// conventions names terva's edit/write tools and asserts a TUI that a
 	// headless worker does not have.
-	SourceConventions:       PortabilityHarnessLocal,
-	SourceTervaDocsHint:     PortabilityHarnessLocal, // points at terva's installed docs
-	SourceTervaExamplesHint: PortabilityHarnessLocal, // points at terva's installed deploy examples
-	SourceStatusToolHint:    PortabilityHarnessLocal, // names terva_status
-	SourceAutoSwarm:         PortabilityHarnessLocal, // advertises swarm_spawn
-	SourceSwarmWorktrees:    PortabilityHarnessLocal, // describes terva's own lease layout
-	SourceCast:              PortabilityHarnessLocal, // advertises actor_spawn
-	SourceSwarmChild:        PortabilityHarnessLocal, // the native child's protocol
-	SourceTasks:             PortabilityHarnessLocal, // terva's task-tool policy
-	SourceTicket:            PortabilityHarnessLocal, // names the ticket_* tools
+	SourceConventions:           PortabilityHarnessLocal,
+	SourceTervaDocsHint:         PortabilityHarnessLocal, // points at terva's installed docs
+	SourceTervaExamplesHint:     PortabilityHarnessLocal, // points at terva's installed deploy examples
+	SourceStatusToolHint:        PortabilityHarnessLocal, // names terva_status
+	SourceAutoSwarm:             PortabilityHarnessLocal, // advertises swarm_spawn
+	SourceAutoSwarmOrchestrator: PortabilityHarnessLocal, // advertises swarm_spawn
+	SourceAutoSwarmDelegate:     PortabilityHarnessLocal, // advertises swarm_spawn
+	SourceAdvisor:               PortabilityHarnessLocal, // advertises the advisor tool
+	SourceSwarmWorktrees:        PortabilityHarnessLocal, // describes terva's own lease layout
+	SourceCast:                  PortabilityHarnessLocal, // advertises actor_spawn
+	SourceSwarmChild:            PortabilityHarnessLocal, // the native child's protocol
+	SourceTasks:                 PortabilityHarnessLocal, // terva's task-tool policy
+	SourceTicket:                PortabilityHarnessLocal, // names the ticket_* tools
 	// Harness-local because the block LEADS with terva's memory-tool curation
 	// policy, which names a tool a foreign agent does not have. The facts under
 	// it — what this repo does, how this person works — are genuinely portable,

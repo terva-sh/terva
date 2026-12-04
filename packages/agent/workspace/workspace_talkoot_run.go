@@ -618,9 +618,19 @@ func (w *Workspace) memberModel(m talkoot.Member) (prov, model, reasoning string
 		prov, model = found.Provider, found.ID
 	case m.Tier != "":
 		cfg, _ := config.LoadConfig()
-		if pick := tools.ResolveSwarmTier(prov, model, m.Tier, build.SwarmTierMap(cfg.SwarmTiers)); pick.Model != "" {
-			model, reasoning = pick.Model, pick.Reasoning
+		pick := tools.ResolveSwarmTier(prov, model, m.Tier, build.SwarmTierMap(cfg.SwarmTiers))
+		if pick.Model == "" && pick.Provider == "" {
+			break
 		}
+		// A rung on another provider seats the member there, with its own
+		// credential, or the member does not start. The provider travels with
+		// the model, or a DeepSeek model id goes to Kimi.
+		if pick.Provider != "" {
+			if err := build.CheckTierRoute(w.cwd)(pick.Provider, pick.Model); err != nil {
+				return "", "", "", fmt.Errorf("member %s: swarm_tiers.%s.%s names %s, and that route cannot run: %w", m.ID, prov, m.Tier, pick.Label(), err)
+			}
+		}
+		prov, model, reasoning = pick.RouteProvider(prov), pick.Model, pick.Reasoning
 	}
 	return prov, model, reasoning, nil
 }

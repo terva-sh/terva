@@ -17,10 +17,14 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"time"
 
+	"terva.sh/terva/packages/agent/build"
 	"terva.sh/terva/packages/agent/config"
+	"terva.sh/terva/packages/agent/mode"
 	"terva.sh/terva/packages/agent/swarm"
+	"terva.sh/terva/packages/agent/tools"
 	"terva.sh/terva/packages/agent/workflow"
 	"terva.sh/terva/packages/agent/workflow/runs"
 	"terva.sh/terva/packages/i18n"
@@ -265,6 +269,7 @@ func runWorkflowRun(argv []string) error {
 		BudgetUSD:   *budgetUSD,
 		Timeout:     *timeout,
 		Progress:    func(m string) { fmt.Fprintln(os.Stderr, m) },
+		ResolveTier: workflowTierResolver(dir),
 	})
 	if res.RunID != "" {
 		fmt.Fprintln(os.Stderr, i18n.T("workflow %s: run %s — %d agents (%d replayed), $%.4f, %s",
@@ -282,4 +287,54 @@ func runWorkflowRun(argv []string) error {
 	}
 	fmt.Println(string(out))
 	return nil
+}
+
+// workflowTierResolver resolves the tier of an agent() call against the route
+// that a bare child of this run takes: the provider and the model that the
+// configuration resolves in dir. That route resolves at the first call that
+// names a tier, so a script with no tier needs no credential for it.
+//
+// swarm_default_tier does not reach a workflow. A script states its own
+// control flow, and a default that changed under a journal would change what a
+// resumed run does.
+func workflowTierResolver(dir string) func(string) (workflow.TierRoute, error) {
+	var (
+		once    sync.Once
+		resolve func(string) (workflow.TierRoute, error)
+		err     error
+	)
+	return func(tier string) (workflow.TierRoute, error) {
+		once.Do(func() {
+			r, rerr := build.Resolve(build.Args{Mode: mode.Print, CWD: dir}, false)
+			if rerr != nil {
+				err = fmt.Errorf("resolving the host route: %w", rerr)
+				return
+			}
+			cfg, _ := config.LoadConfig()
+			resolve = tierRouteFor(r.Provider, r.Model, build.SwarmTierMap(cfg.SwarmTiers), build.CheckTierRoute(dir))
+		})
+		if err != nil {
+			return workflow.TierRoute{}, err
+		}
+		return resolve(tier)
+	}
+}
+
+// tierRouteFor resolves a tier for a host that runs hostModel on hostProvider,
+// with the function that swarm_spawn uses. A route on another provider must
+// pass check, as a spawn's does, so a rung that cannot run fails the call and
+// starts no child.
+func tierRouteFor(hostProvider, hostModel string, tiers tools.SwarmTierMap, check func(provider, model string) error) func(string) (workflow.TierRoute, error) {
+	return func(tier string) (workflow.TierRoute, error) {
+		p, m, r := tools.ResolveTierRoute(hostProvider, hostModel, tier, tiers)
+		if p != hostProvider {
+			if m == "" {
+				return workflow.TierRoute{}, fmt.Errorf("swarm_tiers.%s.%s names provider %s and no model, and that provider has no built-in model for the rung", hostProvider, tier, p)
+			}
+			if err := check(p, m); err != nil {
+				return workflow.TierRoute{}, fmt.Errorf("swarm_tiers.%s.%s names %s %s, and that route cannot run: %w", hostProvider, tier, p, m, err)
+			}
+		}
+		return workflow.TierRoute{Provider: p, Model: m, Reasoning: r}, nil
+	}
 }

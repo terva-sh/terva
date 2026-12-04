@@ -209,6 +209,12 @@ func runSwarmAgentMode(ctx context.Context, args build.Args, version string) err
 			"step":  step,
 			"error": errString(err),
 		}
+		// The class lets the swarm tell a failure that another model could
+		// fix from a rate limit, a usage limit or a credential failure. The
+		// swarm reads the class, never the text.
+		if class := core.TurnErrorClass(err); class != "" {
+			end["error_class"] = class
+		}
 		if c.Err() != nil {
 			// A cancelled prompt was asked to stop. A talkoot does not pause
 			// a member for it, as it does for a failure. The test is the

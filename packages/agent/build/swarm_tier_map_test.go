@@ -1,6 +1,7 @@
 package build
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -73,5 +74,27 @@ func TestEveryRungRoundTripsToItsOwnField(t *testing.T) {
 		if got[rung] != model {
 			t.Errorf("rung %q -> model %q, want %q", rung, got[rung], model)
 		}
+	}
+}
+
+// A rung that names a provider alone survives the conversion from config. It
+// once vanished here, because a pick with no model and no effort counted as
+// zero, and a test that built the map by hand never saw it.
+func TestAProviderOnlyRungSurvivesTheConfig(t *testing.T) {
+	var cfg config.Config
+	if err := json.Unmarshal([]byte(`{"swarm_tiers": {"kimi": {"weak": {"provider": "deepseek"}, "medium": {"provider": "nofamily"}}}}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	m := SwarmTierMap(cfg.SwarmTiers)
+	if got := m["kimi"]["weak"]; got.Provider != "deepseek" || got.Model != "" {
+		t.Fatalf("weak rung in the map = %+v, want provider deepseek and no model", got)
+	}
+	// The resolver fills the model from the rung provider's built-in ladder,
+	// and keeps a provider that has none with no model, so a spawn refuses.
+	if p := tools.ResolveSwarmTier("kimi", "k3", "weak", m); p.Provider != "deepseek" || p.Model == "" {
+		t.Errorf("weak = %+v, want deepseek with its built-in weak model", p)
+	}
+	if p := tools.ResolveSwarmTier("kimi", "k3", "medium", m); p.Provider != "nofamily" || p.Model != "" {
+		t.Errorf("medium = %+v, want provider nofamily with no model", p)
 	}
 }

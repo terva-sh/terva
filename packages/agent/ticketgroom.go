@@ -184,26 +184,51 @@ func newGroomPass(dir string, stderr io.Writer) (groomPass, error) {
 	// this is an explicit off rather than an absent choice. That distinction
 	// matters: a model with its own DefaultReasoning would otherwise turn every
 	// groom run into a thinking turn.
-	model, reasoning := r.Model, ""
-	cfg, cerr := config.LoadConfig()
-	if cerr == nil {
-		if pick := tools.ResolveSwarmTier(r.Provider, r.Model, "weak", build.SwarmTierMap(cfg.SwarmTiers)); pick.Model != "" {
-			model = pick.Model
-		}
+	reasoning := ""
+	var tiers tools.SwarmTierMap
+	if cfg, cerr := config.LoadConfig(); cerr == nil {
+		tiers = build.SwarmTierMap(cfg.SwarmTiers)
 	}
-	if model == r.Model {
+	target, model, err := groomTarget(r, tiers)
+	if err != nil {
+		return nil, err
+	}
+	if model == r.Model && target.Provider == r.Provider {
 		fmt.Fprintf(stderr, "terva ticket groom: no weak tier resolves for provider %q, so this runs on the host model %q at host price; set swarm_tiers.%s.weak (see `terva models tiers`)\n", r.Provider, r.Model, r.Provider)
 	}
 
 	p := groom.New(groom.Options{
-		Client:    r.NewClient(),
+		Client:    target.NewClient(),
 		Model:     model,
 		Reasoning: reasoning,
 	})
 	if p == nil {
-		return nil, fmt.Errorf("could not build a pass for %q/%q", r.Provider, model)
+		return nil, fmt.Errorf("could not build a pass for %q/%q", target.Provider, model)
 	}
 	return p, nil
+}
+
+// groomTarget picks the route of a groom pass: the weak rung, on its own
+// provider when the rung names one, and the host model where no rung
+// resolves. A rung on another provider runs with that provider's credential,
+// and a rung that cannot run refuses, because the host's client would send a
+// model id that the host provider does not serve.
+func groomTarget(r build.Resolved, tiers tools.SwarmTierMap) (target build.Resolved, model string, err error) {
+	pick := tools.ResolveSwarmTier(r.Provider, r.Model, "weak", tiers)
+	switch {
+	// The provider first: a rung on another provider can carry no model,
+	// and it refuses rather than falling back to the host.
+	case pick.Provider != "":
+		alt, aerr := build.ResolveStrictRoute(pick.Provider, pick.Model, r.CWD)
+		if aerr != nil {
+			return build.Resolved{}, "", fmt.Errorf("swarm_tiers.%s.weak names %s, and that route cannot run: %w", r.Provider, pick.Label(), aerr)
+		}
+		return alt, pick.Model, nil
+	case pick.Model == "":
+		return r, r.Model, nil
+	default:
+		return r, pick.Model, nil
+	}
 }
 
 // recordGroomNotes appends the report to each candidate, and returns how many

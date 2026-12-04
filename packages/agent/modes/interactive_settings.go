@@ -225,6 +225,31 @@ func (i *Interactive) classifierModeLabel() string {
 	return i.carrierClassifierMode
 }
 
+// advisorLabel returns the route of the session's advisor for the status bar,
+// mirrored from the daemon's settings surface. Empty renders no badge.
+func (i *Interactive) advisorLabel() string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.carrierAdvisor
+}
+
+// tierProvidersLabel returns the providers of the ladder's other rungs for the
+// status bar, mirrored from the daemon's settings surface. Empty renders no
+// badge.
+func (i *Interactive) tierProvidersLabel() string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.carrierTierProviders
+}
+
+// swarmPostureLabel returns the session's swarm posture for the status bar,
+// mirrored from the daemon's settings surface. Empty renders no badge.
+func (i *Interactive) swarmPostureLabel() string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.carrierSwarmPosture
+}
+
 // applySettingChange routes a dialog action to its applier. The status-line
 // segment toggles, the status-line preset, and the theme picker are TUI-local
 // widgets (a terminal-only layout, dynamic theme discovery); every other item

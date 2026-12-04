@@ -60,6 +60,18 @@ type SwarmSpawnTool struct {
 	// guess (a gateway) still resolves a tier when the user configures it. Nil
 	// is fine — resolution falls back to the built-in table then the host model.
 	Tiers SwarmTierMap
+	// CheckRoute reports why a route on a rung of another provider cannot
+	// run: no credential, or a model that is not in that provider's catalog.
+	// Nil refuses every such rung, so a host that cannot check one never
+	// starts it.
+	CheckRoute func(provider, model string) error
+
+	// DefaultTier reads the user's swarm_default_tier at call time, as Enabled
+	// reads its flag, so a change in settings applies to the next spawn. A
+	// spawn that names no tier, no model and no provider resolves this tier.
+	// Nil, an empty value, and a value that names no tier all mean no default,
+	// and such a spawn runs on the host model.
+	DefaultTier func() string
 
 	// PersonaResolver, when set, validates a model-supplied persona NAME
 	// against the trusted library and returns its canonical name (error if
@@ -161,6 +173,9 @@ type swarmSpawnArgs struct {
 	// DeliverableSchema is the structured-deliverable contract: a JSON
 	// schema the sub-agent's report must match (see SpawnRequest.Schema).
 	DeliverableSchema json.RawMessage `json:"deliverable_schema,omitempty"`
+	// Targets makes the call a fan-out: one sub-agent for each target, with
+	// {target} in Task replaced by it (swarm_spawn_targets.go).
+	Targets []string `json:"targets,omitempty"`
 }
 
 const swarmSpawnSchema = `{
@@ -168,7 +183,14 @@ const swarmSpawnSchema = `{
   "properties": {
     "task": {
       "type": "string",
-      "description": "The full description of the task for the sub-agent. Be specific. The sub-agent has the same tools: read, write, edit, and bash. It uses this working directory. But it starts with no context from this conversation."
+      "description": "The full description of the task for the sub-agent. Be specific. The sub-agent has the same tools: read, write, edit, and bash. It uses this working directory. But it starts with no context from this conversation. When you give targets, the task is a template, and it must hold {target}."
+    },
+    "targets": {
+      "type": "array",
+      "items": {"type": "string"},
+      "minItems": 1,
+      "maxItems": 8,
+      "description": "An optional list of 1 to 8 targets, for example directories, packages, or files. The tool starts one sub-agent for each target. Each sub-agent gets the task with {target} replaced by its own target. All the sub-agents use the same tier, persona, and deliverable_schema, so their reports have one shape. Use this field when many targets get the same task. Do not give ticket with this field."
     },
     "persona": {
       "type": "string",
@@ -180,8 +202,8 @@ const swarmSpawnSchema = `{
     },
     "tier": {
       "type": "string",
-      "enum": ["weak", "medium", "strong", "cheap"],
-      "description": "An optional tier for the sub-agent model. This field is valid only when you omit model and provider. Use weak, medium, or strong for the strength of the model. Use cheap when the cost is more important than the strength, for example for a routine task. The tool selects a model for this tier from the host provider, and the sub-agent stays on that provider. For weak, medium, and strong, the model is never stronger than the host model. For cheap, the tool selects the least expensive model, and the host model does not limit it. If the provider has no model for this tier, the tool uses the host model."
+      "enum": ["weak", "medium", "strong", "cheap", "host"],
+      "description": "An optional tier for the sub-agent model, valid only when you omit model and provider. Use weak, medium, or strong for the strength of the model, which is never above the host model. Use cheap for a routine task, and the tool selects the least expensive model whatever the host model is. Use host to give the sub-agent the host model. The user's ladder gives the model and its provider, or the host model when it has none. If you omit this field, the tool uses the default tier of the user, or the host model without one."
     },
     "model": {
       "type": "string",
@@ -213,7 +235,7 @@ const swarmSpawnSchema = `{
 
 func (t *SwarmSpawnTool) Name() string { return "swarm_spawn" }
 func (t *SwarmSpawnTool) Description() string {
-	return i18n.D("tool.swarm_spawn.description", "Start a sub-agent in the background to do an independent task at the same time as your own work. The tool returns the id of the sub-agent immediately, and the sub-agent continues while this conversation continues. Do not wait for the sub-agent before you start your next task.\n\nThe sub-agent uses this working directory and has the same tools. But it starts with no context from this conversation. Therefore give it a complete description of its task.\n\nUse this tool to divide work that is fully independent. For example, write the tests while you write the feature, or examine three files at the same time. Do not use this tool for a task of one small step, for steps that must occur in sequence, or when the user asks you to do the work yourself.\n\nWhen all of your sub-agents stop, you get one [auto-swarm update] message. This message gives the result of each sub-agent for you to summarize.\n\nGive `ticket` to assign a ticket to the sub-agent. The tool claims the ticket for the sub-agent and adds it to the task text. The tool does not start the sub-agent when it cannot claim the ticket, and it names the reason. A sub-agent never closes a ticket. You read the report and you decide.")
+	return i18n.D("tool.swarm_spawn.description", "Start a sub-agent in the background to do an independent task at the same time as your own work. The tool returns the id of the sub-agent immediately, and the sub-agent continues while this conversation continues. Do not wait for the sub-agent before you start your next task.\n\nThe sub-agent uses this working directory and has the same tools. But it starts with no context from this conversation. Therefore give it a complete description of its task.\n\nUse this tool to divide work that is fully independent. For example, write the tests while you write the feature, or examine three files at the same time. Do not use this tool for a task of one small step, for steps that must occur in sequence, or when the user asks you to do the work yourself.\n\nWhen all of your sub-agents stop, you get one [auto-swarm update] message. This message gives the result of each sub-agent for you to summarize.\n\nGive `targets` to start one sub-agent for each target from one task template.\n\nGive `ticket` to assign a ticket to the sub-agent. The tool claims the ticket for the sub-agent and adds it to the task text. The tool does not start the sub-agent when it cannot claim the ticket, and it names the reason. A sub-agent never closes a ticket. You read the report and you decide.")
 }
 
 // Schema fills the two enums the const template leaves open. The `reasoning`
@@ -253,6 +275,15 @@ func (t *SwarmSpawnTool) Execute(ctx context.Context, raw json.RawMessage, progr
 	var a swarmSpawnArgs
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return core.ToolResult{}, fmt.Errorf("invalid args: %w", err)
+	}
+	if len(a.Targets) > 0 {
+		return t.fanOut(ctx, a, progress)
+	}
+	// 🚨 An explicit empty list with a template would start one sub-agent on
+	// the literal {target}. A list that is absent, or empty beside a plain
+	// task, is a single spawn: some models send [] for an optional array.
+	if a.Targets != nil && strings.Contains(a.Task, spawnTargetPlaceholder) {
+		return toolErr("swarm_spawn: targets is empty, and the task holds " + spawnTargetPlaceholder + ". Give 1 to 8 targets, or write the task without " + spawnTargetPlaceholder + "."), nil
 	}
 	task := strings.TrimSpace(a.Task)
 	if task == "" {
@@ -304,9 +335,15 @@ func (t *SwarmSpawnTool) Execute(ctx context.Context, raw json.RawMessage, progr
 	}
 
 	hostProvider, hostModel := t.host()
-	route, errMsg := resolveSpawnRoute(a, hostProvider, hostModel, t.Tiers)
+	route, errMsg := resolveSpawnRoute(a, hostProvider, hostModel, t.Tiers, t.defaultTier())
 	if errMsg != "" {
 		return toolErr("swarm_spawn: " + errMsg), nil
+	}
+	// 🔑 A rung on another provider that cannot run refuses the spawn. It does
+	// not fall back to the host model: the person chose a cheaper route, and a
+	// silent fallback would bill the dearest one in its place.
+	if msg := t.checkTierRoute(route, hostProvider); msg != "" {
+		return toolErr("swarm_spawn: " + msg), nil
 	}
 
 	// A request to run this task on an external agent is gated and validated by
@@ -396,6 +433,11 @@ func (t *SwarmSpawnTool) Execute(ctx context.Context, raw json.RawMessage, progr
 		// The host's mark, read above. The model's arguments hold none.
 		Unattended: mark,
 	}
+	// The rung that a step climbs from. A spawn on the host model, on a model
+	// that the call named, or on a backend has no rung.
+	if route.Inherited && route.TierName != TierHost && backend == "" {
+		req.Tier = route.TierName
+	}
 	// Stamp the spawn with the host conversation's session id so the child's
 	// meta.json records which conversation it belongs to and the /swarm
 	// dashboard can scope to it. The dispatch context carries the calling
@@ -423,7 +465,8 @@ func (t *SwarmSpawnTool) Execute(ctx context.Context, raw json.RawMessage, progr
 		t.OnSpawned(agent, task)
 	}
 
-	tier := strings.ToLower(strings.TrimSpace(a.Tier))
+	// The tier the route used: the one the call named, or the default.
+	tier := route.TierName
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "spawned sub-agent %s\n", agent.ID)
 	fmt.Fprintf(&sb, "task: %s\n", truncateTask(task, 200))
@@ -440,9 +483,18 @@ func (t *SwarmSpawnTool) Execute(ctx context.Context, raw json.RawMessage, progr
 		// comes back the same way, but it is not a native terva sub-agent.
 		fmt.Fprintf(&sb, "backend: %s (external worker)\n", backend)
 	}
+	// 🔑 A tier that came from the default says so. The model did not ask for
+	// it, so without the mark a coordinator reads a cheap sub-agent as its own
+	// choice, and it cannot learn that `tier: host` is there to ask for.
 	switch {
+	case !route.Tier.IsZero() && route.FromDefault:
+		fmt.Fprintf(&sb, "model: %s (tier %s, the default tier of the user; give tier host for the host model)\n", route.Tier.Label(), tier)
 	case !route.Tier.IsZero():
 		fmt.Fprintf(&sb, "model: %s (tier %s)\n", route.Tier.Label(), tier)
+	case tier == TierHost && route.Inherited:
+		fmt.Fprintf(&sb, "model: %s (tier host: the host model)\n", route.Model)
+	case tier != "" && route.Inherited && route.FromDefault:
+		fmt.Fprintf(&sb, "model: %s (the default tier %s is unavailable for %s; host model)\n", route.Model, tier, route.Provider)
 	case tier != "" && route.Inherited:
 		fmt.Fprintf(&sb, "model: %s (tier %s unavailable for %s; host model)\n", route.Model, tier, route.Provider)
 	case route.Inherited && route.Model != "":
@@ -451,7 +503,9 @@ func (t *SwarmSpawnTool) Execute(ctx context.Context, raw json.RawMessage, progr
 		fmt.Fprintf(&sb, "model: %s\n", route.Model)
 	}
 	if route.Provider != "" {
-		if route.Inherited {
+		if route.Tier.Provider != "" {
+			fmt.Fprintf(&sb, "provider: %s (from the rung; the host runs on %s)\n", route.Provider, hostProvider)
+		} else if route.Inherited {
 			fmt.Fprintf(&sb, "provider: %s (inherited from host)\n", route.Provider)
 		} else {
 			fmt.Fprintf(&sb, "provider: %s\n", route.Provider)
@@ -488,6 +542,9 @@ func (t *SwarmSpawnTool) Execute(ctx context.Context, raw json.RawMessage, progr
 			"tier":      tier,
 			"provider":  route.Provider,
 			"reasoning": route.Reasoning,
+			// True when the tier came from swarm_default_tier and not from
+			// the call.
+			"tier_from_default": route.FromDefault,
 		},
 	}, nil
 }
@@ -506,17 +563,35 @@ type spawnRoute struct {
 	// Reasoning is the effort the child is pinned to; empty lets it resolve
 	// its own, which is what an untiered spawn has always done.
 	Reasoning string
+	// TierName is the tier the route used: the one the call named, or the
+	// default. Empty when the route used none, which is the case for a spawn
+	// that names a model and a provider, whatever tier sits beside them.
+	TierName string
+	// FromDefault says that TierName came from swarm_default_tier.
+	FromDefault bool
 }
 
 // resolveSpawnRoute pins the sub-agent's (model, provider) pair. An explicit
 // model+provider passes through; omitting both inherits the host's resolved
 // route so the sub-agent shares the parent session's provider/model/auth,
-// with an optional tier picking a cheaper model FOR the host provider and
-// the provider pinned to match (an unresolved tier falls back to the host
-// model, still on the host provider). A lone model or provider is rejected:
+// with an optional tier picking a cheaper model from the host provider's
+// ladder, on the provider its rung names, which is the host's unless the rung
+// names another (an unresolved tier falls back to the host model, still on
+// the host provider). A lone model or provider is rejected:
 // the sub-agent must not guess the missing partner or infer a provider from
 // a model id. Pure (no I/O) so it is unit-testable.
-func resolveSpawnRoute(a swarmSpawnArgs, hostProvider, hostModel string, tiers SwarmTierMap) (route spawnRoute, errMsg string) {
+//
+// defaultTier is the user's swarm_default_tier, already checked: a rung of the
+// ladder, or empty. It acts on one case alone, a spawn that names no tier, no
+// model and no provider. The tier `host` asks for the host model whatever the
+// default is.
+//
+// 🔑 The tier is read only when the spawn names no model and no provider, and
+// the default follows that rule. A spawn that names both runs on that model,
+// with a tier beside them or without one. A default that could move a pinned
+// model would make "run this on that model" mean something else on the next
+// machine.
+func resolveSpawnRoute(a swarmSpawnArgs, hostProvider, hostModel string, tiers SwarmTierMap, defaultTier string) (route spawnRoute, errMsg string) {
 	model := strings.TrimSpace(a.Model)
 	providerID := strings.TrimSpace(a.Provider)
 	tier := strings.ToLower(strings.TrimSpace(a.Tier))
@@ -527,11 +602,25 @@ func resolveSpawnRoute(a swarmSpawnArgs, hostProvider, hostModel string, tiers S
 	if model == "" && providerID == "" {
 		route.Inherited = true
 		providerID = strings.TrimSpace(hostProvider)
-		if tier != "" {
+		if tier == "" && defaultTier != "" {
+			tier, route.FromDefault = defaultTier, true
+		}
+		route.TierName = tier
+		// `host` resolves nothing: the model stays empty here, and the line
+		// below gives the route the host model.
+		if tier != "" && tier != TierHost {
 			route.Tier = ResolveSwarmTier(hostProvider, hostModel, tier, tiers)
 			model, route.Reasoning = route.Tier.Model, route.Tier.Reasoning
+			// A rung can name another provider. The model and the provider
+			// travel together, or a DeepSeek model id goes to Kimi.
+			if route.Tier.Model != "" || route.Tier.Provider != "" {
+				providerID = route.Tier.RouteProvider(hostProvider)
+			}
 		}
-		if model == "" {
+		// A rung on another provider with no model keeps the empty model,
+		// and the route check refuses it. The host model on that provider
+		// is a model nobody named for it.
+		if model == "" && route.Tier.Provider == "" {
 			model = strings.TrimSpace(hostModel)
 		}
 	}
@@ -548,6 +637,48 @@ func resolveSpawnRoute(a swarmSpawnArgs, hostProvider, hostModel string, tiers S
 	route.Model = model
 	route.Provider = providerID
 	return route, ""
+}
+
+// ResolveTierRoute is the route of a spawn that names a tier and no model and
+// no provider, on a host that runs hostModel on hostProvider. It runs the
+// route function of swarm_spawn, so a caller that spawns by tier, such as the
+// workflow host, cannot drift from it. The host cap applies. No default tier
+// applies, because the caller named the tier.
+func ResolveTierRoute(hostProvider, hostModel, tier string, tiers SwarmTierMap) (providerID, model, reasoning string) {
+	// A call with no model and no provider cannot get the one error that
+	// resolveSpawnRoute returns for a route, and it carries no reasoning to
+	// refuse.
+	route, _ := resolveSpawnRoute(swarmSpawnArgs{Tier: tier}, hostProvider, hostModel, tiers, "")
+	return route.Provider, route.Model, route.Reasoning
+}
+
+// checkTierRoute returns why a route on a rung of another provider cannot run,
+// and empty when it can or when the route is on the host provider.
+func (t *SwarmSpawnTool) checkTierRoute(route spawnRoute, hostProvider string) string {
+	if route.Tier.Provider == "" {
+		return ""
+	}
+	setting := fmt.Sprintf("swarm_tiers.%s.%s", hostProvider, route.TierName)
+	if route.Tier.Model == "" {
+		return fmt.Sprintf("%s names provider %q and no model, and that provider has no built-in model for the rung. No sub-agent started. Name the model in the rung (see terva models tiers)", setting, route.Tier.Provider)
+	}
+	if t.CheckRoute == nil {
+		return fmt.Sprintf("%s names provider %q, and this host cannot check a route on another provider; no sub-agent started", setting, route.Tier.Provider)
+	}
+	if err := t.CheckRoute(route.Tier.Provider, route.Tier.Model); err != nil {
+		return fmt.Sprintf("%s names %s, and that route cannot run: %v. No sub-agent started. Fix the rung or its credential (see terva models tiers)", setting, route.Tier.Label(), err)
+	}
+	return ""
+}
+
+// defaultTier returns the user's default tier as the route resolver takes it:
+// a rung of the ladder, or empty when none is set.
+func (t *SwarmSpawnTool) defaultTier() string {
+	if t.DefaultTier == nil {
+		return ""
+	}
+	tier, _ := SwarmDefaultTier(t.DefaultTier())
+	return tier
 }
 
 func toolErr(msg string) core.ToolResult {

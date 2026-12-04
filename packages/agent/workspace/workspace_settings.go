@@ -11,6 +11,7 @@ import (
 	"terva.sh/terva/packages/agent/config"
 	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/modelreg"
+	"terva.sh/terva/packages/agent/tools"
 	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/core/lazytools"
 	"terva.sh/terva/packages/core/permission"
@@ -198,6 +199,59 @@ func featureItem(cfg config.Config, f build.EngineFeature) ctrlproto.SettingItem
 		Description: i18n.T(f.Desc),
 		Note:        i18n.T("applies live to every session"),
 	}
+}
+
+// advisorRoute returns the route of the session's advisor as "provider model",
+// and empty when the session's registry holds no advisor tool. It reads the
+// registry and not the configuration, so the interface shows an advisor
+// exactly when a call can reach one.
+func (s *wsSession) advisorRoute() string {
+	if s == nil || s.agent == nil {
+		return ""
+	}
+	tl, ok := s.agent.LookupTool(tools.AdvisorToolName)
+	if !ok {
+		return ""
+	}
+	adv, ok := tl.(*tools.AdvisorTool)
+	if !ok {
+		return ""
+	}
+	return adv.Route.Label()
+}
+
+// tierProviders are the providers other than the host's that a rung of this
+// session's ladder names, as its status tool reports them.
+func (s *wsSession) tierProviders() []string {
+	if s == nil || s.agent == nil {
+		return nil
+	}
+	tl, ok := s.agent.LookupTool(statusToolName)
+	if !ok {
+		return nil
+	}
+	st, ok := tl.(*tools.StatusTool)
+	if !ok {
+		return nil
+	}
+	return st.TierProviders
+}
+
+// swarmPosture is the posture that this session's prompt holds, as its status
+// tool reports it, and empty for the parallel default.
+func (s *wsSession) swarmPosture() string {
+	if s == nil || s.agent == nil {
+		return ""
+	}
+	tl, ok := s.agent.LookupTool(statusToolName)
+	if !ok {
+		return ""
+	}
+	st, ok := tl.(*tools.StatusTool)
+	if !ok {
+		return ""
+	}
+	return st.SwarmPosture
 }
 
 // settingsView builds the settings pane for this session.
@@ -500,6 +554,42 @@ func (s *wsSession) settingsView() ctrlproto.SettingsView {
 		}
 		items = append(items, featureItem(cfg, f))
 	}
+	// The advisor, while this session holds the tool, and nothing otherwise.
+	// A call sends the conversation to this model, so the person must be able
+	// to see which one it is. Read-only, with one option, as the classifier
+	// is: settingsAction refuses the key.
+	if route := s.advisorRoute(); route != "" {
+		items = append(items, ctrlproto.SettingItem{
+			Key: "advisor", Group: "security", Label: i18n.T("Advisor model"), Type: "enum",
+			Value: route, Options: []ctrlproto.SettingOption{{Value: route, Label: route}},
+			Description: i18n.T("The stronger model that this session can ask for advice. A call sends the conversation to it."),
+			Note:        i18n.T("read-only here — set advisor in your user config.json"),
+		})
+	}
+	// The providers that a rung of this session's ladder puts work on. A rung on
+	// another provider sends a task and its files to a second vendor, so the
+	// person must see it whether auto-swarm is on or not. Read-only, as the
+	// advisor is: settingsAction refuses the key.
+	if provs := s.tierProviders(); len(provs) > 0 {
+		value := strings.Join(provs, ", ")
+		items = append(items, ctrlproto.SettingItem{
+			Key: "tier_providers", Group: "security", Label: i18n.T("Swarm tiers on another provider"), Type: "enum",
+			Value: value, Options: []ctrlproto.SettingOption{{Value: value, Label: value}},
+			Description: i18n.T("A rung of swarm_tiers names another provider. A sub-agent, a classifier check, a groom pass, a talkoot member or a raati seat on that rung sends its task and files there."),
+			Note:        i18n.T("read-only here — set swarm_tiers in your user config.json"),
+		})
+	}
+	// The orchestrator posture, while this session's prompt holds it. A person
+	// who reads an odd transcript can then see why the host delegated. Read-only,
+	// as the advisor is: settingsAction refuses the key.
+	if posture := s.swarmPosture(); posture != "" {
+		items = append(items, ctrlproto.SettingItem{
+			Key: "swarm_posture", Group: "agents", Label: i18n.T("Swarm posture"), Type: "enum",
+			Value: posture, Options: []ctrlproto.SettingOption{{Value: posture, Label: posture}},
+			Description: i18n.T("The system prompt of this session tells the model to hand routine work to cheaper sub-agents and to keep the design and the final check."),
+			Note:        i18n.T("read-only here — set swarm_posture in your user config.json; a change applies to new sessions"),
+		})
+	}
 	return ctrlproto.SettingsView{Groups: localizeGroups(), Items: orderItemsByGroup(items)}
 }
 
@@ -624,6 +714,19 @@ func (s *wsSession) settingsAction(action string, args map[string]string) error 
 	}
 	key, val := args["key"], args["value"]
 	switch key {
+	case "tier_providers":
+		// A rung's provider decides where content goes, and only the user
+		// file may choose that.
+		return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("swarm tiers are set in your user config.json (swarm_tiers), not from this surface"))
+	case "swarm_posture":
+		// The posture is part of the cached system prompt and is user layer
+		// only, so this surface neither sets it nor moves it mid-session.
+		return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("the swarm posture is set in your user config.json (swarm_posture), not from this surface"))
+	case "advisor":
+		// The second lock behind the single-option item, as for the
+		// classifier. A call sends the conversation to the advisor's provider,
+		// and a surface that a network can reach must not choose that provider.
+		return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("the advisor is set in your user config.json (advisor), not from this surface"))
 	case "classifier":
 		// The second lock behind the single-option item in buildSettings. A
 		// classifier that could be switched on from this surface would undo the

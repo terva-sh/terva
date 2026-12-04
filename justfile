@@ -401,6 +401,7 @@ check:
     go vet -tags terva_web ./packages/agent/web/ ./packages/agent/
     go vet -tags terva_acp ./packages/agent/acp/ ./packages/agent/
     go vet -tags terva_desktop,terva_web ./packages/agent/
+    go vet -tags terva_workflows ./packages/agent/
 
 # End-to-end harness only: builds the real binary, drives print/json
 # modes against a fake provider. Included in `just test` / `just ci`
@@ -415,11 +416,15 @@ test-e2e *ARGS:
 # another session's mid-edit file as this checkout's failure. See that script.
 # (`go vet ./...` needs no such care: a worktree carries its own go.mod, and Go
 # does not descend into a nested module.)
+#
+# Every gofmt here is `$(go env GOROOT)/bin/gofmt`, the toolchain's own. `go`
+# follows GOTOOLCHAIN to the version go.mod names and the PATH gofmt does not,
+# so a stale system Go reports files CI passes (TKT-01M8TJDFTP).
 lint:
     go vet ./...
     @files="$(scripts/go-sources.sh)"; \
       test -n "$files" || { echo "no Go sources found — the file list is broken, not the tree"; exit 1; }; \
-      bad="$(printf '%s\n' "$files" | xargs gofmt -l)"; \
+      bad="$(printf '%s\n' "$files" | xargs "$(go env GOROOT)/bin/gofmt" -l)"; \
       test -z "$bad" || { printf '%s\n' "$bad" >&2; echo "gofmt issues (run \`just fmt\`)"; exit 1; }
     # The i18n reference catalogs (locales/en.json + locales/prompts/en.json)
     # must match the wrapped T/P calls in packages/ and cmd/. Regenerate with
@@ -509,7 +514,7 @@ ste-lint-baseline:
 fmt:
     @files="$(scripts/go-sources.sh)"; \
       test -n "$files" || { echo "no Go sources found — the file list is broken, not the tree"; exit 1; }; \
-      printf '%s\n' "$files" | xargs gofmt -w
+      printf '%s\n' "$files" | xargs "$(go env GOROOT)/bin/gofmt" -w
 
 # Tidy go.mod / go.sum.
 tidy:
@@ -529,7 +534,7 @@ tidy:
 # Run it when a provider ships new models, and before a release.
 models-sync:
     go run ./cmd/terva-models-sync -write
-    gofmt -w packages/provider/catalog_builtin.go
+    "$(go env GOROOT)/bin/gofmt" -w packages/provider/catalog_builtin.go
 
 # Report catalog drift without touching anything. Exits non-zero when the
 # catalog is behind, so it can be run as a periodic check.
@@ -601,7 +606,7 @@ ci-scripting:
 ci-workflows:
     go build -tags terva_workflows ./...
     go vet -tags terva_workflows ./packages/agent/
-    go test -tags terva_workflows -race -run 'Workflow' ./packages/agent/
+    go test -tags terva_workflows -race -run '^TestWorkflow' ./packages/agent/
 
 # The web client's vitest suite + the committed-dist determinism check, when
 # this machine has Node.

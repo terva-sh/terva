@@ -438,6 +438,9 @@ func (w *Workspace) raatiConvene(s *wsSession, args map[string]string) error {
 	if err != nil {
 		return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%v", err)
 	}
+	if err := tools.CheckLevel1Seats(level, hostProv, ladderProv, build.SwarmTierMap(uc.SwarmTiers), build.CheckTierRoute(s.cwd)); err != nil {
+		return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%v", err)
+	}
 	// Read the resolved SEATS, not the level: a ladder that is one model at
 	// several thinking efforts is a real advisory panel and not three
 	// independent judges, so it cannot hold an auto-resolved gate.

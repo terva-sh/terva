@@ -1045,3 +1045,63 @@ func TestStatusBarUncappedByDefaultFlexesToTheTerminal(t *testing.T) {
 func squeeze(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
+
+// The advisor badge names the model that a call of the advisor tool sends the
+// conversation to. It shows while the session has an advisor, and a session
+// with none shows nothing for it.
+func TestStatusBarAdvisorTag(t *testing.T) {
+	text := func(advisor string) string {
+		return stripANSI(strings.Join(StatusBar(StatusBarParams{
+			Theme: Dark, Provider: "anthropic", Model: "claude-haiku-5-5", CWD: "/tmp/x",
+			ApprovalMode: "workspace", Advisor: advisor, Cols: 200,
+		}), "\n"))
+	}
+	if got := text(""); strings.Contains(got, "advisor") {
+		t.Errorf("a session with no advisor rendered a badge: %q", got)
+	}
+	on := text("openai gpt-5")
+	if !strings.Contains(on, "advisor: openai gpt-5") {
+		t.Errorf("advisor badge missing: %q", on)
+	}
+	if !strings.Contains(on, "workspace mode") {
+		t.Errorf("the advisor badge replaced the approval mode: %q", on)
+	}
+}
+
+// The tiers badge names the providers of the ladder's other rungs while there
+// are any, and a session with none shows nothing for it.
+func TestStatusBarTierProvidersTag(t *testing.T) {
+	text := func(provs string) string {
+		return stripANSI(strings.Join(StatusBar(StatusBarParams{
+			Theme: Dark, Provider: "kimi", Model: "k3", CWD: "/tmp/x",
+			ApprovalMode: "workspace", TierProviders: provs, Cols: 200,
+		}), "\n"))
+	}
+	if got := text(""); strings.Contains(got, "tiers →") {
+		t.Errorf("a ladder on the host rendered a badge: %q", got)
+	}
+	if got := text("deepseek"); !strings.Contains(got, "tiers → deepseek") {
+		t.Errorf("tiers badge missing: %q", got)
+	}
+}
+
+// The posture badge shows while the session's posture is orchestrator, with or
+// without a live sub-agent, and a session on the parallel default shows
+// nothing for it.
+func TestStatusBarSwarmPostureTag(t *testing.T) {
+	text := func(posture string, agents int) string {
+		return stripANSI(strings.Join(StatusBar(StatusBarParams{
+			Theme: Dark, Provider: "anthropic", Model: "claude-opus-5-5", CWD: "/tmp/x",
+			SwarmPosture: posture, SwarmAgents: agents, Cols: 200,
+		}), "\n"))
+	}
+	if got := text("", 0); strings.Contains(got, "orchestrator") {
+		t.Errorf("a session on the parallel default rendered a posture: %q", got)
+	}
+	if got := text("orchestrator", 0); !strings.Contains(got, "⛭ orchestrator") {
+		t.Errorf("posture badge missing with no agent: %q", got)
+	}
+	if got := text("orchestrator", 2); !strings.Contains(got, "⛭ orchestrator") || !strings.Contains(got, "⛭ 2 agents") {
+		t.Errorf("posture and agent count = %q, want both", got)
+	}
+}

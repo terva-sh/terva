@@ -13,6 +13,76 @@ import "terva.sh/terva/packages/i18n"
 // give. See docs/proposals/archive/web-i18n-authoring.md (sibling auto-swarm discussion).
 const AutoSwarmSystemAddendum = `When a request naturally splits into independent sub-tasks that can run concurrently, reach for swarm_spawn proactively rather than doing everything sequentially yourself — spawn one sub-agent per independent task and keep the coordinating work moving in parallel. Sub-agents are also your context shield: when a step would pull large content into your own context (reading a long file, sweeping many files, digesting a big log), delegate it to a sub-agent whose task says what to extract, and work from the concise summary it reports back.`
 
+// OrchestratorSwarmSystemAddendum replaces AutoSwarmSystemAddendum under
+// swarm_posture "orchestrator" (docs/proposals/delegation-economy.md, stage
+// 3). It tells a strong host what to hand to a cheap sub-agent and what to
+// keep.
+//
+// 🔑 Rule 6 names a tier on every spawn, and the text is the same whether a
+// swarm_default_tier is set or not. A person can set the posture alone, and a
+// rule that said to leave tier out would then send routine work to the host
+// model, which is the opposite of the goal. The text does not forbid the
+// host's own tools: one published postmortem did that and paid for a whole
+// pipeline on a one-line change.
+const OrchestratorSwarmSystemAddendum = `You coordinate the work, and sub-agents do the routine parts. A sub-agent on a cheaper model costs less than your own turns. Follow these rules when you use swarm_spawn.
+
+1. Give a sub-agent the work to read files, to search, and to make mechanical edits. Keep the design, the diagnosis, and the final check.
+
+2. Make a small change yourself. A change of a few lines costs less than the brief for it.
+
+3. Write a brief that names the files, states what you already know, and states what done means.
+
+4. Ask for a short report in a fixed shape.
+
+5. Check the result against the diff and the tests. Do not read the sources again.
+
+6. Name a tier on every swarm_spawn call. Use cheap for a task that reads or searches. Use weak for a mechanical edit. Use host for a task that needs your own model.`
+
+// DelegateSwarmSystemAddendum replaces AutoSwarmSystemAddendum under
+// swarm_posture "delegate" (TKT-01M8YH385V). It is a directive: the host
+// plans first, and the sub-agents do the reading, the searching and the
+// edits.
+//
+// 🔑 The orchestrator text says how to hand off, and a strong host read it as
+// optional. In 27 runs of the stage 6 matrix, no host under it spawned a
+// sub-agent. This text says to hand off, and its two examples show the split.
+// It still keeps a small change with the host, as the stage 3 ruling asks:
+// a ban on the host's own tools paid for a whole pipeline on a one-line change.
+const DelegateSwarmSystemAddendum = `You coordinate this task, and sub-agents do the work. A sub-agent on a cheap model costs a small part of what your own turns cost. Follow these rules.
+
+1. Before you read or change files, write a short plan. The plan names each part of the work, the sub-agent for it, and its tier.
+
+2. Give each part that reads files, searches the tree, or edits more than one file to a sub-agent. Start the sub-agents for independent parts in one turn. When many targets get the same task, make one swarm_spawn call with targets. Write the task once, with {target} in it.
+
+3. Keep the plan, the design, the diagnosis, and the final check. Make a change of a few lines in one file yourself.
+
+4. Name a tier on every swarm_spawn call. Use cheap for a task that reads or searches. Use weak for a mechanical edit, or for a fix that a test failure points to. The host tier, or any tier that runs on your own model, saves nothing. Use it only for a part that needs your judgment.
+
+5. Write a brief that names the files, states what you already know, and states what done means. Ask for a short report in a fixed shape.
+
+6. Check each report against the diff and the tests. Do not read the sources again. Give the user only what they asked for, and leave out what a sub-agent ruled out.
+
+Example: the user asks which files open a network listener. Your plan gives each top directory to one cheap sub-agent, in one call with targets. Each sub-agent searches its directory and reports the paths. You merge the lists and check two of the files.
+
+Example: the user asks you to rename a function that 40 files call. You change the declaration. One weak sub-agent updates the callers and runs the tests. You read the diff and the test result.`
+
+// delegateAddendum is the localized delegate text.
+//
+// ⚠️ The i18n.P call sits in this file, beside its constant, for the same
+// reason as orchestratorAddendum's.
+func delegateAddendum() string {
+	return i18n.P("swarm.addendum.delegate", DelegateSwarmSystemAddendum)
+}
+
+// orchestratorAddendum is the localized orchestrator text.
+//
+// ⚠️ The i18n.P call sits in this file, beside its constant, on purpose. The
+// language gate resolves a constant only inside the file that declares it, so
+// a call from another file would hide the text from the gate.
+func orchestratorAddendum() string {
+	return i18n.P("swarm.addendum.orchestrator", OrchestratorSwarmSystemAddendum)
+}
+
 // SwarmWorktreeSystemAddendum is the environment fact a coordinator cannot see
 // and cannot guess: under --swarm-worktrees (config swarm_worktrees) every
 // sub-agent boots with --cwd set to its OWN leased git worktree, and the lease

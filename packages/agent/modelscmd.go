@@ -310,6 +310,30 @@ func runModelsTiers(all bool) error {
 	fmt.Println("(shown uncapped; at spawn time a tier is capped to the host model's own strength)")
 	fmt.Println()
 
+	// The default tier, before the tables that say what it resolves to. A
+	// value that names no tier is reported here and nowhere else: a spawn
+	// treats it as absent, so this command is where a typing mistake shows.
+	configured := config.SwarmDefaultTier()
+	defaultTier, haveDefault := tools.SwarmDefaultTier(configured)
+	// Under the delegate posture a call with no valid default takes cheap
+	// (tools.SpawnDefaultTier). A new session reads the posture at its start.
+	noDefault := "the host model"
+	if config.DelegatePostureActive() {
+		noDefault = "cheap, because swarm_posture is delegate (in a new session)"
+	}
+	switch {
+	case haveDefault:
+		fmt.Printf("Default tier: %s (swarm_default_tier). A `swarm_spawn` call that names no tier, no model\n", defaultTier)
+		fmt.Println("and no provider uses it. Each provider below shows the model it resolves to there.")
+	case configured != "":
+		fmt.Printf("Default tier: none. swarm_default_tier is %q, which names no tier (%s).\n", configured, strings.Join(ranks, ", "))
+		fmt.Printf("The value is ignored, and a `swarm_spawn` call that names no tier uses %s.\n", noDefault)
+	default:
+		fmt.Println("Default tier: none (swarm_default_tier is not set). A `swarm_spawn` call that names no")
+		fmt.Printf("tier uses %s.\n", noDefault)
+	}
+	fmt.Println()
+
 	for _, p := range order {
 		_, picks, sources := tools.SwarmTierTable(p, overrides)
 		// Every rung, not the first three. A provider with only `cheap` pinned
@@ -329,21 +353,19 @@ func runModelsTiers(all bool) error {
 		}
 		fmt.Println(header)
 
-		catalog := map[string]bool{}
-		for _, m := range modelreg.ModelsForProvider(p) {
-			catalog[m.ID] = true
-		}
 		for i, name := range ranks {
 			pick := picks[i]
-			if pick.Model == "" {
+			// A rung that names a provider and resolves no model is shown with
+			// its note, because a spawn on it refuses. Only an unset rung is a
+			// dash.
+			if pick.Model == "" && pick.Provider == "" {
 				fmt.Printf("  %-7s —\n", name)
 				continue
 			}
-			note := sources[i]
-			if sources[i] == "override" && len(catalog) > 0 && !catalog[pick.Model] {
-				note += ", NOT in this provider's catalog"
-			}
-			fmt.Printf("  %-7s %-40s %s\n", name, pick.Label(), note)
+			fmt.Printf("  %-7s %-52s %s\n", name, tierRowRoute(p, pick), tierRowNote(p, pick, sources[i], hasTierCredential))
+		}
+		if haveDefault {
+			fmt.Println("  " + defaultTierLine(defaultTier, ranks, picks))
 		}
 		if !mapped {
 			printTierScaffold(p)
@@ -359,6 +381,21 @@ func runModelsTiers(all bool) error {
 	fmt.Println()
 	fmt.Print(build.AutoPanelReport(cfg, len(raati.DefaultPanel())))
 	return nil
+}
+
+// defaultTierLine says what the default tier resolves to on one provider: the
+// model of that rung, or the host model where the provider has none.
+func defaultTierLine(defaultTier string, ranks []string, picks []tools.TierPick) string {
+	for i, name := range ranks {
+		if name != defaultTier || i >= len(picks) {
+			continue
+		}
+		if picks[i].IsZero() {
+			break
+		}
+		return fmt.Sprintf("default %s → %s", defaultTier, picks[i].Label())
+	}
+	return fmt.Sprintf("default %s → not available here; a spawn with no tier uses the host model", defaultTier)
 }
 
 // printTierScaffold shows the config block to pin tiers for a provider that has
@@ -419,4 +456,43 @@ func mergeEndpointsIntoConfig(eps map[string]config.EndpointConfig) (int, error)
 		return 0, err
 	}
 	return added, nil
+}
+
+// tierRowRoute names the provider and the model of one rung. Every row names
+// its provider, so a rung on another provider reads apart from the rest.
+func tierRowRoute(ladderProvider string, pick tools.TierPick) string {
+	on := pick.RouteProvider(ladderProvider)
+	pick.Provider = ""
+	return strings.TrimSpace(on + " " + pick.Label())
+}
+
+// tierRowNote is where a rung came from, and why it cannot run: a model that
+// is not in its provider's catalog, or a provider on another rung with no
+// credential. A spawn on such a rung refuses, so this is where a person finds
+// out first.
+func tierRowNote(ladderProvider string, pick tools.TierPick, source string, hasCredential func(string) bool) string {
+	note := source
+	on := pick.RouteProvider(ladderProvider)
+	if source == "override" && pick.Model != "" {
+		catalog := map[string]bool{}
+		for _, m := range modelreg.ModelsForProvider(on) {
+			catalog[m.ID] = true
+		}
+		if len(catalog) > 0 && !catalog[pick.Model] {
+			note += ", NOT in the catalog of " + on
+		}
+	}
+	if pick.Provider != "" && pick.Model == "" {
+		note += ", NO model: " + pick.Provider + " has no built-in model for this rung (a spawn on this rung refuses)"
+	}
+	if pick.Provider != "" && !hasCredential(pick.Provider) {
+		note += ", NO credential for " + pick.Provider + " (a spawn on this rung refuses)"
+	}
+	return note
+}
+
+// hasTierCredential reports whether a credential resolves for a provider.
+func hasTierCredential(providerID string) bool {
+	_, _, err := build.ResolveCredential(providerID, "")
+	return err == nil
 }

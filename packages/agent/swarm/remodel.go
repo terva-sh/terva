@@ -17,6 +17,17 @@ type ModelChange struct {
 	// Reasoning is the new thinking effort. Empty keeps the agent's effort,
 	// because the effort is independent of the model.
 	Reasoning string
+	// Tier is the agent's new rung, and empty keeps its rung. A step sets it,
+	// so the record names the rung the agent runs on.
+	Tier string
+	// ResetReasoning makes an empty Reasoning clear the agent's effort, so
+	// the child resolves its own. A step to a rung that names no effort uses
+	// it, or the effort of the rung below would stay.
+	ResetReasoning bool
+	// Step, when set, marks the change as the agent's one step to the next
+	// rung (swarm_step_up). Remodel refuses a step for an agent that has
+	// already stepped.
+	Step *StepMark
 }
 
 func (c ModelChange) applyTo(m *agentMeta) {
@@ -24,10 +35,20 @@ func (c ModelChange) applyTo(m *agentMeta) {
 	if c.Provider != "" {
 		m.Provider = c.Provider
 	}
-	if c.Reasoning != "" {
+	if c.Reasoning != "" || c.ResetReasoning {
 		m.Reasoning = c.Reasoning
 	}
+	if c.Tier != "" {
+		m.Tier = c.Tier
+	}
+	if c.Step != nil {
+		m.Step = cloneStep(c.Step)
+	}
 }
+
+// ErrAlreadyStepped refuses a second step for an agent. A step is one step,
+// because a loop of steps with no bound multiplies the spend.
+var ErrAlreadyStepped = errors.New("it has already stepped once")
 
 // ErrOwnerSetsModel refuses a model change on an agent whose lease its
 // spawn's caller keeps. That caller decides the agent's model. Today the only
@@ -66,6 +87,9 @@ func (f *Swarm) Remodel(id string, change ModelChange) (*Agent, error) {
 	}
 	if existing.OwnerLease {
 		return nil, fmt.Errorf("swarm: agent %s: %w", existing.ID, ErrOwnerSetsModel)
+	}
+	if change.Step != nil && existing.Step() != nil {
+		return nil, fmt.Errorf("swarm: agent %s: %w", existing.ID, ErrAlreadyStepped)
 	}
 
 	existing.mu.Lock()

@@ -82,10 +82,15 @@ type agentMeta struct {
 	// Schema is the structured-deliverable contract (see Agent.Schema). A
 	// revived agent must keep it or its next turn would silently drop the
 	// validation the dispatcher asked for.
-	Schema       json.RawMessage `json:"schema,omitempty"`
-	InboxPath    string          `json:"inbox_path"`
-	EventLogPath string          `json:"event_log_path"`
-	SessionPath  string          `json:"session_path"`
+	Schema json.RawMessage `json:"schema,omitempty"`
+	// Tier and Step are the rung the spawn used and the agent's one step
+	// (see Agent.Tier and StepMark). 🚨 A record that lost Step would let a
+	// revived agent step a second time.
+	Tier         string    `json:"tier,omitempty"`
+	Step         *StepMark `json:"step,omitempty"`
+	InboxPath    string    `json:"inbox_path"`
+	EventLogPath string    `json:"event_log_path"`
+	SessionPath  string    `json:"session_path"`
 
 	// SessionID, when non-empty, scopes the agent to a particular
 	// host terva session: the dashboard only shows agents whose
@@ -123,6 +128,8 @@ func writeAgentMeta(stateDir string, a *Agent) error {
 		OwnerLease:   a.OwnerLease,
 		Origin:       a.Origin,
 		Schema:       a.Schema,
+		Tier:         a.Tier,
+		Step:         a.Step(),
 		InboxPath:    a.InboxPath,
 		EventLogPath: a.EventLogPath,
 		SessionPath:  a.SessionPath,
@@ -272,6 +279,8 @@ func (f *Swarm) buildDetachedAgent(m agentMeta) *Agent {
 		OwnerLease:   m.OwnerLease,
 		Origin:       m.Origin,
 		Schema:       m.Schema,
+		Tier:         m.Tier,
+		step:         cloneStep(m.Step),
 		InboxPath:    m.InboxPath,
 		EventLogPath: m.EventLogPath,
 		SessionPath:  m.SessionPath,
@@ -526,6 +535,8 @@ func (f *Swarm) resume(id, dir string, hooks Hooks, change *ModelChange, release
 		// empty origin and permanently orphan the agent from its project.
 		Origin:    existing.Origin,
 		Schema:    existing.Schema,
+		Tier:      existing.Tier,
+		Step:      existing.Step(),
 		InboxPath: existing.InboxPath, EventLogPath: existing.EventLogPath,
 		SessionPath: existing.SessionPath,
 		// SessionID is spawn-time scoping; it must survive Resume or
@@ -560,6 +571,8 @@ func (f *Swarm) resume(id, dir string, hooks Hooks, change *ModelChange, release
 		OwnerLease:   m.OwnerLease,
 		Origin:       m.Origin,
 		Schema:       m.Schema,
+		Tier:         m.Tier,
+		step:         cloneStep(m.Step),
 		SessionID:    m.SessionID,
 		InboxPath:    m.InboxPath,
 		EventLogPath: m.EventLogPath,
@@ -608,6 +621,26 @@ func (f *Swarm) resume(id, dir string, hooks Hooks, change *ModelChange, release
 	if len(prev) > 0 {
 		a.appendTranscript(strings.Join(prev, "\n"))
 	}
+	// The run lock, before anything writes to the record. Another process may
+	// run this agent or archive it, and this one sees it only as detached.
+	runLock, err := f.takeRunLock(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	// Every return before the runner starts drops the lock, as in SpawnReq.
+	started := false
+	defer func() {
+		if !started {
+			runLock.Release()
+		}
+	}()
+	// 🚨 Another process may have archived or removed the agent after this one
+	// loaded it. writeAgentMeta below would then rebuild a live record from a
+	// stale memory, and the agent would be archived and live at once.
+	if _, err := os.Stat(metaPath(f.agentStateDir(a.ID))); err != nil {
+		return nil, fmt.Errorf("swarm: agent %s is no longer on disk; another terva process archived or removed it", a.ID)
+	}
+	a.runLock = runLock
 	// Swarm-scoped lifetime, same as SpawnReq: the resumed agent must
 	// outlive the caller's (turn-scoped) context.
 	a.ctx, a.cancel = context.WithCancel(f.ctx)
@@ -635,6 +668,7 @@ func (f *Swarm) resume(id, dir string, hooks Hooks, change *ModelChange, release
 	// read-only because everything the runner needs is in-memory.
 	_ = writeAgentMeta(f.agentStateDir(a.ID), a)
 
+	started = true
 	go f.run(a)
 	return a, nil
 }
