@@ -159,13 +159,13 @@ func TestAMemberSetsAWakeAndItStartsATurn(t *testing.T) {
 
 	// Not yet due.
 	clock.advance(5 * time.Minute)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	if len(wakeEnvelopes(t)) != 0 {
 		t.Fatal("the wake fired before its time")
 	}
 
 	clock.advance(5*time.Minute + 5*time.Second)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	waitTalkoot(t, "the wake's turn", func() bool {
 		m := memberView(t, w, "crew", "helm")
 		return m.Status.Turns == 2 && !m.Status.Working
@@ -326,7 +326,7 @@ func TestAMemberWhoseSessionWasBuiltBeforeTheTimersCanSetAWake(t *testing.T) {
 		t.Fatalf("the tool of a session built before the timers must work once they run: %v", err)
 	}
 	clock.advance(time.Minute + 5*time.Second)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	waitTalkoot(t, "the wake to fire", func() bool { return len(wakeEnvelopes(t)) == 1 })
 }
 
@@ -439,7 +439,7 @@ func TestAWakeDoesNotFireAfterThePersonTurnedWakesOff(t *testing.T) {
 	}
 	wakesConfig(t, "")
 	clock.advance(11 * time.Minute)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	waitTalkoot(t, "the dropped line", func() bool { return len(wakeLines(t)) == 2 })
 	ls := wakeLines(t)
 	if ls[1].Action != talkoot.WakeDropped || ls[1].Ref != r.Wake.ID || !strings.Contains(ls[1].Reason, "wakes are off") {
@@ -491,7 +491,7 @@ func TestAPersonCancelsAnOpenWake(t *testing.T) {
 		t.Fatalf("a cancelled wake still counts against the cap: %v", err)
 	}
 	clock.advance(11 * time.Minute)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	if len(wakeEnvelopes(t)) != 0 || helmTurns(t, w) != 1 {
 		t.Error("a cancelled wake fired")
 	}
@@ -616,7 +616,7 @@ func TestAWakeFiresAfterARestartAndSaysItIsLate(t *testing.T) {
 
 	clock.advance(3 * time.Hour)
 	w2 := wakeDaemon(t, cwd, clock, okProvider)
-	w2.Timers().Poll()
+	pollTimers(t, w2.Timers())
 	waitTalkoot(t, "the wake after the restart", func() bool { return len(wakeEnvelopes(t)) == 1 })
 	e := wakeEnvelopes(t)[0].Envelope
 	if e.ID != r.Wake.ID || !strings.Contains(e.Body, "Check the nightly run.") || !strings.Contains(e.Body, "3 hours late") {
@@ -626,7 +626,7 @@ func TestAWakeFiresAfterARestartAndSaysItIsLate(t *testing.T) {
 		m := memberView(t, w2, "crew", "helm")
 		return m.Status.Turns == 2 && !m.Status.Working
 	})
-	w2.Timers().Poll()
+	pollTimers(t, w2.Timers())
 	if n := len(wakeEnvelopes(t)); n != 1 {
 		t.Errorf("a one-time wake fires once, got %d envelopes", n)
 	}
@@ -652,7 +652,7 @@ func TestAWakeWaitsUntilTheTalkootsRun(t *testing.T) {
 	w2 := openTalkootWorkspaceWith(t, cwd, okProvider)
 	w2.timers.clock = clock
 	w2.LoadTimers()
-	w2.Timers().Poll()
+	pollTimers(t, w2.Timers())
 	if ts := wakeTimers(w2); len(ts) != 1 || ts[0].Problem == "" {
 		t.Fatalf("a wake with no team to fire into must wait, and say so: %+v", ts)
 	}
@@ -660,7 +660,7 @@ func TestAWakeWaitsUntilTheTalkootsRun(t *testing.T) {
 		t.Fatal("a wake fired before its team ran")
 	}
 	w2.LoadTalkoots()
-	w2.Timers().Poll()
+	pollTimers(t, w2.Timers())
 	waitTalkoot(t, "the wake once the team runs", func() bool { return len(wakeEnvelopes(t)) == 1 })
 }
 
@@ -757,7 +757,7 @@ func TestAWakeWaitsForATeamThatTheDaemonDoesNotRun(t *testing.T) {
 	restore()
 	clock.advance(55 * time.Minute)
 	w3 := wakeDaemon(t, cwd, clock, okProvider)
-	w3.Timers().Poll()
+	pollTimers(t, w3.Timers())
 	waitTalkoot(t, "the wake once a daemon runs the team", func() bool { return len(wakeEnvelopes(t)) == 1 })
 	e := wakeEnvelopes(t)[0].Envelope
 	if e.ID != r.Wake.ID || !strings.Contains(e.Body, "Check the nightly run.") || !strings.Contains(e.Body, "4 hours late, because the daemon did not run the team") {
@@ -867,7 +867,7 @@ func TestAWakeForAWorkingMemberWaitsInItsQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.advance(time.Minute + 5*time.Second)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	waitTalkoot(t, "the wake in helm's queue", func() bool {
 		for _, q := range s.agent.PendingQueuedMessages() {
 			if q.Source == ctrlproto.QueueSourceTalkootDelivery && strings.Contains(q.Text, "wake that you set") {
@@ -993,7 +993,7 @@ func TestAWakeKeepsItsTimerUntilTheRoomHoldsTheFiring(t *testing.T) {
 	}
 
 	clock.advance(wakeRetryAfter + time.Second)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	waitTalkoot(t, "the wake on its fourth try", func() bool { return len(wakeEnvelopes(t)) == 1 })
 	e := wakeEnvelopes(t)[0].Envelope
 	if e.ID != r.Wake.ID {

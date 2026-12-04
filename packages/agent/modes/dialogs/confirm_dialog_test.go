@@ -1,6 +1,7 @@
 package dialogs
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -106,5 +107,35 @@ func TestConfirmDialogCursorClampsAcrossRequests(t *testing.T) {
 	}
 	if got := answer(t, respB); got.Allow {
 		t.Fatalf("last option = %+v, want the refusal (option 5)", got)
+	}
+}
+
+// A preview of more than one line, such as a watcher's plan, shows each of
+// its lines, and a line longer than the dialog wraps rather than ending at
+// the edge.
+func TestConfirmDialogShowsEachLineOfAPreview(t *testing.T) {
+	d := NewConfirmDialog()
+	long := "every 10m in /work/" + strings.Repeat("deep/", 30) + "repo"
+	cmd := "gh run list " + strings.Repeat("| grep -v draft ", 8) + "| rm -rf ~/precious"
+	d.Enqueue(&ConfirmRequest{ToolName: "watch", Preview: cmd + "\n" + long + "\nwaits for: the run ends", Resp: make(chan permission.ConfirmDecision, 1)})
+	rows := d.Render(tui.Theme{}, 60)
+	for _, row := range rows {
+		// 🚨 A row with a line break in it breaks the frame of the dialog,
+		// and a row past the width is cut at the edge of the terminal.
+		if plainRow := stripANSI(row); strings.Contains(plainRow, "\n") || len([]rune(plainRow)) > 60 {
+			t.Fatalf("a row of the dialog holds a line break or passes the width: %q", plainRow)
+		}
+	}
+	text := stripANSI(strings.Join(rows, "\n"))
+	for _, want := range []string{"watch", "waits for: the run ends"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the dialog does not show %q:\n%s", want, text)
+		}
+	}
+	flat := strings.ReplaceAll(strings.ReplaceAll(text, "\n", ""), " ", "")
+	for _, l := range []string{cmd, long} {
+		if !strings.Contains(flat, strings.ReplaceAll(l, " ", "")) {
+			t.Fatalf("a long line is not there in full:\n%s", text)
+		}
 	}
 }

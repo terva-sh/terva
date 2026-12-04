@@ -42,7 +42,9 @@ func (s *wsSession) mergeGuard(ctx context.Context, tool string, args json.RawMe
 	if tool != "bash" && permissions.IsBuiltin(tool) {
 		return ""
 	}
-	if _, lone := s.unattended(); !lone {
+	// A turn that a session watcher started has no person present either
+	// (workspace_session_watchers.go).
+	if _, lone := s.unattended(); !lone && !s.watch.led.Load() {
 		return ""
 	}
 	return mergeDenial(ctx, s.cwd, tool, args)

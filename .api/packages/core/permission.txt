@@ -57,6 +57,7 @@ ConfirmGate.SetMode	method	func(m ApprovalMode)
 ConfirmGate.SetPersist	method	func(fn func(toolName, argsPattern string))
 ConfirmGate.SetRules	method unstable	func(rules []PermissionRule)
 ConfirmGate.SetScopeDeriver	method	func(fn func(toolName string, args json.RawMessage) []GrantScope)
+ConfirmGate.SetUnattended	method	func(fn func() bool)
 ConfirmRequest	type	struct
 ConfirmRequest.CallID	field	string
 ConfirmRequest.Preview	field	string
@@ -72,6 +73,7 @@ GrantScope	type	struct
 GrantScope.Display	field	string
 GrantScope.Pattern	field	string
 IsReadOnlyAuthority	func unstable	func(a string) bool
+MaxPreviewLimit	const	untyped int
 NewConfirmGate	func	func(inner Confirmer) *ConfirmGate
 NewPolicyGate	func unstable	func(policy *PermissionPolicy, inner Confirmer) *ConfirmGate
 ParseApprovalMode	func	func(s string) (ApprovalMode, error)
@@ -84,6 +86,7 @@ PermissionPolicy.EditTools	field unstable	map[string]bool
 PermissionPolicy.Evaluate	method unstable	func(toolName string, args json.RawMessage) (PolicyVerdict, string)
 PermissionPolicy.Interactive	field unstable	map[string]bool
 PermissionPolicy.Mode	field unstable	ApprovalMode
+PermissionPolicy.Personal	field unstable	map[string]bool
 PermissionPolicy.PlanKeeps	field unstable	map[string]bool
 PermissionPolicy.ReadOnly	field unstable	*core.ReadOnlySet
 PermissionPolicy.Rules	field unstable	[]PermissionRule

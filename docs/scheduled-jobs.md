@@ -262,7 +262,9 @@ one-time timer for each wake, which is one later turn for itself
 approved holds one recurring timer
 ([talkoot.md](talkoot.md#approve-work-on-a-schedule)), and each of its times
 starts a run in a session of its own. Decision record 0029, "Unattended wakes",
-describes the plan the three belong to.
+describes the plan the three belong to. A session that sets a
+[watcher](watchers.md) holds one recurring timer for it, and a changed output
+starts a turn in that session.
 
 Use the recipe on this page for a job of your own. A system timer starts a
 fresh process with nothing left over from the last run. A daemon timer fires

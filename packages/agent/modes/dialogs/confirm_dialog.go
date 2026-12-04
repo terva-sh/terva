@@ -289,10 +289,28 @@ func (d *ConfirmDialog) Render(th tui.Theme, width int) []string {
 	lines = append(lines, FrameHeader(th, title, width))
 
 	toolLine := "  " + th.FG256(th.Tool, req.ToolName)
-	if req.Preview != "" {
-		toolLine += "  " + th.FG256(th.Muted, req.Preview)
+	// A preview of more than one line, such as a watcher's plan, shows each
+	// line in full under the first. The person approves what they can read.
+	first, rest, multi := strings.Cut(req.Preview, "\n")
+	switch {
+	case !multi:
+		// A one-line preview keeps its place beside the tool's name.
+		if first != "" {
+			toolLine += "  " + th.FG256(th.Muted, first)
+		}
+		lines = append(lines, toolLine)
+	default:
+		// 🚨 The first line of a watcher's preview is its whole command.
+		// Every line wraps, the first too, so no part of a command that a
+		// person approves runs off the edge.
+		lines = append(lines, toolLine)
+		limit := max(width-6, 10)
+		for _, l := range strings.Split(first+"\n"+rest, "\n") {
+			for _, seg := range tui.WrapANSILine(l, limit) {
+				lines = append(lines, "    "+th.FG256(th.Muted, seg))
+			}
+		}
 	}
-	lines = append(lines, toolLine)
 	lines = append(lines, "")
 	opts := optionsFor(req)
 	lines = append(lines, th.FG256(th.Muted, i18n.T("choose (\u2191/\u2193 or 1-%d, enter to pick, esc to refuse):", len(opts))))

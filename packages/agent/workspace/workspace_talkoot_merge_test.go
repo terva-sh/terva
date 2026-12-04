@@ -376,6 +376,13 @@ func TestEachFirstPartyToolHasAPlaceInTheMergeRule(t *testing.T) {
 		// (UnattendedChildRungs). The tool refuses a backend in such a
 		// turn, because an external worker has no terva gate.
 		"swarm_spawn",
+		// One call makes one request to a model with no tools, and the
+		// answer comes back as text. It runs no command and reaches no
+		// forge. It does send the conversation to the provider that the
+		// person named, in an unattended turn too, as each request of the
+		// host model does. An agent wrote this entry, and the pull request
+		// asks a person to confirm it.
+		"advisor",
 	}
 	for _, name := range permissions.BuiltinNames() {
 		if name != "bash" && !slices.Contains(inert, name) {

@@ -37,7 +37,6 @@ var registeredElsewhere = map[string]string{
 	"actor_spawn":        "workspace injectExtraTools (play sessions)",
 	"raati_convene":      "workspace injectExtraTools",
 	"world_note":         "workspace injectExtraTools (--play only)",
-	"goal":               "workspace injectExtraTools (while a goal runs)",
 	"world_reveal":       "workspace injectExtraTools (--play only)",
 	"terva_restart":      "workspace injectExtraTools, iff relaunch enabled",
 	"terva_arm_restart":  "workspace injectExtraTools, iff relaunch enabled",

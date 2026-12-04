@@ -220,6 +220,13 @@ type Config struct {
 	// cloned repository must not set it.
 	TalkootRoutines *TalkootRoutinesConfig `json:"talkoot_routines,omitempty"`
 
+	// SessionWatchers lets a session that a daemon hosts set a watcher: a
+	// command on a timer that starts a turn of the session when its output
+	// changes (TKT-01M8JK186). Unset means the watch tool is absent. User
+	// layer only, with no ProjectConfig counterpart: a watcher starts turns
+	// that no person typed, and a cloned repository must not turn that on.
+	SessionWatchers *SessionWatchersConfig `json:"session_watchers,omitempty"`
+
 	// AutoSwarmNudge controls whether, when auto-swarm is enabled, the system
 	// prompt carries the proactive-delegation guidance (the swarm addendum).
 	// Independent of AutoSwarmEnabled: the tool availability is one toggle, the
@@ -702,6 +709,21 @@ type TalkootWakesConfig struct {
 	// MaxDelay is the longest delay a wake may have, as a Go duration such
 	// as "90m" or "24h". Empty means 24h.
 	MaxDelay string `json:"max_delay,omitempty"`
+}
+
+// SessionWatchersConfig is the session_watchers key: how many watchers one
+// session may hold, and the most turns and spend one watcher may start in a
+// day. A watcher may ask for lower caps, and never for higher ones.
+type SessionWatchersConfig struct {
+	// PerSession is how many watchers one session may hold, the paused ones
+	// included. Watchers are off below 1.
+	PerSession int `json:"per_session"`
+	// TurnsPerDay caps the turns that one watcher starts in a day. Zero
+	// means the default of 6.
+	TurnsPerDay int `json:"turns_per_day,omitempty"`
+	// SpendUSDPerDay caps what the turns of one watcher spend in a day.
+	// Zero means the default of 1 dollar.
+	SpendUSDPerDay float64 `json:"spend_usd_per_day,omitempty"`
 }
 
 // TalkootRoutinesConfig is the talkoot_routines key.

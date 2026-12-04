@@ -96,10 +96,22 @@ var sessionMayReachWorkspace = map[string]string{
 	"talkootTurn":       "a talkoot member's turn reports its spend to the router, which frees the member's working slot",
 	"talkootActivity":   "a talkoot member's tool events name the tool its turn runs, for the team's sidebar",
 	"narrowMemberTools": "a rebuild narrows a seated member to its roster tools list, or a rebuild would hand back every tool the list removed",
-	"talkootSeatOf":     "a card that opens stamps the talkoot and member of the seat, so the card reaches that talkoot's inbox",
-	"talkootCardEvent":  "a card that opens or closes tells the watchers of its talkoot, so the inbox resolves with the member's own view",
-	"talkootWaiting":    "a card that opens or closes changes whether its member waits for a person, which the member's presence shows",
-	"talkootCard":       "a card that opens or closes is a signal line in its talkoot's room, which the expression engine replays",
+	// --- session watchers (TKT-01M8JK186): the daemon owns the timers and
+	// the files, and a session asks it through these ---
+	"setSessionWatcher":    "the watch tool stores a watcher of this session on the daemon's timers",
+	"sessionWatchers":      "the watchers tool lists the watchers of this session",
+	"cancelSessionWatcher": "the watchers tool cancels a watcher of this session",
+	"sessionWatchReady":    "the watch tool asks whether this host can set a watcher, before the person approves",
+	"sessionWatcherOver":   "a watcher's turn reads its watcher's spend for the day at each usage report",
+	"chargeSessionWatcher": "a watcher's turn books what it spent against its watcher at its end",
+	"sessionWatcherBudget": "a watcher's turn copies its watcher's day, so a cancel of the watcher in the turn does not lift the cap",
+	"watchersShown":        "the session's pane list offers the Watchers pane while the session holds a watcher",
+	"watchersWidgets":      "the session's Watchers pane renders the watchers that the daemon holds for it",
+	"watchersAction":       "the Watchers pane's cancel button cancels a watcher of this session",
+	"talkootSeatOf":        "a card that opens stamps the talkoot and member of the seat, so the card reaches that talkoot's inbox",
+	"talkootCardEvent":     "a card that opens or closes tells the watchers of its talkoot, so the inbox resolves with the member's own view",
+	"talkootWaiting":       "a card that opens or closes changes whether its member waits for a person, which the member's presence shows",
+	"talkootCard":          "a card that opens or closes is a signal line in its talkoot's room, which the expression engine replays",
 }
 
 // The two members that must NEVER appear. They are not merely undeclared — they are

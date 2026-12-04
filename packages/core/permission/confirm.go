@@ -154,9 +154,27 @@ type ConfirmGate struct {
 	classifier     Classifier
 	classifierMode ClassifierMode
 
+	// unattended, when set, reports that no person leads the work that
+	// calls now. The session grants and a classifier's approval then do not
+	// answer for the person, as for a personal tool.
+	unattended func() bool
+
 	mu          sync.Mutex
 	allowAll    bool
 	allowedTool map[string]bool
+}
+
+// SetUnattended installs the test of work with no person present, such as a
+// turn that a session watcher started. During such work a call that the
+// policy sends to a prompt goes to the person: an earlier "always" answer and
+// a classifier's approval do not answer it. A deny still holds. Nil-safe.
+func (g *ConfirmGate) SetUnattended(fn func() bool) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	g.unattended = fn
+	g.mu.Unlock()
 }
 
 // NewConfirmGate returns a gate backed by inner with no policy (the
@@ -371,8 +389,17 @@ func (g *ConfirmGate) Check(ctx context.Context, toolName string, args json.RawM
 		return false, reason, nil
 	}
 
+	// 🔑 A personal tool's call goes to the person each time. A session
+	// grant answered an earlier call, and a classifier is no person.
+	personal := pol != nil && pol.Personal[toolName]
 	g.mu.Lock()
-	if g.allowAll || g.allowedTool[toolName] {
+	lone := g.unattended
+	g.mu.Unlock()
+	// 🚨 A grant that a person gave in their own turn does not reach work
+	// that no person leads. Outside data drives that work.
+	bare := personal || (lone != nil && lone())
+	g.mu.Lock()
+	if !bare && (g.allowAll || g.allowedTool[toolName]) {
 		g.mu.Unlock()
 		return true, "", nil
 	}
@@ -422,7 +449,7 @@ func (g *ConfirmGate) Check(ctx context.Context, toolName string, args json.RawM
 			// An approval is AUTHORITY, so only approve mode may act on one.
 			// In screen mode it is discarded and the prompt happens anyway —
 			// that downgrade is what makes screen mode safe to leave on.
-			if clsMode == ClassifierApprove {
+			if clsMode == ClassifierApprove && !bare {
 				return true, "", nil
 			}
 		}
@@ -468,6 +495,14 @@ func (g *ConfirmGate) Check(ctx context.Context, toolName string, args json.RawM
 		decision = inner.Confirm(ctx, toolName, preview)
 	}
 
+	if personal {
+		// 🚨 A durable grant would become an allow rule, and the rule would
+		// then answer every later call in place of the person. An "always"
+		// for every tool is a grant too, and an approval of one personal
+		// call must not give it.
+		decision.RememberTool, decision.PersistTool, decision.PersistScopes = false, false, nil
+		decision.RememberAll = false
+	}
 	g.mu.Lock()
 	persist := g.onPersist
 	scoped := len(decision.PersistScopes) > 0
@@ -606,6 +641,9 @@ func truncatePreview(s string, n int) string {
 	return s[:n-3] + "..."
 }
 
+// MaxPreviewLimit is the most room a tool can ask for in its preview.
+const MaxPreviewLimit = 2048
+
 // ToolPreview returns the one-line summary a confirmation prompt shows for a
 // call to t. A tool contributes its own by implementing
 // Preview(json.RawMessage, int) string, read through a structural interface
@@ -626,6 +664,11 @@ func truncatePreview(s string, n int) string {
 func ToolPreview(t core.Tool, args json.RawMessage, maxLen int) string {
 	if maxLen <= 0 {
 		maxLen = 120
+	}
+	// A tool whose approval must show the whole call, such as a command
+	// that a timer runs later, asks for more room. The cap still holds.
+	if l, ok := t.(interface{ PreviewLimit() int }); ok {
+		maxLen = max(maxLen, min(l.PreviewLimit(), MaxPreviewLimit))
 	}
 	if t != nil {
 		if p, ok := t.(interface {

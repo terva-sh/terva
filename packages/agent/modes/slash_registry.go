@@ -221,7 +221,6 @@ var slashHandlers = map[string]func(i *Interactive, ctx context.Context, parts [
 	"/trust":   (*Interactive).slashTrust,
 	"/untrust": (*Interactive).slashUntrust,
 
-	"/goal": (*Interactive).slashGoal,
 	"/swarm": func(i *Interactive, ctx context.Context, parts []string, _ string) bool {
 		i.runSwarm(ctx, parts[1:])
 		return false

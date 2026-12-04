@@ -199,6 +199,10 @@ func (s *wsSession) surfaceList() []ctrlproto.SurfaceMeta {
 	if s.ws != nil && s.ws.timersShown() {
 		metas = append(metas, ctrlproto.SurfaceMeta{ID: "timers", Title: i18n.T("Timers"), Icon: "⏰", Kind: "panel", Scope: "workspace", Live: true})
 	}
+	// Offered only while the session holds a watcher (TKT-01M8JK186).
+	if s.ws != nil && s.ws.watchersShown(s.id) {
+		metas = append(metas, ctrlproto.SurfaceMeta{ID: watchersSurfaceID, Title: i18n.T("Watchers"), Icon: "👁", Kind: "widgets", Scope: "session", Live: true, Actions: true})
+	}
 	if s.extMgr != nil && len(s.extMgr.StatusSegments()) > 0 {
 		metas = append(metas, ctrlproto.SurfaceMeta{ID: "status", Title: i18n.T("Status"), Icon: "🔔", Kind: "panel", Scope: "session", Live: true})
 	}
@@ -295,6 +299,11 @@ func (s *wsSession) surface(id string) (ctrlproto.Surface, error) {
 			return ctrlproto.Surface{}, ctrlproto.Errorf(ctrlproto.CodeNotFound, "%s", i18n.T("no surface %q", id))
 		}
 		return ctrlproto.Surface{ID: id, Title: i18n.T("Timers"), Kind: "panel", Panel: s.ws.timersPanel()}, nil
+	case watchersSurfaceID:
+		if s.ws == nil {
+			return ctrlproto.Surface{}, ctrlproto.Errorf(ctrlproto.CodeNotFound, "%s", i18n.T("no surface %q", id))
+		}
+		return ctrlproto.Surface{ID: id, Title: i18n.T("Watchers"), Kind: "widgets", Widgets: s.ws.watchersWidgets(s.id)}, nil
 	case "status":
 		var segs []string
 		if s.extMgr != nil {
@@ -375,6 +384,9 @@ func (s *wsSession) surfaceAction(id, action string, args map[string]string) err
 	}
 	if id == "worktrees" {
 		return s.worktreeAction(action, args)
+	}
+	if id == watchersSurfaceID && s.ws != nil {
+		return s.ws.watchersAction(s.id, action, args)
 	}
 	if id == "chat" {
 		// The issuing session is the bind target for connect: the mirror lands

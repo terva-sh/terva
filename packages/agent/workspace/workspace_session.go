@@ -482,11 +482,7 @@ func (w *Workspace) buildSession(id string, sess *session.Session, msgs []provid
 	// state exists to collide when a host_tool_call approval parks concurrently
 	// with a model call's.
 	hookEng := w.hookEng
-	// The goal gate ends a turn after the goal tool reports blocked or wait
-	// (workspace_goal_tool.go). It is attached at build, because a step gate
-	// cannot join a built agent, and it does nothing while no goal runs.
-	agentOpts := append(build.ExtensionFilters(w.ctx, extMgr), core.WithComponent(goalTurnGate{s: s}))
-	ag := r.NewAgent(build.BuildToolGate(hookEng, gate, extMgr, s.rungs()...), agentOpts...)
+	ag := r.NewAgent(build.BuildToolGate(hookEng, gate, extMgr, s.rungs()...), build.ExtensionFilters(w.ctx, extMgr)...)
 	s.agent = ag
 	s.gate = gate
 	// The tool-refresh seam: a tool that changes what registration itself can
@@ -879,10 +875,6 @@ func (w *Workspace) injectExtraTools(s *wsSession, r *build.Resolved, args build
 		host := sessionWatchHost{s: s}
 		r.ToolRegistry["watch"] = &tools.WatchTool{Host: host, Dir: s.cwd}
 		r.ToolRegistry["watchers"] = &tools.WatchersTool{Host: host}
-	}
-	// The goal tool, while the session's goal runs (workspace_goal_tool.go).
-	if s != nil && s.goalToolWanted(args) {
-		r.ToolRegistry["goal"] = &goalTool{s: s}
 	}
 	if w.swarm != nil {
 		if st, ok := r.ToolRegistry["terva_status"].(*tools.StatusTool); ok {

@@ -118,6 +118,7 @@ func (w *Workspace) loadTimers() *timers.Service {
 	// its handler. It registers only once the talkoots run.
 	w.attachWakeTimers(svc)
 	w.attachRoutineTimers(svc)
+	w.attachSessionWatchers(svc)
 	// What a client that lists the panes now is told. A daemon that starts
 	// with timers in its file offers the pane at once.
 	w.timers.announced = len(svc.List()) > 0

@@ -49,6 +49,8 @@ func (w *Workspace) ArchiveSession(_ context.Context, sess string) (ctrlproto.Ar
 		}
 		return ctrlproto.ArchivedSessionInfo{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "%s", i18n.T("archive: %v", err))
 	}
+	// An archived session runs no turn, so its watchers go with it.
+	w.removeSessionWatchers(sess)
 	// A session left the listing; every board and picker re-lists.
 	w.BroadcastAll(ctrlproto.SessionsChangedEvent())
 	return archivedInfo(a), nil

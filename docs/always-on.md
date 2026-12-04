@@ -114,4 +114,5 @@ started, what it reported, and why a time started no run.
 | Read each field of a routine and its card | [Approve work on a schedule](talkoot.md#approve-work-on-a-schedule) |
 | See what the two forge rules read, and what they miss | [The unattended merge rule](permissions.md#the-unattended-merge-rule) and [the review count](permissions.md#the-review-count-of-unattended-work) |
 | Know what the timer service promises | [The daemon's timer service](scheduled-jobs.md#the-daemons-timer-service) |
+| Wake one session, with no team, when a command's output changes | [Watchers](watchers.md) |
 | Drive it from a program | [controllers.md](controllers.md) |

@@ -284,7 +284,7 @@ func seatAfterOneTurn(t *testing.T, w *Workspace, member string) talkootSeat {
 func fire(t *testing.T, w *Workspace, clock *stepClock, d time.Duration) {
 	t.Helper()
 	clock.advance(d)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	settleRuns(t, w)
 }
 
@@ -562,7 +562,7 @@ func TestAMissedTimeFollowsTheCard(t *testing.T) {
 	// approval took as its start.
 	clock.advance(2*time.Hour + time.Minute)
 	w2 := wakeDaemon(t, cwd, clock, p.serve)
-	w2.Timers().Poll()
+	pollTimers(t, w2.Timers())
 	settleRuns(t, w2)
 	waitTalkoot(t, "the report of the one run that catches up", func() bool { return len(runEnds(t, talkoot.KindReport)) == 1 })
 
@@ -1197,7 +1197,7 @@ func TestARunWithNoTurnYetEndsAsInterruptedWhenTheDaemonStops(t *testing.T) {
 	rid := approved(t, w, seat, ciTask)
 	runSeated = w.closeTalkoots
 	clock.advance(16 * time.Minute)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	// The talkoot is closed, so no router is there to ask (waitRunEnds). An
 	// interrupted run has a turn line and nothing after it.
 	waitTalkoot(t, "the end of the run that got no turn", func() bool { return len(runTurns(t)) == 1 })

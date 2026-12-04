@@ -13,6 +13,7 @@ import (
 
 	"terva.sh/terva/packages/core"
 	"terva.sh/terva/packages/envcompat"
+	"terva.sh/terva/packages/provider"
 )
 
 // Policy derived from config. These read config and nothing else, so they
@@ -39,6 +40,120 @@ func AutoSwarmEnabled() bool {
 		return false
 	}
 	return cfg.AutoSwarmEnabled != nil && *cfg.AutoSwarmEnabled
+}
+
+// SwarmDefaultTier reads the user's swarm_default_tier as it was written,
+// trimmed and in lower case. It reads the user layer alone, as LoadConfig
+// does, so a project cannot set it. The caller decides whether the value
+// names a tier: tools.SwarmDefaultTier does that, and `terva models tiers`
+// reports a value that names none.
+func SwarmDefaultTier() string {
+	cfg, err := LoadConfig()
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(cfg.SwarmDefaultTier))
+}
+
+// The values of swarm_posture.
+const (
+	SwarmPostureParallel     = "parallel"
+	SwarmPostureOrchestrator = "orchestrator"
+	SwarmPostureDelegate     = "delegate"
+)
+
+// DelegatePostureActive reports whether a new session's prompt would hold
+// the delegate text: the posture is delegate, and auto_swarm_enabled and
+// auto_swarm_nudge are both on. A report of the cheap fallback reads this,
+// and not the posture alone, because a session with the nudge off holds no
+// posture and so takes no fallback.
+func DelegatePostureActive() bool {
+	return AutoSwarmEnabled() && AutoSwarmNudgeEnabled() && SwarmPosture() == SwarmPostureDelegate
+}
+
+// SwarmPosture reads the user's swarm_posture. Any value other than
+// orchestrator or delegate, the key's absence included, is the parallel
+// default, so a typing mistake keeps the text that every session runs on today.
+func SwarmPosture() string {
+	cfg, err := LoadConfig()
+	if err != nil {
+		return SwarmPostureParallel
+	}
+	switch p := strings.ToLower(strings.TrimSpace(cfg.SwarmPosture)); p {
+	case SwarmPostureOrchestrator, SwarmPostureDelegate:
+		return p
+	}
+	return SwarmPostureParallel
+}
+
+// The defaults and the tops of the advisor's two bounds. The tops stop a
+// typing mistake from turning a bound into no bound.
+const (
+	DefaultAdvisorMaxUses   = 3
+	DefaultAdvisorMaxTokens = 2048
+	MaxAdvisorMaxUses       = 20
+	MaxAdvisorMaxTokens     = 16384
+)
+
+// AdvisorPolicy is the advisor block as a host acts on it. On is true when the
+// block names a provider and a model and every bound is valid. Problem says
+// why a block that is present is not on, so a host can print it once and a
+// person does not wonder why the tool is absent.
+type AdvisorPolicy struct {
+	On        bool
+	Provider  string
+	Model     string
+	Reasoning string
+	MaxUses   int
+	MaxTokens int
+	Problem   string
+}
+
+// Advisor reads the advisor block from the user layer. It reads LoadConfig and
+// never the effective configuration, so a project file cannot set it.
+//
+// 🚨 Every doubt reads as off. A bound that does not parse must not become no
+// bound, and a block with half a route must not send a transcript anywhere.
+func Advisor() AdvisorPolicy {
+	cfg, err := LoadConfig()
+	if err != nil || cfg.Advisor == nil {
+		return AdvisorPolicy{}
+	}
+	return advisorPolicy(*cfg.Advisor)
+}
+
+func advisorPolicy(c AdvisorConfig) AdvisorPolicy {
+	prov, model := strings.TrimSpace(c.Provider), strings.TrimSpace(c.Model)
+	reasoning := strings.ToLower(strings.TrimSpace(c.Reasoning))
+	switch {
+	case prov == "" && model == "":
+		return AdvisorPolicy{}
+	case prov == "" || model == "":
+		return AdvisorPolicy{Problem: "advisor needs both provider and model, and it has one of them"}
+	}
+	if reasoning != "" {
+		known := false
+		for _, level := range provider.ReasoningLevels {
+			known = known || level == reasoning
+		}
+		if !known {
+			return AdvisorPolicy{Problem: fmt.Sprintf("advisor.reasoning is %q, and it must be one of %s", c.Reasoning, provider.ReasoningLadder())}
+		}
+	}
+	p := AdvisorPolicy{On: true, Provider: prov, Model: model, Reasoning: reasoning, MaxUses: c.MaxUses, MaxTokens: c.MaxTokens}
+	switch {
+	case c.MaxUses == 0:
+		p.MaxUses = DefaultAdvisorMaxUses
+	case c.MaxUses < 0 || c.MaxUses > MaxAdvisorMaxUses:
+		return AdvisorPolicy{Problem: fmt.Sprintf("advisor.max_uses is %d, and it must be from 1 to %d", c.MaxUses, MaxAdvisorMaxUses)}
+	}
+	switch {
+	case c.MaxTokens == 0:
+		p.MaxTokens = DefaultAdvisorMaxTokens
+	case c.MaxTokens < 0 || c.MaxTokens > MaxAdvisorMaxTokens:
+		return AdvisorPolicy{Problem: fmt.Sprintf("advisor.max_tokens is %d, and it must be from 1 to %d", c.MaxTokens, MaxAdvisorMaxTokens)}
+	}
+	return p
 }
 
 // TicketsEnabled reports whether the ticket_* tools may register for cwd.

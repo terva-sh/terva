@@ -213,7 +213,7 @@ func TestTheBriefGoesOutAtItsTime(t *testing.T) {
 	}
 
 	clock.advance(31 * time.Minute)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	got := conn.waitOutbound(t, "the brief", has("2 updates from the team while you were away"))
 	brief := got[len(got)-1]
 	if !strings.Contains(brief, "the coordinator: The build is green.") || !strings.Contains(brief, "the coordinator: ok") {

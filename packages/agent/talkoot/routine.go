@@ -203,6 +203,10 @@ func (a RoutineAsk) Check() error {
 	return nil
 }
 
+// ShownAsWritten is shownAsWritten for an approval outside a talkoot, such as
+// a session watcher's (TKT-01M8JK186). prose is false for a command.
+func ShownAsWritten(text string, prose bool) error { return shownAsWritten(text, prose) }
+
 // shownAsWritten refuses text that a card cannot show as it is stored.
 //
 // 🚨 The card shows a routine's command or prompt as written, and a person

@@ -19,8 +19,8 @@ import (
 )
 
 // stepClock is a clock that only the test moves. After never fires, so the
-// service's loop wakes only when a timer is set, and the test calls Poll after
-// it moves the time.
+// service's loop wakes only when a timer is set or a handler registers, and
+// the test calls pollTimers after it moves the time.
 type stepClock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -38,6 +38,36 @@ func (c *stepClock) advance(d time.Duration) {
 	c.mu.Lock()
 	c.now = c.now.Add(d)
 	c.mu.Unlock()
+}
+
+// pollTimers fires every due timer, and returns once no firing is in flight.
+//
+// 🚨 The daemon's own loop runs beside the test, and a Poll skips a timer
+// whose handler another Poll runs. A wake of the loop that a Set queued can
+// land after the test moved the clock. The loop then takes the firing, and
+// the test's Poll returns before the handler ran. A wait that the test
+// queues next, such as settleRuns, then runs ahead of the firing. This took
+// TKT-01M8JDHQ's test down twice on a loaded runner.
+func pollTimers(t *testing.T, svc *timers.Service) {
+	t.Helper()
+	svc.Poll()
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		flying := false
+		for _, ti := range svc.List() {
+			if ti.Pending != nil {
+				flying = true
+				break
+			}
+		}
+		if !flying {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a timer's firing did not finish")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 var timersT0 = time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
@@ -120,7 +150,7 @@ func TestADaemonKeepsATimerAcrossARestart(t *testing.T) {
 	if f.Timer.ID != "ci" || f.Late != 40*time.Minute {
 		t.Fatalf("firing = %+v, want the ci timer, 40 minutes late", f)
 	}
-	w2.Timers().Poll()
+	pollTimers(t, w2.Timers())
 	got.none(t, "a one-time timer fires once")
 }
 
@@ -167,7 +197,7 @@ func TestTimersListNamesEachTimerAndItsNextWindow(t *testing.T) {
 
 	// A firing moves the next window, and the list follows.
 	clock.advance(time.Hour)
-	w.Timers().Poll()
+	pollTimers(t, w.Timers())
 	got.next(t, "the brief to fire")
 	res, err = w.TimerList(ctx)
 	if err != nil {

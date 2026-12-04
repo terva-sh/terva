@@ -293,6 +293,13 @@ type PermissionPolicy struct {
 	// stops the call. It reads the arguments, because one tool can reach the
 	// person or another party.
 	AskKeeps func(toolName string, args json.RawMessage) bool
+	// Personal names tools whose every call a person answers. The gate
+	// takes no session grant for such a call, and no approval from a
+	// classifier, because each call adds authority that no earlier answer
+	// covered. The mode and the rules decide as for any tool: yolo and an
+	// allow rule still run the call unasked, and a deny refuses it.
+	// Static, set at construction.
+	Personal map[string]bool
 	// DecomposeCommand, when set, splits a single tool call into the
 	// sequence of distinct command scopes it will run, returning one
 	// synthetic args object per scope. A compound shell command like

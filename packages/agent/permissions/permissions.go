@@ -97,10 +97,6 @@ var readOnly = map[string]bool{
 	// the workspace. So it runs unasked and stays in plan mode, where a
 	// session that waits on nothing should still be able to stop a check.
 	"watchers": true,
-	// goal records the model's report on the session's goal: done, blocked
-	// or wait. It touches no file and grants no authority, so it runs unasked
-	// and stays in plan mode, where a goal's turns still need to report.
-	"goal": true,
 	// activate_tools only changes which tool schemas are advertised this session
 	// (lazy tool visibility, retro H2·b) — visibility, never authority — so it
 	// auto-admits without a confirm, like session_inspect. Each tool it reveals
@@ -272,7 +268,6 @@ var builtin = map[string]bool{
 	"talkoot_wake":       true,
 	"talkoot_routine":    true,
 	"watchers":           true,
-	"goal":               true,
 	"share_file":         true,
 	"ask_user_question":  true,
 	"worktree_list":      true,

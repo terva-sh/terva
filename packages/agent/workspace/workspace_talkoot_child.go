@@ -29,7 +29,7 @@ import (
 func (s *wsSession) spawnMark() *swarm.Unattended {
 	u, lone := s.unattended()
 	if !lone {
-		return nil
+		return s.watchSpawnMark()
 	}
 	b := u.seat.b
 	return &swarm.Unattended{Team: b.run.id, Member: b.member, Chain: u.root}
