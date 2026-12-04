@@ -6,5 +6,5 @@ Info.Commit	field	string
 Info.Date	field	string
 Info.String	method	func() string
 Info.Version	field	string
-Set	func	func(i Info)
+Set	func	func(Info)
 Started	func	func() time.Time

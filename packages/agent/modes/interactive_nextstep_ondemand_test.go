@@ -76,7 +76,7 @@ func TestOnDemandIgnoresTheSetting(t *testing.T) {
 	h.i.mu.Unlock()
 
 	h.term.Type("/nextstep\r")
-	recv(t, fc.nextSteps, "the daemon to be asked with the setting off")
+	recvAsk(t, h, fc, "the daemon to be asked with the setting off")
 	h.waitText("run the tests")
 
 	if !fc.lastNextStepParams().OnDemand {
@@ -100,7 +100,7 @@ func TestTheIdleAskIsNotMarkedOnDemand(t *testing.T) {
 	replyLanded(t, h, fc)
 	goQuiet(h)
 
-	recv(t, fc.nextSteps, "the idle ask")
+	recvAsk(t, h, fc, "the idle ask")
 	if fc.lastNextStepParams().OnDemand {
 		t.Fatal("an unrequested suggestion was marked on_demand; the daemon would tell the model a user asked when none did")
 	}
@@ -113,7 +113,7 @@ func TestOnDemandRepeatsOnTheSameReply(t *testing.T) {
 	replyLanded(t, h, fc)
 
 	h.term.Type("/nextstep\r")
-	recv(t, fc.nextSteps, "the first ask")
+	recvAsk(t, h, fc, "the first ask")
 	h.waitText("run the tests")
 
 	// The standing offer is cleared first: the second ask has to be observable
@@ -123,7 +123,7 @@ func TestOnDemandRepeatsOnTheSameReply(t *testing.T) {
 	<-cleared
 
 	h.term.Type("/nextstep\r")
-	recv(t, fc.nextSteps, "the second ask on the same reply")
+	recvAsk(t, h, fc, "the second ask on the same reply")
 	h.waitText("run the tests")
 }
 
@@ -136,7 +136,7 @@ func TestOnDemandSpendsTheIdleArm(t *testing.T) {
 	replyLanded(t, h, fc) // the arm is standing
 
 	h.term.Type("/nextstep\r")
-	recv(t, fc.nextSteps, "the on-demand ask")
+	recvAsk(t, h, fc, "the on-demand ask")
 	h.waitText("run the tests")
 
 	// The composer is empty and the ghost is cleared, so the idle path's own
@@ -151,7 +151,7 @@ func TestOnDemandSpendsTheIdleArm(t *testing.T) {
 	// next reply offers normally.
 	replyLanded(t, h, fc)
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the idle ask for the following reply")
+	recvAsk(t, h, fc, "the idle ask for the following reply")
 }
 
 // The offer waits behind a draft instead of being discarded.
@@ -165,7 +165,7 @@ func TestOnDemandHoldsTheOfferBehindADraft(t *testing.T) {
 	fc.nextStepGate = make(chan struct{})
 
 	h.term.Type("/nextstep\r")
-	recv(t, fc.nextSteps, "the ask to go out")
+	recvAsk(t, h, fc, "the ask to go out")
 
 	// They start typing while the completion is in flight.
 	h.term.Type("half a thought")
@@ -208,7 +208,7 @@ func TestOnDemandRefusesWhileATurnRuns(t *testing.T) {
 	// never asks at all.
 	h.i.turns.releaseSlot()
 	h.term.Type("/nextstep\r")
-	recv(t, fc.nextSteps, "the ask once the turn finished")
+	recvAsk(t, h, fc, "the ask once the turn finished")
 }
 
 // The user sent something while the completion was in flight. The line was
@@ -219,7 +219,7 @@ func TestOnDemandDropsASupersededSuggestion(t *testing.T) {
 	fc.nextStepGate = make(chan struct{})
 
 	h.term.Type("/nextstep\r")
-	recv(t, fc.nextSteps, "the ask to go out")
+	recvAsk(t, h, fc, "the ask to go out")
 
 	// A turn is underway by the time the answer lands.
 	if !h.i.turns.claimSlot(func() {}) {
@@ -245,7 +245,7 @@ func TestOnDemandReportsAFailure(t *testing.T) {
 	fc.nextStepErr = errors.New("the provider fell over")
 
 	h.term.Type("/nextstep\r")
-	recv(t, fc.nextSteps, "the ask to go out")
+	recvAsk(t, h, fc, "the ask to go out")
 	waitStatus(t, h, "the failure to be reported", func(_, bad string) bool {
 		return strings.Contains(bad, "the provider fell over")
 	})
@@ -263,7 +263,7 @@ func TestTheIdleAskStaysSilentAboutAFailure(t *testing.T) {
 	replyLanded(t, h, fc)
 	goQuiet(h)
 
-	recv(t, fc.nextSteps, "the idle ask")
+	recvAsk(t, h, fc, "the idle ask")
 	// Give the failure every chance to surface before concluding it did not.
 	time.Sleep(300 * time.Millisecond)
 	if _, bad := status(h); bad != "" {
@@ -277,7 +277,7 @@ func TestOnDemandSaysWhenThereIsNothingToSuggest(t *testing.T) {
 	h, fc := nextStepHarness(t, "")
 
 	h.term.Type("/nextstep\r")
-	recv(t, fc.nextSteps, "the ask to go out")
+	recvAsk(t, h, fc, "the ask to go out")
 	waitStatus(t, h, "the empty answer to be reported", func(ok, _ string) bool {
 		return strings.Contains(ok, "nothing obvious")
 	})
@@ -294,7 +294,7 @@ func TestOnDemandRefusesWhileAnAskIsInFlight(t *testing.T) {
 	fc.nextStepGate = make(chan struct{})
 
 	h.term.Type("/nextstep\r")
-	recv(t, fc.nextSteps, "the first ask")
+	recvAsk(t, h, fc, "the first ask")
 
 	h.term.Type("/nextstep\r")
 	noAskFor(t, fc, "an ask was already in flight")

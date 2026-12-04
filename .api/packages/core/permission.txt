@@ -14,9 +14,9 @@ AuthProcessExec	const unstable	Authority
 AuthUserInteraction	const unstable	Authority
 AuthWorkspaceMutate	const unstable	Authority
 Authority	type unstable	string
-BuildPreview	func	func(args json.RawMessage, maxLen int) string
+BuildPreview	func	func(json.RawMessage, int) string
 Classifier	type unstable	interface
-Classifier.Classify	method unstable	func(ctx context.Context, req ClassifyRequest) ClassifyResult
+Classifier.Classify	method unstable	func(context.Context, ClassifyRequest) ClassifyResult
 ClassifierApprove	const	ClassifierMode
 ClassifierMode	type	string
 ClassifierMode.Enabled	method	func() bool
@@ -43,47 +43,47 @@ ConfirmDecision.RememberAll	field	bool
 ConfirmDecision.RememberTool	field	bool
 ConfirmGate	type	struct
 ConfirmGate.AllowAll	method unstable	func()
-ConfirmGate.Check	method	func(ctx context.Context, toolName string, args json.RawMessage, preview, callID string) (bool, string, json.RawMessage)
+ConfirmGate.Check	method	func(context.Context, string, json.RawMessage, string, string) (bool, string, json.RawMessage)
 ConfirmGate.ClassifierMode	method	func() ClassifierMode
 ConfirmGate.ClearAllowAll	method	func()
-ConfirmGate.Grants	method	func() (allowAll bool, tools []string)
+ConfirmGate.Grants	method	func() (bool, []string)
 ConfirmGate.Mode	method	func() ApprovalMode
 ConfirmGate.Reset	method unstable	func()
-ConfirmGate.Revoke	method	func(toolName string)
+ConfirmGate.Revoke	method	func(string)
 ConfirmGate.Rules	method unstable	func() []PermissionRule
-ConfirmGate.SetClassifier	method unstable	func(c Classifier, mode ClassifierMode)
-ConfirmGate.SetConfirmer	method	func(c Confirmer)
-ConfirmGate.SetMode	method	func(m ApprovalMode)
-ConfirmGate.SetPersist	method	func(fn func(toolName, argsPattern string))
-ConfirmGate.SetRules	method unstable	func(rules []PermissionRule)
-ConfirmGate.SetScopeDeriver	method	func(fn func(toolName string, args json.RawMessage) []GrantScope)
-ConfirmGate.SetUnattended	method	func(fn func() bool)
+ConfirmGate.SetClassifier	method unstable	func(Classifier, ClassifierMode)
+ConfirmGate.SetConfirmer	method	func(Confirmer)
+ConfirmGate.SetMode	method	func(ApprovalMode)
+ConfirmGate.SetPersist	method	func(func(string, string))
+ConfirmGate.SetRules	method unstable	func([]PermissionRule)
+ConfirmGate.SetScopeDeriver	method	func(func(string, json.RawMessage) []GrantScope)
+ConfirmGate.SetUnattended	method	func(func() bool)
 ConfirmRequest	type	struct
 ConfirmRequest.CallID	field	string
 ConfirmRequest.Preview	field	string
 ConfirmRequest.Scopes	field	[]GrantScope
 ConfirmRequest.Tool	field	string
 Confirmer	type	interface
-Confirmer.Confirm	method	func(ctx context.Context, toolName string, preview string) ConfirmDecision
+Confirmer.Confirm	method	func(context.Context, string, string) ConfirmDecision
 ConfirmerWithCall	type	interface
-ConfirmerWithCall.ConfirmWithCall	method	func(ctx context.Context, toolName, preview, callID string) ConfirmDecision
+ConfirmerWithCall.ConfirmWithCall	method	func(context.Context, string, string, string) ConfirmDecision
 ConfirmerWithRequest	type	interface
-ConfirmerWithRequest.ConfirmWithRequest	method	func(ctx context.Context, req ConfirmRequest) ConfirmDecision
+ConfirmerWithRequest.ConfirmWithRequest	method	func(context.Context, ConfirmRequest) ConfirmDecision
 GrantScope	type	struct
 GrantScope.Display	field	string
 GrantScope.Pattern	field	string
-IsReadOnlyAuthority	func unstable	func(a string) bool
+IsReadOnlyAuthority	func unstable	func(string) bool
 MaxPreviewLimit	const	untyped int
-NewConfirmGate	func	func(inner Confirmer) *ConfirmGate
-NewPolicyGate	func unstable	func(policy *PermissionPolicy, inner Confirmer) *ConfirmGate
-ParseApprovalMode	func	func(s string) (ApprovalMode, error)
-ParseClassifierMode	func	func(s string) (ClassifierMode, error)
+NewConfirmGate	func	func(Confirmer) *ConfirmGate
+NewPolicyGate	func unstable	func(*PermissionPolicy, Confirmer) *ConfirmGate
+ParseApprovalMode	func	func(string) (ApprovalMode, error)
+ParseClassifierMode	func	func(string) (ClassifierMode, error)
 PermissionPolicy	type unstable	struct
-PermissionPolicy.AskKeeps	field unstable	func(toolName string, args json.RawMessage) bool
+PermissionPolicy.AskKeeps	field unstable	func(string, json.RawMessage) bool
 PermissionPolicy.Builtin	field unstable	map[string]bool
-PermissionPolicy.DecomposeCommand	field unstable	func(toolName string, args json.RawMessage) []json.RawMessage
+PermissionPolicy.DecomposeCommand	field unstable	func(string, json.RawMessage) []json.RawMessage
 PermissionPolicy.EditTools	field unstable	map[string]bool
-PermissionPolicy.Evaluate	method unstable	func(toolName string, args json.RawMessage) (PolicyVerdict, string)
+PermissionPolicy.Evaluate	method unstable	func(string, json.RawMessage) (PolicyVerdict, string)
 PermissionPolicy.Interactive	field unstable	map[string]bool
 PermissionPolicy.Mode	field unstable	ApprovalMode
 PermissionPolicy.Personal	field unstable	map[string]bool
@@ -101,7 +101,7 @@ RuleAllow	const unstable	RuleDecision
 RuleAsk	const unstable	RuleDecision
 RuleDecision	type unstable	string
 RuleDeny	const unstable	RuleDecision
-ToolPreview	func	func(t core.Tool, args json.RawMessage, maxLen int) string
+ToolPreview	func	func(core.Tool, json.RawMessage, int) string
 VerdictAllow	const unstable	PolicyVerdict
 VerdictAsk	const unstable	PolicyVerdict
 VerdictDeny	const unstable	PolicyVerdict

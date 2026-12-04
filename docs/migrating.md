@@ -73,6 +73,16 @@ The release cut runs it too, and refuses a stable break without a note.
 
 ## Unreleased
 
+No notes yet.
+
+### Unstable changes (no promise)
+
+No notes yet.
+
+## v0.144.0
+
+Since v0.143.0: no stable break, and 0 unstable break(s).
+
 ### A compaction result no longer compares with `==`
 
 `core.CompactResult` gained the field `Spend`, a slice of what the compaction
@@ -107,10 +117,6 @@ resumed agent then shows all of its earlier spend as `unrecorded` in
 
 The suite is a test and not a signature, so this note has no `Covers:`
 paragraph.
-
-### Unstable changes (no promise)
-
-No notes yet.
 
 ## v0.142.0
 

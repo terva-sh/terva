@@ -24,9 +24,10 @@ builds:
   # the ACP editor run mode (-tags terva_acp), the `terva desktop` native
   # window, plus the telegram connector (linked by default). It is what the
   # install one-liner pulls. `terva-min` is the LEAN build (-tags
-  # terva_no_telegram): no chat connectors linked, no desktop, and ACP left
-  # as its no-op stub. Both archives unpack the same `terva` command; pick
-  # the one whose footprint you want.
+  # terva_no_telegram,terva_no_discord,terva_no_mcp_http): no chat connectors
+  # or remote-MCP HTTP transport linked, no desktop, and ACP left as its no-op
+  # stub. Both archives unpack the same `terva` command; pick the one whose
+  # footprint you want.
   #
   # ⚠️ The desktop stack (tuohi over purego) makes the full Linux binary
   # name the glibc loader as its ELF interpreter, so it does not start on a
@@ -84,9 +85,12 @@ builds:
         goarch: arm64
     flags:
       - -trimpath
-    # Lean build: drop the telegram connector. ACP stays the no-tag stub.
+    # Lean build: drop every chat connector and the remote-MCP HTTP transport
+    # (stdio MCP still works). ACP stays the no-tag stub.
     tags:
       - terva_no_telegram
+      - terva_no_discord
+      - terva_no_mcp_http
     ldflags:
       - -s -w
       - -X main.version={{.Version}}

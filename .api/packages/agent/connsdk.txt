@@ -22,8 +22,8 @@ AskOption.Label	field	string
 AskOption.Recommended	field	bool
 AskOption.Style	field	string
 Asker	type	interface
-Asker.Ask	method	func(ctx context.Context, a Ask, deliver func(Answer)) (messageID string, err error)
-Asker.CloseAsk	method	func(ctx context.Context, askID, outcome string) error
+Asker.Ask	method	func(context.Context, Ask, func(Answer)) (string, error)
+Asker.CloseAsk	method	func(context.Context, string, string) error
 Attachment	type	struct
 Attachment.Caption	field	string
 Attachment.Duration	field	time.Duration
@@ -46,12 +46,12 @@ ChatEventSink.Deleted	field	func(MessageDeleted)
 ChatEventSink.Edited	field	func(MessageEdited)
 ChatEventSink.Reaction	field	func(Reaction)
 ChatEventSource	type	interface
-ChatEventSource.ReceiveChatEvents	method	func(ctx context.Context, sink ChatEventSink) error
+ChatEventSource.ReceiveChatEvents	method	func(context.Context, ChatEventSink) error
 Config	type	struct
 Config.Capabilities	field	Capabilities
 Config.Configured	field	func() bool
 Config.Name	field	string
-Config.NewTransport	field	func(s Session) (Transport, error)
+Config.NewTransport	field	func(Session) (Transport, error)
 Config.ProtocolMin	field	int
 Config.Reset	field	func() error
 Config.Secrets	field	*SealedState
@@ -68,7 +68,7 @@ Entity.UserID	field	string
 Identity	type	struct
 Identity.ID	field	string
 Identity.Username	field	string
-Main	func	func(cfg Config)
+Main	func	func(Config)
 Membership	type	struct
 Membership.ByUserID	field	string
 Membership.ByUsername	field	string
@@ -78,7 +78,7 @@ Membership.ChatKind	field	string
 Membership.ChatTitle	field	string
 Membership.ScopeID	field	string
 MembershipSource	type	interface
-MembershipSource.ReceiveMembership	method	func(ctx context.Context, deliver func(Membership)) error
+MembershipSource.ReceiveMembership	method	func(context.Context, func(Membership)) error
 Message	type	struct
 Message.Attachments	field	[]Attachment
 Message.ChatID	field	string
@@ -98,7 +98,7 @@ MessageDeleted	type	struct
 MessageDeleted.ChatID	field	string
 MessageDeleted.ID	field	string
 MessageDeleter	type	interface
-MessageDeleter.DeleteMessage	method	func(ctx context.Context, chatID, messageID string) error
+MessageDeleter.DeleteMessage	method	func(context.Context, string, string) error
 MessageEdited	type	struct
 MessageEdited.ChatID	field	string
 MessageEdited.Entities	field	[]Entity
@@ -106,11 +106,11 @@ MessageEdited.ID	field	string
 MessageEdited.TS	field	int64
 MessageEdited.Text	field	string
 MessageEditor	type	interface
-MessageEditor.EditMessage	method	func(ctx context.Context, chatID, messageID, text string) error
+MessageEditor.EditMessage	method	func(context.Context, string, string, string) error
 MessageIDSender	type	interface
-MessageIDSender.SendWithID	method	func(ctx context.Context, out Outgoing) (messageID string, err error)
+MessageIDSender.SendWithID	method	func(context.Context, Outgoing) (string, error)
 MessageReactor	type	interface
-MessageReactor.React	method	func(ctx context.Context, chatID, messageID, key string, remove bool) error
+MessageReactor.React	method	func(context.Context, string, string, string, bool) error
 Outgoing	type	struct
 Outgoing.ChatID	field	string
 Outgoing.ReplyTo	field	string
@@ -133,29 +133,29 @@ SealedState.Path	method	func() string
 SealedState.Paths	field	[]string
 SealedState.Recipient	method	func() (string, error)
 SealedState.RelPath	method	func() string
-SealedState.Save	method	func(doc []byte) error
-Serve	func	func(cfg Config, in io.Reader, out io.Writer, errlog io.Writer) error
+SealedState.Save	method	func([]byte) error
+Serve	func	func(Config, io.Reader, io.Writer, io.Writer) error
 Session	type	struct
 Session.DataDir	field	string
 Session.HostFeatures	field	[]string
 Session.Protocol	field	int
-Session.Warn	method	func(message string)
+Session.Warn	method	func(string)
 Session.ZotVersion	field	string
 Speaker	type	struct
 Speaker.AvatarPath	field	string
 Speaker.Key	field	string
 Speaker.Name	field	string
 SpeakerSender	type	interface
-SpeakerSender.SendAsSpeaker	method	func(ctx context.Context, out Outgoing) (messageID string, err error)
-StateDir	func	func(name string) string
+SpeakerSender.SendAsSpeaker	method	func(context.Context, Outgoing) (string, error)
+StateDir	func	func(string) string
 Threader	type	interface
-Threader.StartThread	method	func(ctx context.Context, chatID, fromMessageID, name string) (threadChatID string, err error)
+Threader.StartThread	method	func(context.Context, string, string, string) (string, error)
 Transport	type	interface
-Transport.Connect	method	func(ctx context.Context) (Identity, error)
-Transport.Receive	method	func(ctx context.Context, deliver func(Message)) error
-Transport.Send	method	func(ctx context.Context, out Outgoing) error
-Transport.SendFile	method	func(ctx context.Context, chatID, path, caption string) error
-Transport.SendImage	method	func(ctx context.Context, chatID, path, caption string) error
-Transport.Typing	method	func(ctx context.Context, chatID string) error
+Transport.Connect	method	func(context.Context) (Identity, error)
+Transport.Receive	method	func(context.Context, func(Message)) error
+Transport.Send	method	func(context.Context, Outgoing) error
+Transport.SendFile	method	func(context.Context, string, string, string) error
+Transport.SendImage	method	func(context.Context, string, string, string) error
+Transport.Typing	method	func(context.Context, string) error
 TypingStopper	type	interface
-TypingStopper.StopTyping	method	func(ctx context.Context, chatID string) error
+TypingStopper.StopTyping	method	func(context.Context, string) error

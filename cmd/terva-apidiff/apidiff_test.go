@@ -216,6 +216,76 @@ func New() *Config { return nil }
 	}
 }
 
+// Parameter and result names are no part of a function's type, so naming or
+// renaming them changes no signature. A type or an arity change still does
+// (TKT-01M8TJDFZP: v0.143.0 reported ReadTool.Execute as changed when it only
+// gained named results).
+func TestAPIDiffIgnoresParameterAndResultNames(t *testing.T) {
+	base := map[string]string{"a.go": `package sample
+
+type T struct {
+	F func(x int) error
+}
+
+type Store interface {
+	Get(k string) string
+}
+
+type H func(a int)
+
+func A(raw []byte, n int) (int, error) { return 0, nil }
+func B(a, b int)                       {}
+func (T) M(s string) (out string)      { return "" }
+func W(fn func(v int) bool)            {}
+
+func C(a int) (int, error) { return 0, nil }
+func D(a, b int)           {}
+func E() (n int)           { return 0 }
+`}
+	head := map[string]string{"a.go": `package sample
+
+type T struct {
+	F func(int) (err error)
+}
+
+type Store interface {
+	Get(key string) (v string)
+}
+
+type H func(b int)
+
+func A(b []byte, count int) (res int, err error) { return 0, nil }
+func B(x int, y int)                             {}
+func (T) M(string) string                        { return "" }
+func W(f func(int) bool)                         {}
+
+func C(a int64) (int, error) { return 0, nil }
+func D(a int)                {}
+func E() (n int64)           { return 0 }
+`}
+	report, err := comparePkg(apiFixture(t, base, head), "packages/sample", "base", "head")
+	if err != nil {
+		t.Fatalf("compare: %v", err)
+	}
+	changed := map[string]change{}
+	for _, c := range report.Changed {
+		changed[c.Symbol.Name] = c
+	}
+	for _, name := range []string{"T.F", "Store.Get", "H", "A", "B", "T.M", "W"} {
+		if c, ok := changed[name]; ok {
+			t.Errorf("%s only renamed its parameters or results, but reported as changed: %s -> %s", name, c.Was, c.Symbol.Sig)
+		}
+	}
+	for _, name := range []string{"C", "D", "E"} {
+		if _, ok := changed[name]; !ok {
+			t.Errorf("%s changed a parameter or result type, but was not reported as changed", name)
+		}
+	}
+	if len(report.Changed) != 3 {
+		t.Errorf("changed = %d, want 3 (C, D, E)", len(report.Changed))
+	}
+}
+
 // THE ONE THAT MATTERS. Every hand-rolled version of this check has at some
 // point reported "no removals" while looking at nothing at all — a mis-split
 // path list, a moved package, a ref resolving to an empty tree. A clean report

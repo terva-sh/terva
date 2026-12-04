@@ -7,6 +7,7 @@ import { TeamRoutines } from './TeamRoutines'
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 const next = new Date()
@@ -107,7 +108,8 @@ describe('the routines of a team', () => {
 
   it('asks before it deletes a routine, and deletes nothing on a no', () => {
     const onSet = vi.fn()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = vi.fn().mockReturnValue(false)
+    vi.stubGlobal('confirm', confirm)
     render(<TeamRoutines routines={{ on: true, max: 4, routines: [task] }} onSet={onSet} />)
     fireEvent.click(screen.getByLabelText('Delete the routine of helm'))
     expect(confirm).toHaveBeenCalledTimes(1)
@@ -178,7 +180,7 @@ describe('the routines of a team', () => {
 
   it('names a record that does not read, and offers only its delete', () => {
     const onSet = vi.fn()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
     const damaged = { id: '01C', problem: 'the record of the routine does not read; delete it to clear it' } as TalkootRoutine
     render(<TeamRoutines routines={{ on: true, max: 4, routines: [damaged] }} onSet={onSet} />)
     expect(screen.getByText('the record of the routine does not read; delete it to clear it')).toBeTruthy()

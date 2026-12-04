@@ -144,6 +144,17 @@ func gatesIn(body *ast.BlockStmt) []*gate {
 				if m, ok := managerArg(a, "ExtensionFilters", 1); ok {
 					filters[m] = true
 				}
+				// append(build.ExtensionFilters(…, m), more…)... carries the
+				// filters with the host's own options.
+				if id, ok := a.Fun.(*ast.Ident); ok && id.Name == "append" {
+					for _, inner := range a.Args {
+						if c, ok := inner.(*ast.CallExpr); ok {
+							if m, ok := managerArg(c, "ExtensionFilters", 1); ok {
+								filters[m] = true
+							}
+						}
+					}
+				}
 			case *ast.Ident:
 				if g := bound[a.Name]; g != nil {
 					received = append(received, g)

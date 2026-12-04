@@ -11,6 +11,20 @@ its changes are listed here and nowhere else.
 Versions before v0.104.0 predate this release flow and are not
 itemised; v0.104.0 is the first curated release.
 
+## [v0.143.0](https://github.com/terva-sh/terva/releases/tag/v0.143.0) — 2026-12-01
+
+### Features
+
+- cli: terva session inspect and terva session export
+- read: mark text from an outside source
+- swarm: change a running agent's model, also from /swarm
+- talkoot: the operating system confines a watcher's command
+- tools: session_inspect shows a sub-agent's lifecycle events
+
+### Fixes
+
+- swarm: sub-agents report, idle and book spend correctly
+
 ## [v0.142.3](https://github.com/terva-sh/terva/releases/tag/v0.142.3) — 2026-11-28
 
 ### Features

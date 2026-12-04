@@ -85,31 +85,47 @@ jobs:
         # commit with `go run ./cmd/terva-i18n-lint`.
         run: go run ./cmd/terva-i18n-lint -check
 
+      - name: ctrlproto codegen gate
+        # Generated ctrlproto TypeScript wire types, canonical slash metadata,
+        # and ctrlclient optional-controller forwarders must match Go sources.
+        # Regenerate + commit with `go run ./cmd/terva-ctrlproto-gen`.
+        run: go run ./cmd/terva-ctrlproto-gen -check
+
       - name: go test
         run: go test -race ./...
 
-      - name: connector tag-matrix build (no chat connectors)
-        # The lean build must always compile; it proves no stray import
-        # links a tagged-out connector back in.
-        run: go build -tags terva_no_telegram,terva_no_discord ./...
+      - name: connector tag-matrix build (no chat connectors, no remote-MCP HTTP)
+        # The lean build must always compile and vet; it proves no stray import
+        # links a tagged-out connector or remote-MCP HTTP transport back in.
+        run: |
+          go build -tags terva_no_telegram,terva_no_discord,terva_no_mcp_http ./...
+          go vet -tags terva_no_telegram,terva_no_discord,terva_no_mcp_http ./...
 
       - name: acp run mode (tagged build/vet/test)
-        # The ACP editor↔agent run mode lives behind -tags terva_acp; the
-        # default build only compiles the no-tag stub, so build + vet +
-        # test the real package or it regresses unnoticed.
+        # packages/agent/acp itself is untagged and runs in `go test -race ./...`;
+        # -tags terva_acp gates the linker registration seam in packages/agent.
         run: |
           go build -tags terva_acp ./...
-          go vet -tags terva_acp ./packages/agent/...
-          go test -tags terva_acp -race ./packages/agent/acp/... ./packages/agent/
+          go vet -tags terva_acp ./packages/agent/
+          go test -tags terva_acp -race -run '^TestACP' ./packages/agent/
 
       - name: web control panel (tagged build/vet/test)
-        # The browser control panel lives behind -tags terva_web (the WS
-        # ctrlproto carrier + the embedded client dist). No Node needed —
-        # the committed client dist is embedded via go:embed.
+        # packages/agent/web itself is untagged and runs in `go test -race ./...`;
+        # -tags terva_web gates the linker registration seam in packages/agent.
         run: |
           go build -tags terva_web ./...
-          go vet -tags terva_web ./packages/agent/web/
-          go test -tags terva_web -race ./packages/agent/web/ ./packages/agent/
+          go vet -tags terva_web ./packages/agent/
+          go test -tags terva_web -race -run '^TestWebMode' ./packages/agent/
+
+      - name: scripting (tagged build/vet/test)
+        # code_execution and code_execution_mutating live behind
+        # -tags terva_scripting; the default build only compiles the off-stubs.
+        # Mirrors `just ci-scripting`.
+        run: |
+          go build -tags terva_scripting ./...
+          go vet -tags terva_scripting ./packages/agent/tools/ ./packages/agent/build/ ./packages/agent/workspace/
+          go test -tags terva_scripting -race -run 'CodeExecution|Script|MutatingTool|Disclosure|TestTervasCompactionTextIsUnchanged|TestTheWireRequestIsUnchangedByteForByte' ./packages/agent/tools/ ./packages/agent/build/
+          go test -tags terva_scripting -race -run 'ToolChannel|RebuildTools' ./packages/agent/workspace/
 
       - name: terva_pprof build guard
         # The profiling endpoint (cmd/terva/pprof.go) only compiles under
@@ -139,3 +155,6 @@ jobs:
 
       - name: vitest
         run: npm --prefix packages/agent/web/client test
+
+      - name: typecheck
+        run: npm --prefix packages/agent/web/client run typecheck

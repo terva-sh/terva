@@ -135,7 +135,7 @@ func G(o interface {
 	}
 	for name, want := range map[string]string{
 		"T.F": "struct { A int }",
-		"G":   "func(o interface { M() })",
+		"G":   "func(interface { M() })",
 	} {
 		if got := syms[name].Sig; got != want {
 			t.Errorf("%s: sig %q, want %q", name, got, want)
@@ -158,6 +158,30 @@ func TestRenderPutsTheCommentsBack(t *testing.T) {
 	field := typ.(*ast.StructType).Fields.List[0]
 	if !marked(field.Doc) || field.Comment == nil {
 		t.Errorf("render lost the field's comments: doc %v, comment %v", field.Doc, field.Comment)
+	}
+}
+
+// render prints a function type without its parameter and result names, and
+// leaves the names in the tree for anything that reads it later.
+func TestRenderPutsTheParameterNamesBack(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "a.go", "package p\n\nfunc F[K comparable](a, b K, fn func(v int) bool) (res []K, err error) { return nil, nil }\n", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := file.Decls[0].(*ast.FuncDecl).Type
+	if got, want := render(fset, fn), "func[K comparable](K, K, func(int) bool) ([]K, error)"; got != want {
+		t.Errorf("render = %q, want %q", got, want)
+	}
+	var got []string
+	ast.Inspect(fn, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			got = append(got, id.Name)
+		}
+		return true
+	})
+	if want := "K comparable a b K fn v int bool res K err error"; strings.Join(got, " ") != want {
+		t.Errorf("render left the tree as %q, want %q", strings.Join(got, " "), want)
 	}
 }
 
@@ -242,8 +266,8 @@ func TestSinceCountsEachSymbolInItsClassAtTheRef(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"packages/sample (stable): 1 removed, 3 changed, 1 added (4 symbols, 3 marked unstable, 2 at base; 2 of the breaks to marked symbols)",
-		"~ Solid: func(a int) -> func(a string)",
-		"~ Marked: func(a int) -> func(a string)",
+		"~ Solid: func(int) -> func(string)",
+		"~ Marked: func(int) -> func(string)",
 		"stable: 1 package(s), 2 break(s) (0 removed, 2 changed), 0 added",
 		"unstable: 1 package(s), 2 break(s) (1 removed, 1 changed), 1 added",
 		"marked unstable in the stable packages: 3 symbol(s), 2 at base",

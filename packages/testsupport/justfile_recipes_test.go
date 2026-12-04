@@ -5,14 +5,8 @@ import (
 	"testing"
 )
 
-// Reading the justfile, for the gates in this package that assert a recipe
-// still runs the command it exists to run.
-//
-// These two live in their own file because more than one gate needs them and
-// the release EXCLUDES list drops some of those gates. A helper declared beside
-// an excluded gate takes every surviving gate in the package down with it, at
-// compile time. TestSurvivingFilesDoNotUseExcludedSymbols is what catches that,
-// and it caught this.
+// Reading the justfile, for the shipped gates in this package that assert a
+// recipe still runs the command it exists to run.
 
 // recipeBlock returns the COMMANDS of one justfile recipe, by name, with every
 // comment line dropped.

@@ -14,6 +14,9 @@ package modes
 // the arming: that comes from a wire event every time.
 
 import (
+	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,15 +35,121 @@ func nextStepHarness(t *testing.T, line string) (*harness, *fakeCarrier) {
 	fc.stream = make(chan ctrlproto.Event, 16)
 	fc.nextSteps = make(chan struct{}, 4)
 	fc.nextStepLine = line
+	clock := newStepClock()
 	h := startInteractive(t, func(cfg *InteractiveConfig) {
 		cfg.Ready = true
 		cfg.Carrier = fc
 		cfg.CarrierSession = "s1"
 	})
+	h.clock = clock
 	h.i.mu.Lock()
 	h.i.nextStepEnabled = true
 	h.i.mu.Unlock()
+	clock.mark("booted")
 	return h, fc
+}
+
+// These tests failed once in CI with only "timeout waiting for the offer to be
+// asked for", 10.36s into a test whose waits are 5s each. That line cannot say
+// which of the trigger's conditions held the ask back, or which earlier step
+// used the other five seconds, and the failure did not reproduce locally in
+// more than 300 runs under load. So a timeout now prints both: the step clock
+// below, and the trigger state in nextStepState.
+
+// stepClock records when each step of a next-step test finished.
+type stepClock struct {
+	mu    sync.Mutex
+	start time.Time
+	last  time.Time
+	steps []string
+}
+
+func newStepClock() *stepClock {
+	now := time.Now()
+	return &stepClock{start: now, last: now}
+}
+
+// mark records that step finished now. A nil clock records nothing, so the
+// helpers stay usable on a harness that nextStepHarness did not build.
+func (c *stepClock) mark(step string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	c.steps = append(c.steps, fmt.Sprintf("  %-48s took %-8v at %v",
+		step, now.Sub(c.last).Round(time.Millisecond), now.Sub(c.start).Round(time.Millisecond)))
+	c.last = now
+}
+
+func (c *stepClock) String() string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return "steps:\n" + strings.Join(c.steps, "\n") + "\n"
+}
+
+// nextStepState prints every input of nextStepReady and nextStepOfferable, so
+// a missing ask names the condition that refused it.
+//
+// The composer and the overlay are main-loop-only state, so they are read
+// through runOnMain with a bound. A main loop that does not answer is itself
+// the finding: the ask rides the animation tick, and a blocked loop fires no
+// tick.
+func nextStepState(h *harness) string {
+	i := h.i
+	now := time.Now()
+	i.mu.Lock()
+	on, armed, last := i.nextStepEnabled, i.nextStepArmedAt, i.lastInputAt
+	inFlight, bad, shell := i.nextStepInFlight, i.nextStepTurnBad, i.shellRunning
+	i.mu.Unlock()
+	age := func(t time.Time) string {
+		if t.IsZero() {
+			return "none"
+		}
+		return now.Sub(t).Round(time.Millisecond).String() + " ago"
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "trigger state (an ask needs enabled, an arm and a last input both older than %v, "+
+		"no ask in flight, no turn or shell running, an empty composer, and no overlay):\n", nextStepIdle)
+	fmt.Fprintf(&b, "  enabled=%v arm=%s lastInput=%s inFlight=%v turnBad=%v busy=%v shell=%v\n",
+		on, age(armed), age(last), inFlight, bad, i.turns.Busy(), shell)
+
+	type mainView struct {
+		empty   bool
+		ghost   string
+		overlay bool
+	}
+	got := make(chan mainView, 1) // buffered: a late answer must not block the loop
+	asked := time.Now()
+	i.runOnMain(func() {
+		got <- mainView{empty: i.ed.IsEmpty(), ghost: i.ed.Ghost(), overlay: i.activeOverlay() != nil}
+	})
+	select {
+	case v := <-got:
+		fmt.Fprintf(&b, "  main loop answered in %v: composerEmpty=%v ghost=%q overlay=%v\n",
+			time.Since(asked).Round(time.Millisecond), v.empty, v.ghost, v.overlay)
+	case <-time.After(time.Second):
+		b.WriteString("  main loop did not answer within 1s: it is blocked, so no tick can fire the ask\n")
+	}
+	return b.String()
+}
+
+// recvAsk waits for the daemon to be asked for a suggestion. On a timeout it
+// prints the trigger state and the step clock.
+func recvAsk(t *testing.T, h *harness, fc *fakeCarrier, what string) {
+	t.Helper()
+	select {
+	case <-fc.nextSteps:
+		h.clock.mark("asked: " + what)
+	case <-time.After(recvTimeout):
+		h.clock.mark("gave up: " + what)
+		t.Fatalf("timeout waiting for %s\n%s%s", what, nextStepState(h), h.clock)
+	}
 }
 
 // replyLanded plays a finished assistant turn and waits for the trigger to arm
@@ -54,6 +163,7 @@ func replyLanded(t *testing.T, h *harness, fc *fakeCarrier) {
 		defer h.i.mu.Unlock()
 		return !h.i.nextStepArmedAt.IsZero()
 	})
+	h.clock.mark("reply armed an offer")
 }
 
 // ageArm back-dates a standing arm so the next tick sees the window elapsed.
@@ -79,6 +189,7 @@ func ageInput(h *harness) {
 func goQuiet(h *harness) {
 	ageArm(h)
 	ageInput(h)
+	h.clock.mark("went quiet")
 }
 
 // composer reads the editor, which is MAIN-LOOP-ONLY state. Reading it from
@@ -134,7 +245,7 @@ func TestAnIdleUserIsOfferedANextStep(t *testing.T) {
 	replyLanded(t, h, fc)
 	goQuiet(h)
 
-	recv(t, fc.nextSteps, "the daemon to be asked")
+	recvAsk(t, h, fc, "the daemon to be asked")
 	h.waitText("run the tests")
 
 	// Offered, not typed: nothing has been sent and the composer is still empty
@@ -155,7 +266,7 @@ func TestTheOfferIsMadeOncePerReply(t *testing.T) {
 	h, fc := nextStepHarness(t, "run the tests")
 	replyLanded(t, h, fc)
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the first ask")
+	recvAsk(t, h, fc, "the first ask")
 
 	// Still idle, still empty, still quiet — and no second ask.
 	goQuiet(h)
@@ -168,7 +279,7 @@ func TestTheOfferIsMadeOncePerReply(t *testing.T) {
 	<-clearGhost
 	replyLanded(t, h, fc)
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the ask for the second reply")
+	recvAsk(t, h, fc, "the ask for the second reply")
 }
 
 // Silence is measured from the keyboard too: a user typing and deleting is
@@ -188,7 +299,7 @@ func TestTypingRestartsTheSilence(t *testing.T) {
 	// The must-still-succeed half: with the keystroke aged out, it fires. Without
 	// this the test above would pass on a trigger that never fires at all.
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the ask once the typing aged out")
+	recvAsk(t, h, fc, "the ask once the typing aged out")
 }
 
 // A cancelled turn is not an invitation. Esc means the user wanted it to stop,
@@ -205,7 +316,7 @@ func TestACancelledTurnOffersNothing(t *testing.T) {
 	fc.stream <- conv(core.WireEvent{Type: "turn_start"})
 	replyLanded(t, h, fc)
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the ask after a clean turn following a cancel")
+	recvAsk(t, h, fc, "the ask after a clean turn following a cancel")
 }
 
 // A failed turn has no reply to build on, and the trailing "done" must not arm
@@ -220,7 +331,7 @@ func TestAFailedTurnOffersNothing(t *testing.T) {
 	fc.stream <- conv(core.WireEvent{Type: "turn_start"})
 	replyLanded(t, h, fc)
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the ask after a clean turn following a failure")
+	recvAsk(t, h, fc, "the ask after a clean turn following a failure")
 }
 
 // A half-written message is the user's, and outranks anything terva might
@@ -239,7 +350,7 @@ func TestADraftInTheComposerOffersNothing(t *testing.T) {
 	}
 	h.waitScreen("the composer to empty", func(*tuitest.Screen) bool { return composer(h).empty })
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the ask once the draft was cleared")
+	recvAsk(t, h, fc, "the ask once the draft was cleared")
 }
 
 // A dialog owns the bottom of the screen; the composer underneath is not what
@@ -255,7 +366,7 @@ func TestAnOpenDialogOffersNothing(t *testing.T) {
 	h.term.Type("\x1b")
 	h.waitGone("── sessions")
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the ask once the dialog closed")
+	recvAsk(t, h, fc, "the ask once the dialog closed")
 }
 
 // A `!` command running in this process means the user is mid-errand, and the
@@ -280,7 +391,7 @@ func TestAShellEscapeInFlightOffersNothing(t *testing.T) {
 	h.i.shellRunning = false
 	h.i.mu.Unlock()
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the ask once the command finished")
+	recvAsk(t, h, fc, "the ask once the command finished")
 }
 
 // A completion takes real time, and the user may start writing while it runs.
@@ -300,7 +411,7 @@ func TestAnAnswerThatArrivesTooLateIsDropped(t *testing.T) {
 
 	replyLanded(t, h, fc)
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the ask to go out")
+	recvAsk(t, h, fc, "the ask to go out")
 
 	// The user starts writing while the completion is still in flight.
 	h.term.Type("my own words")
@@ -374,7 +485,7 @@ func TestTheSettingSwitchesTheTriggerOn(t *testing.T) {
 
 	replyLanded(t, h, fc)
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the ask, with the feature switched on by the setting alone")
+	recvAsk(t, h, fc, "the ask, with the feature switched on by the setting alone")
 }
 
 // A withdrawn prompt is the user's own words taken out from under them, and it
@@ -385,10 +496,11 @@ func TestAWithdrawnPromptBeatsAStandingOffer(t *testing.T) {
 	// Send something, so there is a prompt this client can have withdrawn.
 	h.term.Type("my real message\r")
 	recv(t, fc.prompts, "the dispatched prompt")
+	h.clock.mark("prompt dispatched")
 
 	replyLanded(t, h, fc)
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the offer to be asked for")
+	recvAsk(t, h, fc, "the offer to be asked for")
 	h.waitText("run the tests")
 
 	fc.stream <- conv(core.WireEvent{Type: "user_message_withdrawn", Text: "my real message"})
@@ -412,7 +524,7 @@ func TestRecallingAStashedDraftBeatsAStandingOffer(t *testing.T) {
 
 	replyLanded(t, h, fc)
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the offer to be asked for")
+	recvAsk(t, h, fc, "the offer to be asked for")
 	h.waitText("run the tests")
 
 	h.term.Type("\x13") // ctrl+s again: take it back
@@ -431,7 +543,7 @@ func TestTabTakesTheOfferAndEnterSendsIt(t *testing.T) {
 	h, fc := nextStepHarness(t, "run the tests")
 	replyLanded(t, h, fc)
 	goQuiet(h)
-	recv(t, fc.nextSteps, "the daemon to be asked")
+	recvAsk(t, h, fc, "the daemon to be asked")
 	h.waitText("run the tests")
 
 	h.term.Type("\t")

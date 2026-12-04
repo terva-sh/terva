@@ -126,8 +126,8 @@ func TestSwarmAgentArgsEmptyTaskOmitsPositional(t *testing.T) {
 //     or loosening this pair is changing what a trusted project's code can do
 //     unattended at yolo; docs/architecture/06-extensibility.md §1.5 is the
 //     matrix that states the whole picture, and
-//     docs/proposals/multiplexed-extension-access.md the open proposal to
-//     change the extension half.
+//     docs/proposals/shared-extension-host.md the open proposal that
+//     changes both halves.
 //
 // The other terva-child argv builder (worker/terva.go) deliberately DOES
 // forward --approval — a supervised foreign worker keeps the caller's posture

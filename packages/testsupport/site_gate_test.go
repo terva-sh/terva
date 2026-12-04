@@ -51,8 +51,100 @@ func TestSitePageFacts(t *testing.T) {
 		t.Fatalf("%s carries no data-fact spans; every checkable claim on the page should be marked", sitePage)
 	}
 
-	// Each check returns "" when the fact holds, or the correction.
-	checks := map[string]func(text string) string{
+	checks := siteFactChecks(t, root, src)
+
+	names := make([]string, 0, len(facts))
+	for n := range facts {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		check, ok := checks[name]
+		if !ok {
+			t.Errorf("%s: data-fact=%q has no check in this test; add one or unmark it", sitePage, name)
+			continue
+		}
+		if msg := check(facts[name]); msg != "" {
+			t.Errorf("%s: data-fact=%q says %q, but %s", sitePage, name, facts[name], msg)
+		}
+	}
+	for name := range checks {
+		if _, ok := facts[name]; !ok {
+			t.Errorf("%s: no data-fact=%q span; the page must mark that claim so it is checked", sitePage, name)
+		}
+	}
+}
+
+// siteHeadlineDocs are the pages the docs list must always carry a row for:
+// the subsystems the page sells in sections of their own.
+var siteHeadlineDocs = []string{"talkoot", "always-on", "web", "serve", "fleet"}
+
+// siteFactChecks returns one check per data-fact name. Each check returns ""
+// when the fact holds, or the correction. src is the page, for a check whose
+// claim is a whole element rather than a line of text. Every check reads the
+// tree as text: this package must not import a terva package.
+func siteFactChecks(t *testing.T, root, src string) map[string]func(text string) string {
+	return map[string]func(text string) string{
+		// The from-source command. `make build` stayed on the page months after
+		// the Makefile was removed (TKT-01M8T5FY77).
+		"build-command": func(text string) string {
+			f := strings.Fields(text)
+			if len(f) != 2 || f[0] != "just" {
+				return "the tree builds with a just recipe"
+			}
+			jf, err := os.ReadFile(filepath.Join(root, "justfile"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(f[1]) + `( [^:]*)?:`).Match(jf) {
+				return "the justfile declares no recipe " + f[1]
+			}
+			readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(readme), text) {
+				return "README.md does not give the same command"
+			}
+			return ""
+		},
+		// The build the page calls static. The desktop stack makes the full
+		// Linux build name the glibc loader, so a static build compiles no
+		// terva_desktop and sets no ELF interpreter.
+		"static-build": func(text string) string {
+			b, ok := goreleaserBuilds(t, root)[text]
+			if !ok {
+				return ".goreleaser.yaml has no build with that id"
+			}
+			for _, tag := range b.Tags {
+				if tag == "terva_desktop" {
+					return "that build compiles in terva_desktop, which links the glibc loader on Linux"
+				}
+			}
+			for _, f := range b.Ldflags {
+				if strings.Contains(f, "-I ") {
+					return "that build sets an ELF interpreter in its ldflags"
+				}
+			}
+			return ""
+		},
+		// The docs list is a whole <ul>, so this reads the element from src.
+		"docs-list": func(string) string {
+			m := regexp.MustCompile(`(?s)<ul[^>]*\sdata-fact="docs-list"[^>]*>(.*?)</ul>`).FindStringSubmatch(src)
+			if m == nil {
+				return `no <ul data-fact="docs-list"> element`
+			}
+			var missing []string
+			for _, d := range siteHeadlineDocs {
+				if !strings.Contains(m[1], "/docs/"+d+".md\"") {
+					missing = append(missing, "docs/"+d+".md")
+				}
+			}
+			if len(missing) > 0 {
+				return "the list has no row for " + strings.Join(missing, ", ")
+			}
+			return ""
+		},
 		"persona-count": func(text string) string {
 			want := countBuiltinPersonas(t, root)
 			if n, ok := numberIn(text); !ok || n != want {
@@ -84,27 +176,64 @@ func TestSitePageFacts(t *testing.T) {
 			return ""
 		},
 	}
+}
 
-	names := make([]string, 0, len(facts))
-	for n := range facts {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		check, ok := checks[name]
-		if !ok {
-			t.Errorf("%s: data-fact=%q has no check in this test; add one or unmark it", sitePage, name)
-			continue
-		}
-		if msg := check(facts[name]); msg != "" {
-			t.Errorf("%s: data-fact=%q says %q, but %s", sitePage, name, facts[name], msg)
+// Each new check must say no to a false claim, and yes to the true one, or
+// a gate that always passes would look the same as one that works.
+func TestSiteFactChecksCatchFalseClaims(t *testing.T) {
+	requireSourceTree(t)
+	root := filepath.Join("..", "..")
+	src := readSitePage(t, root)
+	checks := siteFactChecks(t, root, src)
+	for name, text := range map[string]string{"build-command": "just build", "static-build": "terva-min"} {
+		if msg := checks[name](text); msg != "" {
+			t.Errorf("%s rejected the true claim %q: %s", name, text, msg)
 		}
 	}
-	for name := range checks {
-		if _, ok := facts[name]; !ok {
-			t.Errorf("%s: no data-fact=%q span; the page must mark that claim so it is checked", sitePage, name)
+	if msg := checks["docs-list"](""); msg != "" {
+		t.Errorf("docs-list rejected the real page: %s", msg)
+	}
+	for _, c := range []struct{ name, text string }{
+		{"build-command", "make build"},
+		{"build-command", "just no-such-recipe"},
+		{"static-build", "terva"},
+		{"static-build", "terva-tiny"},
+	} {
+		if checks[c.name](c.text) == "" {
+			t.Errorf("%s accepted the false claim %q", c.name, c.text)
 		}
 	}
+	noTalkoot := regexp.MustCompile(`<li><a href="[^"]*/docs/talkoot\.md">[^\n]*\n`).ReplaceAllString(src, "")
+	if noTalkoot == src {
+		t.Fatal("the seed removed no talkoot row; the docs list changed shape")
+	}
+	if msg := siteFactChecks(t, root, noTalkoot)["docs-list"](""); !strings.Contains(msg, "docs/talkoot.md") {
+		t.Errorf("docs-list accepted a list with no talkoot row: %q", msg)
+	}
+}
+
+// goreleaserBuilds reads the builds of .goreleaser.yaml by id.
+func goreleaserBuilds(t *testing.T, root string) map[string]struct{ Tags, Ldflags []string } {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Builds []struct {
+			ID      string   `yaml:"id"`
+			Tags    []string `yaml:"tags"`
+			Ldflags []string `yaml:"ldflags"`
+		} `yaml:"builds"`
+	}
+	if err := yaml.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]struct{ Tags, Ldflags []string }{}
+	for _, bld := range cfg.Builds {
+		out[bld.ID] = struct{ Tags, Ldflags []string }{bld.Tags, bld.Ldflags}
+	}
+	return out
 }
 
 func TestSitePageLinksResolve(t *testing.T) {

@@ -1,17 +1,17 @@
 # packages/core/transcriptcodec (unstable): its exported API, one symbol per line.
 # Written by `just api-snapshot`. `just api-check` fails when it no longer matches the code.
-ApplyImageExclusions	func	func(msgs []provider.Message, excluded map[string]bool) []provider.Message
-DecodeBlock	func	func(b WireBlock) (provider.Content, bool)
+ApplyImageExclusions	func	func([]provider.Message, map[string]bool) []provider.Message
+DecodeBlock	func	func(WireBlock) (provider.Content, bool)
 DefaultInterruptStub	var	InterruptStub
-EncodeBlocks	func	func(blocks []provider.Content) []WireBlock
-EncodeMessage	func	func(m provider.Message) WireMessage
+EncodeBlocks	func	func([]provider.Content) []WireBlock
+EncodeMessage	func	func(provider.Message) WireMessage
 ImageRejectedNote	const	untyped string
-ImageSHA256	func	func(data []byte) string
+ImageSHA256	func	func([]byte) string
 InterruptStub	type	struct
 InterruptStub.IsError	field	bool
 InterruptStub.Text	field	string
-RepairToolUseResultPairs	func	func(msgs []provider.Message) []provider.Message
-RepairToolUseResultPairsWith	func	func(msgs []provider.Message, stub InterruptStub) []provider.Message
+RepairToolUseResultPairs	func	func([]provider.Message) []provider.Message
+RepairToolUseResultPairsWith	func	func([]provider.Message, InterruptStub) []provider.Message
 WireBlock	type	struct
 WireBlock.Arguments	field	json.RawMessage
 WireBlock.CallID	field	string

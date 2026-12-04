@@ -59,8 +59,8 @@ func TestSnapshotCensusKeepsSubpackagesApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := sub["New"].Sig; got != "func(x int)" {
-		t.Errorf("sub New = %q, want func(x int)", got)
+	if got := sub["New"].Sig; got != "func(int)" {
+		t.Errorf("sub New = %q, want func(int)", got)
 	}
 }
 
@@ -106,7 +106,7 @@ func TestSnapshotCheckFailsUntilRewritten(t *testing.T) {
 	if ok {
 		t.Fatal("check passed on a changed API")
 	}
-	for _, want := range []string{"- Old (func)", "~ New: func() -> func(n int)", "+ Added (func)", "just api-snapshot"} {
+	for _, want := range []string{"- Old (func)", "~ New: func() -> func(int)", "+ Added (func)", "just api-snapshot"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("check output lacks %q:\n%s", want, out.String())
 		}
@@ -334,7 +334,7 @@ func Map[T any](x T) T { return x }
 		"Explicit": "[]T",
 		"Literal":  "T",
 		"Pointer":  "*T",
-		"Hook":     "func(n int) error",
+		"Hook":     "func(int) error",
 		"Called":   "",
 		"ErrGone":  "error",
 		"First":    "Mode",
@@ -359,7 +359,7 @@ func Map[T any](x T) T { return x }
 		"TextNext": "untyped string",
 		"Box":      "[T any] struct",
 		"Pair":     "[K comparable, V any] map[K]V",
-		"Map":      "func[T any](x T) T",
+		"Map":      "func[T any](T) T",
 	} {
 		if got := syms[name].Sig; got != want {
 			t.Errorf("%s: sig %q, want %q", name, got, want)

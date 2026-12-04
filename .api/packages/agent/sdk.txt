@@ -37,21 +37,21 @@ ModelInfo.ID	field	string
 ModelInfo.MaxOutput	field	int
 ModelInfo.Provider	field	string
 ModelInfo.Reasoning	field	bool
-New	func	func(cfg Config) (*Runtime, error)
+New	func	func(Config) (*Runtime, error)
 Runtime	type	struct
 Runtime.CWD	method	func() string
 Runtime.Cancel	method	func()
 Runtime.ClassifierMode	method	func() permission.ClassifierMode
 Runtime.Close	method	func() error
-Runtime.Compact	method	func(ctx context.Context, customInstructions string) (CompactResult, error)
+Runtime.Compact	method	func(context.Context, string) (CompactResult, error)
 Runtime.Cost	method	func() Usage
 Runtime.ListModels	method	func() []ModelInfo
 Runtime.Messages	method	func() []Message
 Runtime.Model	method	func() string
-Runtime.Prompt	method	func(ctx context.Context, text string, images []Image) (<-chan Event, error)
+Runtime.Prompt	method	func(context.Context, string, []Image) (<-chan Event, error)
 Runtime.Provider	method	func() string
-Runtime.SetMessages	method	func(msgs []Message)
-Runtime.SetModel	method	func(model string) error
+Runtime.SetMessages	method	func([]Message)
+Runtime.SetModel	method	func(string) error
 Runtime.State	method	func() State
 State	type	struct
 State.Busy	field	bool

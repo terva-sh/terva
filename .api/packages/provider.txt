@@ -8,8 +8,8 @@ AnthropicCompatOptions.DisableCaching	field	bool
 AnthropicCompatOptions.IsZero	method	func() bool
 AnthropicCompatProvider	const	untyped string
 AnthropicDefaultAPIVersion	const
-ApplyAnthropicCompatAuth	func unstable	func(req *http.Request, key string, o AnthropicCompatOptions)
-ApplyCost	func	func(m Model, u *Usage)
+ApplyAnthropicCompatAuth	func unstable	func(*http.Request, string, AnthropicCompatOptions)
+ApplyCost	func	func(Model, *Usage)
 AzureOpenAIConfig	type unstable	struct
 AzureOpenAIConfig.APIVersion	field unstable	string
 AzureOpenAIConfig.BaseURL	field unstable	string
@@ -39,7 +39,7 @@ CapReasoning	const	Capability
 Capability	type	string
 Client	type	interface
 Client.Name	method	func() string
-Client.Stream	method	func(ctx context.Context, req Request) (<-chan Event, error)
+Client.Stream	method	func(context.Context, Request) (<-chan Event, error)
 ClientCapabilities	type	struct
 ClientCapabilities.ContinuesAssistantPrefill	field	bool
 ClientCapabilities.EnforcesToolBan	field	bool
@@ -47,16 +47,16 @@ ClientCapabilities.MirrorsToolImages	field	bool
 ClientCapabilities.ReasoningInPrefix	field	bool
 ClientCapabilities.ReasoningWire	field	reasoningWire
 ClientCapabilities.ToolBanSendsChoice	field	bool
-ClientConsumeReset	func unstable	func(ctx context.Context, c Client, id string) (UsageResetResult, error)
-ClientContinuesAssistantPrefill	func	func(c Client) bool
-ClientListResets	func unstable	func(ctx context.Context, c Client) ([]UsageReset, error)
-ClientMirrorsToolImages	func	func(c Client) bool
-ClientNeedsUsageFetch	func	func(c Client) bool
+ClientConsumeReset	func unstable	func(context.Context, Client, string) (UsageResetResult, error)
+ClientContinuesAssistantPrefill	func	func(Client) bool
+ClientListResets	func unstable	func(context.Context, Client) ([]UsageReset, error)
+ClientMirrorsToolImages	func	func(Client) bool
+ClientNeedsUsageFetch	func	func(Client) bool
 ClientOption	type	func(*clientHooks)
-ClientReasoningWire	func unstable	func(c Client) string
-ClientRefreshUsage	func	func(ctx context.Context, c Client) (UsageSnapshot, bool)
-ClientSupportsResets	func unstable	func(c Client) bool
-ClientUsage	func	func(c Client) (UsageSnapshot, bool)
+ClientReasoningWire	func unstable	func(Client) string
+ClientRefreshUsage	func	func(context.Context, Client) (UsageSnapshot, bool)
+ClientSupportsResets	func unstable	func(Client) bool
+ClientUsage	func	func(Client) (UsageSnapshot, bool)
 CloudflareConfig	type unstable	struct
 CloudflareConfig.AccountID	field unstable	string
 CloudflareConfig.AccountIDHint	field unstable	string
@@ -70,24 +70,24 @@ CompactionBlock.Encrypted	field	string
 CompactionBlock.ID	field	string
 CompactionBlock.Provider	field	string
 Content	type	interface
-CredentialSource	type unstable	func(ctx context.Context) (string, error)
+CredentialSource	type unstable	func(context.Context) (string, error)
 Credits	type	struct
 Credits.Balance	field	float64
 Credits.HasCredits	field	bool
 Credits.Unlimited	field	bool
 Credits.Used	field	float64
 DefaultModel	var unstable	Model
-DiscoverAnthropic	func unstable	func(ctx context.Context, apiKey, baseURL string) ([]Model, error)
-DiscoverAnthropicCompatible	func unstable	func(ctx context.Context, baseURL, key string, defaultCtx int, o AnthropicCompatOptions, known []Model) ([]Model, error)
-DiscoverBedrock	func unstable	func(ctx context.Context, cfg BedrockConfig, baseURL string, known ModelCatalog) ([]Model, error)
-DiscoverDeepSeek	func unstable	func(ctx context.Context, apiKey, baseURL string) ([]Model, error)
-DiscoverGoogle	func unstable	func(ctx context.Context, apiKey, baseURL string) ([]Model, error)
-DiscoverLocalCompatible	func unstable	func(ctx context.Context, baseURL, key, kind string, defaultCtx int, known []Model) ([]Model, error)
-DiscoverOpenAI	func unstable	func(ctx context.Context, apiKey, baseURL string) ([]Model, error)
-DiscoverOpenAICompatible	func unstable	func(ctx context.Context, baseURL, key string, defaultCtx int, known []Model) ([]Model, error)
-DiscoverOpenRouter	func unstable	func(ctx context.Context, baseURL string) ([]Model, error)
-DumpRequestJSONL	func unstable	func(providerName, authMethod string, req Request) ([]byte, error)
-EffectiveReasoning	func unstable	func(reqReasoning string, reasoningSet bool, m Model) string
+DiscoverAnthropic	func unstable	func(context.Context, string, string) ([]Model, error)
+DiscoverAnthropicCompatible	func unstable	func(context.Context, string, string, int, AnthropicCompatOptions, []Model) ([]Model, error)
+DiscoverBedrock	func unstable	func(context.Context, BedrockConfig, string, ModelCatalog) ([]Model, error)
+DiscoverDeepSeek	func unstable	func(context.Context, string, string) ([]Model, error)
+DiscoverGoogle	func unstable	func(context.Context, string, string) ([]Model, error)
+DiscoverLocalCompatible	func unstable	func(context.Context, string, string, string, int, []Model) ([]Model, error)
+DiscoverOpenAI	func unstable	func(context.Context, string, string) ([]Model, error)
+DiscoverOpenAICompatible	func unstable	func(context.Context, string, string, int, []Model) ([]Model, error)
+DiscoverOpenRouter	func unstable	func(context.Context, string) ([]Model, error)
+DumpRequestJSONL	func unstable	func(string, string, Request) ([]byte, error)
+EffectiveReasoning	func unstable	func(string, bool, Model) string
 ErrResetsUnsupported	var unstable	error
 ErrStreamLimit	var	error
 Event	type	interface
@@ -114,8 +114,8 @@ EventTransport	type	struct
 EventTransport.Info	field	TransportInfo
 EventUsage	type	struct
 EventUsage.Usage	field	Usage
-FinalizeToolArguments	func unstable	func(raw string) (args json.RawMessage, unparsed string)
-ForeignCompactions	func unstable	func(msgs []Message, providerName string) []int
+FinalizeToolArguments	func unstable	func(string) (json.RawMessage, string)
+ForeignCompactions	func unstable	func([]Message, string) []int
 ImageBlock	type	struct
 ImageBlock.Data	field	[]byte
 ImageBlock.ID	field	string
@@ -124,14 +124,14 @@ ImageOutputConfig	type	struct
 ImageOutputConfig.EditHistory	field	int
 ImageOutputConfig.Quality	field	string
 ImageOutputConfig.Size	field	string
-ImageSaver	type	func(mimeType string, data []byte) (path string, err error)
-IsCompatProvider	func	func(id string) bool
-IsTransportError	func	func(err error) bool
-LadderWireValue	func unstable	func(rung string) string
+ImageSaver	type	func(string, []byte) (string, error)
+IsCompatProvider	func	func(string) bool
+IsTransportError	func	func(error) bool
+LadderWireValue	func unstable	func(string) string
 LegacyUserModelProviderAliases	var unstable	map[string]string
-MarshalModelCache	func unstable	func(c ModelCache) ([]byte, error)
-MarshalUserModelsFile	func unstable	func(f UserModelsFile) ([]byte, error)
-MaxIsNative	func unstable	func(m Model) bool
+MarshalModelCache	func unstable	func(ModelCache) ([]byte, error)
+MarshalUserModelsFile	func unstable	func(UserModelsFile) ([]byte, error)
+MaxIsNative	func unstable	func(Model) bool
 Message	type	struct
 Message.Content	field	[]Content
 Message.Meta	field	map[string]string
@@ -149,7 +149,7 @@ Model.DesiredContextWindow	field	int
 Model.DisplayName	field	string
 Model.DisplayNameSet	field	bool
 Model.EffectiveContextWindow	method	func() int
-Model.Has	method	func(c Capability) bool
+Model.Has	method	func(Capability) bool
 Model.ID	field	string
 Model.Label	method	func() string
 Model.LongContextTiers	field	[]PriceTier
@@ -181,67 +181,67 @@ ModelCache.Models	field unstable	[]Model
 ModelCache.Version	field unstable	int
 ModelCacheVersion	const unstable	untyped int
 ModelCatalog	type	interface
-ModelCatalog.FindModel	method	func(provider, id string) (Model, error)
+ModelCatalog.FindModel	method	func(string, string) (Model, error)
 ModelParam	type unstable	struct
-ModelParam.Default	field unstable	func(m Model) string
+ModelParam.Default	field unstable	func(Model) string
 ModelParam.FreeValues	field unstable	bool
-ModelParam.InheritedFrom	field unstable	func(m Model, global string) string
+ModelParam.InheritedFrom	field unstable	func(Model, string) string
 ModelParam.Key	field unstable	string
 ModelParam.Kind	field unstable	ParamKind
 ModelParam.Label	field unstable	string
 ModelParam.Max	field unstable	float64
-ModelParam.Merge	field unstable	func(dst *Model, src Model)
+ModelParam.Merge	field unstable	func(*Model, Model)
 ModelParam.Min	field unstable	float64
-ModelParam.Options	field unstable	func(m Model) []string
-ModelParam.Override	field unstable	func(um UserModel) string
-ModelParam.SetOverride	field unstable	func(um *UserModel, s string) error
+ModelParam.Options	field unstable	func(Model) []string
+ModelParam.Override	field unstable	func(UserModel) string
+ModelParam.SetOverride	field unstable	func(*UserModel, string) error
 ModelParams	func unstable	func() []ModelParam
-NewAPIError	func	func(provider, msg string, transient bool) *ProviderError
-NewAnthropic	func	func(apiKey, baseURL string, opts ...ClientOption) Client
-NewAnthropicCompatOpts	func	func(name, apiKey, baseURL string, o AnthropicCompatOptions, opts ...ClientOption) Client
-NewAnthropicCompatible	func	func(apiKey, baseURL string, o AnthropicCompatOptions, opts ...ClientOption) Client
-NewAnthropicOAuthSource	func unstable	func(cred CredentialSource, baseURL string, opts ...ClientOption) Client
-NewAzureOpenAIResponses	func unstable	func(apiKey, baseURL string, cfg AzureOpenAIConfig) Client
-NewBedrock	func unstable	func(cfg BedrockConfig, baseURL string) Client
-NewCerebras	func unstable	func(apiKey, baseURL string) Client
-NewCloudflareAIGateway	func unstable	func(apiKey, baseURL string, cfg CloudflareConfig) Client
-NewCloudflareWorkersAI	func unstable	func(apiKey, baseURL string, cfg CloudflareConfig) Client
-NewDeepSeek	func unstable	func(apiKey, baseURL string) Client
-NewFireworksAnthropic	func unstable	func(apiKey, baseURL string, opts ...ClientOption) Client
-NewGemini	func	func(apiKey, baseURL string, opts ...ClientOption) Client
-NewGithubCopilot	func unstable	func(apiKey, _ string) Client
-NewGoogleVertex	func unstable	func(v VertexConfig, opts ...ClientOption) Client
-NewGroq	func unstable	func(apiKey, baseURL string) Client
-NewHTTPClient	func unstable	func(insecureTLS bool) *http.Client
-NewHTTPError	func	func(provider string, status int, retryAfter, body string) *ProviderError
-NewHuggingFace	func unstable	func(apiKey, baseURL string) Client
-NewKimiCodingSourceWithHeaders	func unstable	func(cred CredentialSource, baseURL string, headers map[string]string, opts ...ClientOption) Client
-NewKimiCodingWithHeaders	func unstable	func(apiKey, baseURL string, headers map[string]string, opts ...ClientOption) Client
-NewMinimaxAnthropic	func unstable	func(apiKey, baseURL string, opts ...ClientOption) Client
-NewMinimaxCNAnthropic	func unstable	func(apiKey, baseURL string, opts ...ClientOption) Client
-NewMistral	func unstable	func(apiKey, baseURL string) Client
-NewMoonshot	func unstable	func(apiKey, baseURL string) Client
-NewMoonshotCN	func unstable	func(apiKey, baseURL string) Client
-NewOpenAI	func	func(apiKey, baseURL string) Client
-NewOpenAICodex	func unstable	func(token, accountID, baseURL string) Client
-NewOpenAICodexSource	func unstable	func(cred CredentialSource, accountID, baseURL string, opts ...CodexOption) Client
-NewOpenAICompatible	func	func(apiKey, baseURL string) Client
-NewOpenAICompatibleAs	func	func(name, apiKey, baseURL string) Client
-NewOpenAIResponses	func	func(apiKey, baseURL string) Client
-NewOpenCode	func unstable	func(apiKey, baseURL string) Client
-NewOpenCodeGo	func unstable	func(apiKey, baseURL string) Client
-NewOpenRouter	func unstable	func(apiKey, baseURL string) Client
+NewAPIError	func	func(string, string, bool) *ProviderError
+NewAnthropic	func	func(string, string, ...ClientOption) Client
+NewAnthropicCompatOpts	func	func(string, string, string, AnthropicCompatOptions, ...ClientOption) Client
+NewAnthropicCompatible	func	func(string, string, AnthropicCompatOptions, ...ClientOption) Client
+NewAnthropicOAuthSource	func unstable	func(CredentialSource, string, ...ClientOption) Client
+NewAzureOpenAIResponses	func unstable	func(string, string, AzureOpenAIConfig) Client
+NewBedrock	func unstable	func(BedrockConfig, string) Client
+NewCerebras	func unstable	func(string, string) Client
+NewCloudflareAIGateway	func unstable	func(string, string, CloudflareConfig) Client
+NewCloudflareWorkersAI	func unstable	func(string, string, CloudflareConfig) Client
+NewDeepSeek	func unstable	func(string, string) Client
+NewFireworksAnthropic	func unstable	func(string, string, ...ClientOption) Client
+NewGemini	func	func(string, string, ...ClientOption) Client
+NewGithubCopilot	func unstable	func(string, string) Client
+NewGoogleVertex	func unstable	func(VertexConfig, ...ClientOption) Client
+NewGroq	func unstable	func(string, string) Client
+NewHTTPClient	func unstable	func(bool) *http.Client
+NewHTTPError	func	func(string, int, string, string) *ProviderError
+NewHuggingFace	func unstable	func(string, string) Client
+NewKimiCodingSourceWithHeaders	func unstable	func(CredentialSource, string, map[string]string, ...ClientOption) Client
+NewKimiCodingWithHeaders	func unstable	func(string, string, map[string]string, ...ClientOption) Client
+NewMinimaxAnthropic	func unstable	func(string, string, ...ClientOption) Client
+NewMinimaxCNAnthropic	func unstable	func(string, string, ...ClientOption) Client
+NewMistral	func unstable	func(string, string) Client
+NewMoonshot	func unstable	func(string, string) Client
+NewMoonshotCN	func unstable	func(string, string) Client
+NewOpenAI	func	func(string, string) Client
+NewOpenAICodex	func unstable	func(string, string, string) Client
+NewOpenAICodexSource	func unstable	func(CredentialSource, string, string, ...CodexOption) Client
+NewOpenAICompatible	func	func(string, string) Client
+NewOpenAICompatibleAs	func	func(string, string, string) Client
+NewOpenAIResponses	func	func(string, string) Client
+NewOpenCode	func unstable	func(string, string) Client
+NewOpenCodeGo	func unstable	func(string, string) Client
+NewOpenRouter	func unstable	func(string, string) Client
 NewRegistry	func	func() *Registry
-NewTogether	func unstable	func(apiKey, baseURL string) Client
-NewVercelGatewayAnthropic	func unstable	func(apiKey, baseURL string, opts ...ClientOption) Client
-NewXAI	func unstable	func(apiKey, baseURL string) Client
-NewXiaomi	func unstable	func(apiKey, baseURL string) Client
-NewXiaomiTokenPlan	func unstable	func(region, apiKey, baseURL string) Client
-NewZAI	func unstable	func(apiKey, baseURL string) Client
-NormalizeLegacyReasoningShape	func unstable	func(b ReasoningBlock) ReasoningBlock
-NormalizeReasoning	func	func(level string) string
-NormalizeReasoningSummary	func	func(mode string) string
-NormalizeUserModelProviderKey	func unstable	func(key string) string
+NewTogether	func unstable	func(string, string) Client
+NewVercelGatewayAnthropic	func unstable	func(string, string, ...ClientOption) Client
+NewXAI	func unstable	func(string, string) Client
+NewXiaomi	func unstable	func(string, string) Client
+NewXiaomiTokenPlan	func unstable	func(string, string, string) Client
+NewZAI	func unstable	func(string, string) Client
+NormalizeLegacyReasoningShape	func unstable	func(ReasoningBlock) ReasoningBlock
+NormalizeReasoning	func	func(string) string
+NormalizeReasoningSummary	func	func(string) string
+NormalizeUserModelProviderKey	func unstable	func(string) string
 OpenAICompatProvider	const	untyped string
 ParamEnum	const unstable	ParamKind
 ParamFloat	const unstable	ParamKind
@@ -250,9 +250,9 @@ ParamKind	type unstable	int
 ParamList	const unstable	ParamKind
 ParamText	const unstable	ParamKind
 ParamTriState	const unstable	ParamKind
-ParseModelCache	func unstable	func(b []byte) (ModelCache, error)
-ParseUserModelsFile	func unstable	func(data []byte) (UserModelsFile, error)
-ParseUserModelsWithWarnings	func unstable	func(data []byte) ([]UserOverride, []string)
+ParseModelCache	func unstable	func([]byte) (ModelCache, error)
+ParseUserModelsFile	func unstable	func([]byte) (UserModelsFile, error)
+ParseUserModelsWithWarnings	func unstable	func([]byte) ([]UserOverride, []string)
 PriceTier	type	struct
 PriceTier.Above	field	int
 PriceTier.CacheRead	field	float64
@@ -267,28 +267,28 @@ ProviderError.RetryAfter	field	time.Duration
 ProviderError.Status	field	int
 ProviderError.Transient	field	bool
 ProviderError.Unwrap	method	func() error
-ProviderLabel	func unstable	func(id string) string
-ProviderReasoningWire	func unstable	func(provider string) string
+ProviderLabel	func unstable	func(string) string
+ProviderReasoningWire	func unstable	func(string) string
 ReasoningBlock	type	struct
 ReasoningBlock.Encrypted	field	string
 ReasoningBlock.ID	field	string
 ReasoningBlock.Shape	field	string
 ReasoningBlock.Summary	field	string
-ReasoningBudget	func unstable	func(level string) int
+ReasoningBudget	func unstable	func(string) int
 ReasoningEffect	type unstable	struct
 ReasoningEffect.Budget	field unstable	int
 ReasoningEffect.Effort	field unstable	string
 ReasoningEffect.Off	method unstable	func() bool
 ReasoningEffect.Supported	field unstable	bool
-ReasoningEffectFor	func unstable	func(m Model, level string) ReasoningEffect
+ReasoningEffectFor	func unstable	func(Model, string) ReasoningEffect
 ReasoningFromGlobal	const unstable	ReasoningSource
 ReasoningFromModelCatalog	const unstable	ReasoningSource
 ReasoningFromModelOperator	const unstable	ReasoningSource
 ReasoningFromNothing	const unstable	ReasoningSource
 ReasoningFromSession	const unstable	ReasoningSource
-ReasoningInPrefix	func	func(c Client) bool
+ReasoningInPrefix	func	func(Client) bool
 ReasoningLadder	func unstable	func() string
-ReasoningLadderFor	func unstable	func(m Model) []ReasoningRung
+ReasoningLadderFor	func unstable	func(Model) []ReasoningRung
 ReasoningLevels	var	[]string
 ReasoningRung	type unstable	struct
 ReasoningRung.Effect	field unstable	ReasoningEffect
@@ -303,16 +303,16 @@ ReasoningShapeOpenAIResponses	const	untyped string
 ReasoningSource	type unstable	int
 Registry	type	struct
 Registry.Active	method	func() []Model
-Registry.ContextGauge	method	func(provider, id string) int
-Registry.FindModel	method	func(provider, id string) (Model, error)
-Registry.ModelsForProvider	method	func(provider string) []Model
-Registry.RegisterExtraModel	method	func(m Model)
+Registry.ContextGauge	method	func(string, string) int
+Registry.FindModel	method	func(string, string) (Model, error)
+Registry.ModelsForProvider	method	func(string) []Model
+Registry.RegisterExtraModel	method	func(Model)
 Registry.Reset	method	func()
 Registry.Revision	method	func() uint64
-Registry.SetLiveModels	method	func(live []Model)
-Registry.SetUserModels	method	func(models []Model)
-Registry.SetUserOverrides	method unstable	func(overrides []UserOverride)
-RepairOrphanedToolResults	func unstable	func(msgs []Message) []Message
+Registry.SetLiveModels	method	func([]Model)
+Registry.SetUserModels	method	func([]Model)
+Registry.SetUserOverrides	method unstable	func([]UserOverride)
+RepairOrphanedToolResults	func unstable	func([]Message) []Message
 Request	type	struct
 Request.EphemeralContext	field	string
 Request.ForbidTools	field	bool
@@ -333,16 +333,16 @@ ResetExpired	const unstable	ResetStatus
 ResetPending	const unstable	ResetStatus
 ResetRedeemed	const unstable	ResetStatus
 ResetStatus	type unstable	string
-ResolveReasoning	func unstable	func(session string, m Model, global string) (level string, from ReasoningSource)
+ResolveReasoning	func unstable	func(string, Model, string) (string, ReasoningSource)
 Role	type	string
 RoleAssistant	const	Role
 RoleTool	const	Role
 RoleUser	const	Role
-SeedClientUsage	func	func(c Client, snap UsageSnapshot)
+SeedClientUsage	func	func(Client, UsageSnapshot)
 ServerCompactor	type	interface
-ServerCompactor.CompactServerSide	method	func(ctx context.Context, req Request) ([]Message, Usage, error)
-ServerCompactorFor	func	func(c Client) (ServerCompactor, bool)
-StaticCredential	func unstable	func(cred string) CredentialSource
+ServerCompactor.CompactServerSide	method	func(context.Context, Request) ([]Message, Usage, error)
+ServerCompactorFor	func	func(Client) (ServerCompactor, bool)
+StaticCredential	func unstable	func(string) CredentialSource
 StopAborted	const	StopReason
 StopEnd	const	StopReason
 StopError	const	StopReason
@@ -355,7 +355,7 @@ Tool	type	struct
 Tool.Description	field	string
 Tool.Name	field	string
 Tool.Schema	field	json.RawMessage
-ToolBanKeepsCache	func	func(c Client, model string) bool
+ToolBanKeepsCache	func	func(Client, string) bool
 ToolCallBlock	type	struct
 ToolCallBlock.Arguments	field	json.RawMessage
 ToolCallBlock.ID	field	string
@@ -374,8 +374,8 @@ TransportInfo.Ray	field	string
 TransportInfo.RemoteAddr	field	string
 TransportInfo.RequestID	field	string
 Usage	type	struct
-Usage.Add	method	func(v Usage) Usage
-Usage.CacheHitRate	method	func() (rate float64, ok bool)
+Usage.Add	method	func(Usage) Usage
+Usage.CacheHitRate	method	func() (float64, bool)
 Usage.CacheReadTokens	field	int
 Usage.CacheSavedUSD	field	float64
 Usage.CacheWriteTokens	field	int
@@ -387,7 +387,7 @@ Usage.PromptTokens	method	func() int
 Usage.ReasoningTokens	field	int
 Usage.ReasoningTokensKnown	field	bool
 UsageRefresher	type	interface
-UsageRefresher.RefreshUsage	method	func(ctx context.Context) (UsageSnapshot, bool)
+UsageRefresher.RefreshUsage	method	func(context.Context) (UsageSnapshot, bool)
 UsageReporter	type	interface
 UsageReporter.UsageSnapshot	method	func() (UsageSnapshot, bool)
 UsageReset	type unstable	struct
@@ -401,8 +401,8 @@ UsageReset.RedeemedAt	field unstable	time.Time
 UsageReset.Status	field unstable	ResetStatus
 UsageReset.Title	field unstable	string
 UsageResetProvider	type unstable	interface
-UsageResetProvider.ConsumeReset	method unstable	func(ctx context.Context, id string) (UsageResetResult, error)
-UsageResetProvider.ListResets	method unstable	func(ctx context.Context) ([]UsageReset, error)
+UsageResetProvider.ConsumeReset	method unstable	func(context.Context, string) (UsageResetResult, error)
+UsageResetProvider.ListResets	method unstable	func(context.Context) ([]UsageReset, error)
 UsageResetResult	type unstable	struct
 UsageResetResult.Reset	field unstable	UsageReset
 UsageResetResult.WindowsReset	field unstable	int
@@ -441,10 +441,10 @@ UserModel.Reasoning	field unstable	*bool
 UserModel.ReasoningEfforts	field unstable	[]string
 UserModel.Temperature	field unstable	*float32
 UserModelsFile	type unstable	struct
-UserModelsFile.Find	method unstable	func(providerKey, id string) (UserModel, bool)
+UserModelsFile.Find	method unstable	func(string, string) (UserModel, bool)
 UserModelsFile.Providers	field unstable	map[string]UserProvider
-UserModelsFile.Remove	method unstable	func(providerKey, id string) bool
-UserModelsFile.Upsert	method unstable	func(providerKey string, um UserModel) error
+UserModelsFile.Remove	method unstable	func(string, string) bool
+UserModelsFile.Upsert	method unstable	func(string, UserModel) error
 UserOverride	type unstable	struct
 UserOverride.Model	field unstable	Model
 UserOverride.ReasoningSet	field unstable	bool
@@ -456,8 +456,8 @@ UserPriceTier.PriceInput	field unstable	float64
 UserPriceTier.PriceOutput	field unstable	float64
 UserProvider	type unstable	struct
 UserProvider.Models	field unstable	[]UserModel
-ValidCodexIdentity	func unstable	func(s string) bool
-ValidReasoningLevel	func	func(level string) bool
+ValidCodexIdentity	func unstable	func(string) bool
+ValidReasoningLevel	func	func(string) bool
 VertexConfig	type unstable	struct
 VertexConfig.APIKey	field unstable	string
 VertexConfig.CredentialsJSON	field unstable	[]byte
@@ -470,10 +470,10 @@ WindowCredit	const	WindowKind
 WindowKind	type	int
 WindowPlan	const	WindowKind
 WindowRateLimit	const	WindowKind
-WithCatalog	func	func(c Client, cat ModelCatalog) Client
-WithClaudeCodeVersion	func unstable	func(installed func() string) ClientOption
-WithCodexCLIVersion	func unstable	func(installed func() string) CodexOption
-WithCodexClientIdentity	func unstable	func(id string) CodexOption
-WithHTTPClient	func	func(c Client, httpClient *http.Client) Client
-WithImageSaver	func	func(save ImageSaver) ClientOption
-WithRequestDump	func unstable	func(dump func(body []byte)) ClientOption
+WithCatalog	func	func(Client, ModelCatalog) Client
+WithClaudeCodeVersion	func unstable	func(func() string) ClientOption
+WithCodexCLIVersion	func unstable	func(func() string) CodexOption
+WithCodexClientIdentity	func unstable	func(string) CodexOption
+WithHTTPClient	func	func(Client, *http.Client) Client
+WithImageSaver	func	func(ImageSaver) ClientOption
+WithRequestDump	func unstable	func(func([]byte)) ClientOption

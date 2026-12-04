@@ -4,7 +4,7 @@ AssistantMessageDecision	type	struct
 AssistantMessageDecision.Block	field	bool
 AssistantMessageDecision.Reason	field	string
 AssistantMessageDecision.ReplaceText	field	string
-AssistantMessageHandler	type	func(text string) AssistantMessageDecision
+AssistantMessageHandler	type	func(string) AssistantMessageDecision
 AuthorityExternalMutate	const	untyped string
 AuthorityLocalData	const	untyped string
 AuthorityLocalRead	const	untyped string
@@ -21,23 +21,23 @@ Card.ID	field	string
 Card.Label	field	string
 Card.Priority	field	int
 Card.Text	field	string
-CommandHandler	type	func(args string) Response
+CommandHandler	type	func(string) Response
 CompactStart	type	struct
 CompactStart.Reason	field	string
 Compaction	type	struct
 Config	type	map[string]json.RawMessage
-Config.Bool	method	func(key string) bool
-Config.Has	method	func(key string) bool
-Config.Int	method	func(key string) int
-Config.Raw	method	func(key string) (json.RawMessage, bool)
-Config.String	method	func(key string) string
+Config.Bool	method	func(string) bool
+Config.Has	method	func(string) bool
+Config.Int	method	func(string) int
+Config.Raw	method	func(string) (json.RawMessage, bool)
+Config.String	method	func(string) string
 DataFS	type	struct
-DataFS.Exists	method	func(name string) bool
-DataFS.Path	method	func(name string) (string, error)
-DataFS.ReadFile	method	func(name string) ([]byte, error)
-DataFS.WriteFile	method	func(name string, data []byte, perm os.FileMode) error
-Display	func	func(text string) Response
-Errorf	func	func(format string, args ...any) Response
+DataFS.Exists	method	func(string) bool
+DataFS.Path	method	func(string) (string, error)
+DataFS.ReadFile	method	func(string) ([]byte, error)
+DataFS.WriteFile	method	func(string, []byte, os.FileMode) error
+Display	func	func(string) Response
+Errorf	func	func(string, ...any) Response
 Essential	func	func() ToolOption
 Event	type	struct
 Event.CWD	field	string
@@ -55,55 +55,55 @@ Event.Text	field	string
 Event.ToolArgs	field	json.RawMessage
 Event.ToolID	field	string
 Event.ToolName	field	string
-EventHandler	type	func(ev Event)
+EventHandler	type	func(Event)
 Extension	type	struct
-Extension.ClearContextCard	method	func(id string)
-Extension.ClosePanel	method	func(panelID string)
-Extension.Command	method	func(name, description string, fn CommandHandler)
+Extension.ClearContextCard	method	func(string)
+Extension.ClosePanel	method	func(string)
+Extension.Command	method	func(string, string, CommandHandler)
 Extension.Config	method	func() Config
-Extension.Connector	method unstable	func(caps connsdk.Capabilities, newTransport func(connsdk.Session) (connsdk.Transport, error))
-Extension.ContributeContext	method	func(text string)
-Extension.DeleteSecret	method	func(key string) error
+Extension.Connector	method unstable	func(connsdk.Capabilities, func(connsdk.Session) (connsdk.Transport, error))
+Extension.ContributeContext	method	func(string)
+Extension.DeleteSecret	method	func(string) error
 Extension.Host	method	func() HostInfo
-Extension.HostToolCall	method	func(name string, args json.RawMessage, opts ...HostCallOption) (ToolResult, error)
-Extension.InterceptAssistantMessage	method	func(fn AssistantMessageHandler)
-Extension.InterceptToolCall	method	func(fn InterceptHandler)
-Extension.InterceptToolCallX	method	func(fn ToolCallHandler)
-Extension.InterceptTurnStart	method	func(fn TurnStartHandler)
-Extension.InterceptUserMessage	method	func(fn UserMessageHandler)
+Extension.HostToolCall	method	func(string, json.RawMessage, ...HostCallOption) (ToolResult, error)
+Extension.InterceptAssistantMessage	method	func(AssistantMessageHandler)
+Extension.InterceptToolCall	method	func(InterceptHandler)
+Extension.InterceptToolCallX	method	func(ToolCallHandler)
+Extension.InterceptTurnStart	method	func(TurnStartHandler)
+Extension.InterceptUserMessage	method	func(UserMessageHandler)
 Extension.ListSessions	method	func() ([]SessionInfo, error)
-Extension.Logf	method	func(format string, args ...any)
-Extension.Notify	method	func(level, message string)
-Extension.On	method	func(name string, fn EventHandler)
-Extension.OnCompactStart	method	func(fn func(CompactStart))
-Extension.OnCompaction	method	func(fn func(Compaction))
-Extension.OnConfig	method	func(fn func(Config))
-Extension.OnPanelKey	method	func(panelID string, onKey func(key, text string), onClose func())
-Extension.OnRunEnd	method	func(fn func(RunEnd))
-Extension.OnSession	method	func(fn func(Session))
-Extension.OnSessionEnd	method	func(fn func(Session))
-Extension.OnUserMessage	method	func(fn func(UserMessage))
-Extension.OnWorkspaceChanged	method	func(fn func(WorkspaceChange))
-Extension.OpenPanel	method	func(id, title string, lines []string, footer string)
-Extension.OpenPanelWidgets	method unstable	func(id, title string, widgets []Widget, lines []string, footer string)
-Extension.PushContextCard	method	func(c Card)
-Extension.ReadSession	method	func(sessionID string) ([]SessionMessage, error)
-Extension.RefreshContext	method	func(text string)
-Extension.RenderPanel	method	func(panelID, title string, lines []string, footer string)
-Extension.RenderPanelWidgets	method unstable	func(panelID, title string, widgets []Widget, lines []string, footer string)
-Extension.RequireProtocol	method	func(version int)
+Extension.Logf	method	func(string, ...any)
+Extension.Notify	method	func(string, string)
+Extension.On	method	func(string, EventHandler)
+Extension.OnCompactStart	method	func(func(CompactStart))
+Extension.OnCompaction	method	func(func(Compaction))
+Extension.OnConfig	method	func(func(Config))
+Extension.OnPanelKey	method	func(string, func(string, string), func())
+Extension.OnRunEnd	method	func(func(RunEnd))
+Extension.OnSession	method	func(func(Session))
+Extension.OnSessionEnd	method	func(func(Session))
+Extension.OnUserMessage	method	func(func(UserMessage))
+Extension.OnWorkspaceChanged	method	func(func(WorkspaceChange))
+Extension.OpenPanel	method	func(string, string, []string, string)
+Extension.OpenPanelWidgets	method unstable	func(string, string, []Widget, []string, string)
+Extension.PushContextCard	method	func(Card)
+Extension.ReadSession	method	func(string) ([]SessionMessage, error)
+Extension.RefreshContext	method	func(string)
+Extension.RenderPanel	method	func(string, string, []string, string)
+Extension.RenderPanelWidgets	method unstable	func(string, string, []Widget, []string, string)
+Extension.RequireProtocol	method	func(int)
 Extension.RestoreAllTools	method	func()
-Extension.RestoreTools	method	func(names ...string)
+Extension.RestoreTools	method	func(...string)
 Extension.Run	method	func() error
-Extension.Secret	method	func(key string) (string, bool, error)
+Extension.Secret	method	func(string) (string, bool, error)
 Extension.SecretKeys	method	func() ([]string, error)
-Extension.SetContextCard	method	func(id, label, text string)
-Extension.SetSecret	method	func(key, value string) error
-Extension.SetStatus	method	func(id, text string)
-Extension.SubmitSlash	method	func(text string)
-Extension.Tool	method	func(name, description string, schema json.RawMessage, fn ToolHandler, opts ...ToolOption)
+Extension.SetContextCard	method	func(string, string, string)
+Extension.SetSecret	method	func(string, string) error
+Extension.SetStatus	method	func(string, string)
+Extension.SubmitSlash	method	func(string)
+Extension.Tool	method	func(string, string, json.RawMessage, ToolHandler, ...ToolOption)
 Extension.WithdrawAllTools	method	func()
-Extension.WithdrawTools	method	func(names ...string)
+Extension.WithdrawTools	method	func(...string)
 FileChange	type	struct
 FileChange.Change	field	string
 FileChange.Path	field	string
@@ -113,7 +113,7 @@ HostInfo.CWD	field	string
 HostInfo.Config	field	Config
 HostInfo.DataDir	field	string
 HostInfo.DataFS	method	func() DataFS
-HostInfo.Emits	method	func(event string) bool
+HostInfo.Emits	method	func(string) bool
 HostInfo.ExtensionDir	field	string
 HostInfo.Model	field	string
 HostInfo.ProjectDataDir	method	func() (string, error)
@@ -125,19 +125,19 @@ HostInfo.SessionPath	field	string
 HostInfo.SessionTitle	field	string
 HostInfo.SupportedEvents	field	[]string
 HostInfo.ZotVersion	field	string
-Image	func	func(mimeType, base64Data string) ToolContent
-ImageBytes	func	func(mimeType string, data []byte) ToolContent
-Insert	func	func(text string) Response
-InterceptHandler	type	func(toolName string, args json.RawMessage) (allow bool, reason string)
-New	func	func(name, version string) *Extension
+Image	func	func(string, string) ToolContent
+ImageBytes	func	func(string, []byte) ToolContent
+Insert	func	func(string) Response
+InterceptHandler	type	func(string, json.RawMessage) (bool, string)
+New	func	func(string, string) *Extension
 Noop	func	func() Response
-OpenPanel	func	func(id, title string, lines []string, footer string) Response
+OpenPanel	func	func(string, string, []string, string) Response
 Panel	type	struct
 Panel.Footer	field	string
 Panel.ID	field	string
 Panel.Lines	field	[]string
 Panel.Title	field	string
-Prompt	func	func(text string) Response
+Prompt	func	func(string) Response
 ReadOnly	func	func() ToolOption
 Response	type	struct
 Response.Action	field	string
@@ -154,12 +154,12 @@ Session.ID	field	string
 Session.Path	field	string
 Session.ProjectID	field	string
 Session.ProtocolVersion	method	func() int
-Session.RefreshContext	method	func(text string)
+Session.RefreshContext	method	func(string)
 Session.RestoreAllTools	method	func()
-Session.RestoreTools	method	func(names ...string)
+Session.RestoreTools	method	func(...string)
 Session.Title	field	string
 Session.WithdrawAllTools	method	func()
-Session.WithdrawTools	method	func(names ...string)
+Session.WithdrawTools	method	func(...string)
 SessionInfo	type	struct
 SessionInfo.ID	field	string
 SessionInfo.Messages	field	int
@@ -169,10 +169,10 @@ SessionInfo.Title	field	string
 SessionMessage	type	struct
 SessionMessage.Role	field	string
 SessionMessage.Text	field	string
-Silent	func	func(on bool) HostCallOption
-Text	func	func(s string) ToolContent
-TextErrorResult	func	func(s string) ToolResult
-TextResult	func	func(s string) ToolResult
+Silent	func	func(bool) HostCallOption
+Text	func	func(string) ToolContent
+TextErrorResult	func	func(string) ToolResult
+TextResult	func	func(string) ToolResult
 ToneDanger	const unstable	untyped string
 ToneDefault	const unstable	untyped string
 ToneMuted	const unstable	untyped string
@@ -182,7 +182,7 @@ ToolCallDecision	type	struct
 ToolCallDecision.Block	field	bool
 ToolCallDecision.ModifiedArgs	field	json.RawMessage
 ToolCallDecision.Reason	field	string
-ToolCallHandler	type	func(toolName string, args json.RawMessage) ToolCallDecision
+ToolCallHandler	type	func(string, json.RawMessage) ToolCallDecision
 ToolContent	type	struct
 ToolContent.Data	field	string
 ToolContent.MimeType	field	string
@@ -192,7 +192,7 @@ ToolDisplay	type	struct
 ToolDisplay.Body	field	string
 ToolDisplay.Redact	field	[]string
 ToolDisplay.Subject	field	string
-ToolHandler	type	func(args json.RawMessage) ToolResult
+ToolHandler	type	func(json.RawMessage) ToolResult
 ToolOption	type	func(*toolDef)
 ToolResult	type	struct
 ToolResult.Content	field	[]ToolContent
@@ -200,19 +200,19 @@ ToolResult.IsError	field	bool
 TurnStartDecision	type	struct
 TurnStartDecision.Block	field	bool
 TurnStartDecision.Reason	field	string
-TurnStartHandler	type	func(step int) TurnStartDecision
+TurnStartHandler	type	func(int) TurnStartDecision
 UserMessage	type	struct
 UserMessage.Text	field	string
 UserMessageDecision	type	struct
 UserMessageDecision.Block	field	bool
 UserMessageDecision.Reason	field	string
 UserMessageDecision.ReplaceText	field	string
-UserMessageHandler	type	func(text string) UserMessageDecision
+UserMessageHandler	type	func(string) UserMessageDecision
 Widget	type unstable	extproto.Widget
 WidgetItem	type unstable	extproto.WidgetItem
 WidgetKV	type unstable	extproto.WidgetKV
-WithAuthority	func	func(class string) ToolOption
-WithCallTimeout	func	func(d time.Duration) HostCallOption
-WithDisplay	func	func(d ToolDisplay) ToolOption
+WithAuthority	func	func(string) ToolOption
+WithCallTimeout	func	func(time.Duration) HostCallOption
+WithDisplay	func	func(ToolDisplay) ToolOption
 WorkspaceChange	type	struct
 WorkspaceChange.Files	field	[]FileChange

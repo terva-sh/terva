@@ -80,7 +80,10 @@ function mount(client: ReturnType<typeof stub>['client'], props: Record<string, 
   )
 }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 describe('the World studio', () => {
   it('opens a World from the shelf with no session', async () => {
@@ -122,7 +125,8 @@ describe('the World studio', () => {
 
   it('drops a cast member only after a confirm, and says the card survives', async () => {
     const { client, sent } = stub()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = vi.fn().mockReturnValue(false)
+    vi.stubGlobal('confirm', confirm)
     mount(client)
     await screen.findByRole('heading', { name: /Bellhaven/ })
 
@@ -138,7 +142,6 @@ describe('the World studio', () => {
       const rm = sent.find((s) => s.method === 'worlds.remove_character')
       expect(rm?.params).toMatchObject({ id: 'bellhaven-1', name: 'Kobeni' })
     })
-    confirm.mockRestore()
   })
 
   it('marks the cast member this World has its own version of', async () => {
@@ -363,7 +366,8 @@ describe('the World lorebook', () => {
 
   it('deletes an entry through worlds.lore.delete after a confirm', async () => {
     const { client, sent } = stub()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = vi.fn().mockReturnValue(true)
+    vi.stubGlobal('confirm', confirm)
     mount(client, { tab: 'lore' })
     await screen.findByText('The curfew')
 
@@ -373,6 +377,5 @@ describe('the World lorebook', () => {
       expect(del?.params).toMatchObject({ id: 'bellhaven-1', name: 'The curfew' })
       expect(del?.sess).toBeFalsy()
     })
-    confirm.mockRestore()
   })
 })

@@ -34,6 +34,9 @@ type harness struct {
 	i    *Interactive
 	done chan error
 	stop context.CancelFunc
+	// clock times the steps of a next-step test, so a timeout reports which
+	// earlier step used the budget. nil outside nextStepHarness.
+	clock *stepClock
 }
 
 // startInteractive boots a real Interactive on a fake 80x24 terminal.

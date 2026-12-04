@@ -10,7 +10,7 @@ State.Fraction	field	float64
 State.Used	field	int
 State.Window	field	int
 Tracker	type	struct
-Tracker.Bind	method	func(a *core.Agent)
+Tracker.Bind	method	func(*core.Agent)
 Tracker.Segment	method	func() core.Segment
-Tracker.TailDelivered	method	func(ids []string)
+Tracker.TailDelivered	method	func([]string)
 WarnFraction	const	untyped float

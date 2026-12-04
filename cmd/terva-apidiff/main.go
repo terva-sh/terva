@@ -1064,6 +1064,10 @@ func receiverName(expr ast.Expr) string {
 // the printer prints a field's doc and line comment wherever it prints the
 // field, so an anonymous struct or interface in a signature would carry them.
 // render sets them aside for the print and puts them back.
+//
+// Parameter and result names are no part of a function's type either, so
+// `(res T, err error)` and `(T, error)` must print the same. render swaps in
+// unnamed lists for the print and puts the named ones back (TKT-01M8TJDFZP).
 func render(fset *token.FileSet, node ast.Node) string {
 	type saved struct {
 		field        *ast.Field
@@ -1082,11 +1086,54 @@ func render(fset *token.FileSet, node ast.Node) string {
 			s.field.Doc, s.field.Comment = s.doc, s.comment
 		}
 	}()
+	defer unnameFuncTypes(node)()
 	var buf bytes.Buffer
 	if err := printer.Fprint(&buf, fset, node); err != nil {
 		return "?"
 	}
 	return strings.Join(strings.Fields(buf.String()), " ")
+}
+
+// unnameFuncTypes replaces the parameter and result lists of every function
+// type under node with unnamed copies, and returns the func that restores
+// them. A field that names several parameters becomes one field per name, so
+// `a, b int` prints as `int, int` and keeps its arity. Type parameters keep
+// their names, because the signature refers to them.
+func unnameFuncTypes(node ast.Node) (restore func()) {
+	type saved struct {
+		fn              *ast.FuncType
+		params, results *ast.FieldList
+	}
+	var fns []*ast.FuncType
+	ast.Inspect(node, func(n ast.Node) bool {
+		if fn, ok := n.(*ast.FuncType); ok {
+			fns = append(fns, fn)
+		}
+		return true
+	})
+	stash := make([]saved, 0, len(fns))
+	for _, fn := range fns {
+		stash = append(stash, saved{fn, fn.Params, fn.Results})
+		fn.Params, fn.Results = unnamed(fn.Params), unnamed(fn.Results)
+	}
+	return func() {
+		for _, s := range stash {
+			s.fn.Params, s.fn.Results = s.params, s.results
+		}
+	}
+}
+
+func unnamed(list *ast.FieldList) *ast.FieldList {
+	if list == nil {
+		return nil
+	}
+	out := &ast.FieldList{Opening: list.Opening, Closing: list.Closing}
+	for _, f := range list.List {
+		for range max(len(f.Names), 1) {
+			out.List = append(out.List, &ast.Field{Type: f.Type})
+		}
+	}
+	return out
 }
 
 func run(repo string, args ...string) (string, error) {
