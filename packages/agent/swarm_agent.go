@@ -42,10 +42,11 @@ func swarmChildRungs(inbox, cwd string) []build.Rung {
 //     initial positional task (if any) is the first turn; subsequent
 //     turns arrive through the inbox unix socket at args.SwarmAgent.
 //
-//   - Output: every emitted JSON line is also mirrored verbatim into
-//     events.jsonl (see TERVA_SWARM_EVENT_LOG) so a separate terva
-//     process can /swarm open this agent and replay its full history
-//     even after the parent that spawned us is long gone.
+//   - Output: once the supervisor is gone, each emitted event that
+//     swarm.Durable accepts is mirrored into events.jsonl (see
+//     TERVA_SWARM_EVENT_LOG), so a separate terva process can /swarm
+//     open this agent and replay its history even after the parent
+//     that spawned us is long gone. tool_progress is not mirrored.
 //
 // The runner in packages/agent/swarm/runner.go is the only caller in
 // production; tests use the stubchild binary under

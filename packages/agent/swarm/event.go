@@ -108,11 +108,32 @@ func OpenEventLog(path string) (*EventLog, error) {
 	return &EventLog{path: path, f: f}, nil
 }
 
-// Append writes one event. The encoding is `<json>\n`. Concurrent
+// Durable reports whether an event belongs in events.jsonl. Every writer of
+// the log reaches it through Append and appendEventInExistingDir: the native
+// runner's IngestEvent, a foreign backend's worker.Runner, and the child's
+// mirror in swarm_agent.go. One predicate keeps the three from drifting.
+//
+// 🔑 tool_progress is not durable. The replay reads only its timestamp, and the
+// tool_result that follows it holds the output the model saw. One bash call
+// that streamed raw bytes for 50 seconds wrote 494,719 of them, 2.47 GB, and
+// every later start read them all (docs/proposals/bounded-swarm-logs.md). The
+// sink and OnEvent still get every event, so live views keep their progress.
+//
+// ⚠️ The cost is one date. A supervisor that dies during a tool call leaves a
+// log whose last event is that call's start, so the reloaded agent dates from
+// there and not from its last progress. The retention sweep ages in days with
+// an 8-hour floor, so that does not change what it archives.
+func Durable(ev Event) bool { return ev.Type != progressEvent }
+
+// Append writes one event that Durable accepts, and drops any other with a
+// nil error. The encoding is `<json>\n`. Concurrent
 // callers are serialised; small enough events never need partial
 // writes since unix guarantees atomicity for writes ≤ PIPE_BUF on
 // regular files, and we hold a per-process mutex on top.
 func (l *EventLog) Append(ev Event) error {
+	if !Durable(ev) {
+		return nil
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if ev.Time.IsZero() {
@@ -132,6 +153,9 @@ func (l *EventLog) Append(ev Event) error {
 // is gone, which is the point: a writer outside the run lock must not rebuild
 // the directory of an agent another process archived.
 func appendEventInExistingDir(path string, ev Event) error {
+	if !Durable(ev) {
+		return nil
+	}
 	f, err := privfs.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY)
 	if err != nil {
 		return err

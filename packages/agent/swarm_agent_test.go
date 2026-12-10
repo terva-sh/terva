@@ -81,6 +81,43 @@ func TestSwarmEmitterMirrorDormantUntilStdoutBreaks(t *testing.T) {
 	}
 }
 
+// TKT-01M8T2N0MW: an orphaned child's mirror writes no tool_progress to
+// events.jsonl, through the same predicate as the supervisor.
+func TestAnOrphanedMirrorKeepsProgressOutOfTheLog(t *testing.T) {
+	dir := testsupport.TempDir(t)
+	stdoutFile, err := os.Create(filepath.Join(dir, "stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorPath := filepath.Join(dir, "events.jsonl")
+	mirror, err := swarm.OpenEventLog(mirrorPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mirror.Close()
+	em := newSwarmEmitter(stdoutFile, mirror)
+	// The supervisor is gone: the next stdout write fails, and the mirror
+	// takes over.
+	if err := stdoutFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	em.emit("tool_call", map[string]any{"id": "c1", "name": "bash"})
+	em.emit("tool_progress", map[string]any{"id": "c1", "text": "step 1"})
+	em.emit("tool_result", map[string]any{"id": "c1"})
+
+	b, err := os.ReadFile(mirrorPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Control: the mirror wrote the call and its result.
+	if !bytes.Contains(b, []byte(`"type":"tool_call"`)) || !bytes.Contains(b, []byte(`"type":"tool_result"`)) {
+		t.Fatalf("the mirror did not take over:\n%s", b)
+	}
+	if bytes.Contains(b, []byte(`"type":"tool_progress"`)) {
+		t.Errorf("the mirror wrote a tool_progress line:\n%s", b)
+	}
+}
+
 // TestSwarmEmitterStdoutShapeMatchesSupervisorParser pins the
 // wire-format contract: each emitted event lands on stdout as one
 // JSON object per line with type+time at top level alongside the
