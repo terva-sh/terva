@@ -3,7 +3,7 @@ package swarm
 // Retiring finished agents on a timer, so the live tree stops growing without
 // anybody pressing a key.
 //
-// Reload reads the tail of every agent's events.jsonl at every launch, so a
+// Reload reads every agent's whole events.jsonl at every launch, so a
 // swarm that only ever grows makes every terva start slower. Archive already
 // solved the "what happens to the record" half, and it is one-way, compressed,
 // and recoverable with gunzip. This file is the other half: deciding WHICH

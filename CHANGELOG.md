@@ -11,6 +11,27 @@ its changes are listed here and nowhere else.
 Versions before v0.104.0 predate this release flow and are not
 itemised; v0.104.0 is the first curated release.
 
+## [v0.144.1](https://github.com/terva-sh/terva/releases/tag/v0.144.1) — 2026-12-04
+
+### Features
+
+- core: book every usage under a role and a route
+- ctrlproto: status.get reads a session's status with no model call
+- goal: goals that re-prompt a session until a check passes
+- swarm: cheaper delegation to sub-agents
+- talkoot: decide a grant from chat, from a verified device only
+- tools: an advisor tool that lets a cheap host consult a strong model
+- watch: session watchers that wake a session on a change
+
+### Fixes
+
+- ctrlproto-gen: the generated files keep LF on a Windows checkout
+- the swarm sweep leaves the boot path, and smaller fixes
+
+### Other
+
+- one tool gate, tool permission metadata on the tool, and the TUI on ctrlproto
+
 ## [v0.143.0](https://github.com/terva-sh/terva/releases/tag/v0.143.0) — 2026-12-01
 
 ### Features

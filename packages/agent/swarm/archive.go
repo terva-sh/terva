@@ -3,8 +3,8 @@ package swarm
 // Archiving a finished agent: compress its record, move it out of the live
 // tree, and forget it.
 //
-// The problem it solves is not clutter. Reload() reads the tail of every
-// agent's events.jsonl at every launch, so a swarm that only ever grows makes
+// The problem it solves is not clutter. Reload() reads every agent's whole
+// events.jsonl at every launch, so a swarm that only ever grows makes
 // every terva start slower — eleven agents from one day of work were already
 // 10.8 MB of replay, one of them 2.1 MB. Remove() was the only cleanup and it
 // deletes the transcript outright. The whole feature is the gap between "shows

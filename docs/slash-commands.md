@@ -265,7 +265,7 @@ Three things bound it, and they are the whole safety story:
 - **It never touches a live agent.** A `running` or `pending` sub-agent is left alone however long it has been quiet. An idle agent is usually one waiting on its inbox for a follow-up turn, and elapsed silence cannot tell that apart from one waiting on a slow tool.
 - **An 8-hour floor outranks the setting.** Whatever `swarm_retention_days` says, nothing that went quiet in the last 8 hours is swept. A small value cannot reach an agent that finished this morning.
 
-Why it exists: `Reload` reads the tail of every agent's event log at every launch, so a directory that only grows makes every start slower.
+Why it exists: `Reload` reads every agent's whole event log at every launch, so a directory that only grows makes every start slower.
 
 **Stall report.** The `[auto-swarm update]` recap normally waits until every sub-agent in a batch finishes. When every open sub-agent has sent no event for `swarm_stall_minutes` (default 30), the session reports anyway. If some sub-agents finished, their findings go out in a partial recap, and the open ones carry over and report when they end. If none finished, a stall notice names the silent ones. If one sub-agent goes silent while another is still at work, a stall notice names the silent one at once, and the finished findings wait for the working one as before. Each open sub-agent is named with how long it has been silent and the tool call it is inside, if one is open. The report never stops a sub-agent: silence cannot tell a wedged tool from a long build, so stopping one is your decision. Set the key to `0` to turn the report off. `/settings` has the same control under agents.
 

@@ -75,6 +75,44 @@ drive terva into the busy state so the window overlaps the spike. The
 `-http=:` form opens an interactive flame graph in the browser; drop it
 and use `top30` / `list <Func>` in the terminal instead.
 
+## A slow start
+
+A start that takes seconds before the first frame is a different capture.
+The busy state is the boot itself, and it can end before you type a
+command in a second shell. So start the capture first, and let it retry
+until the endpoint answers:
+
+```bash
+# shell 1: retries until terva binds the port, then records 20 seconds
+until curl -sf -o boot.pprof 'http://localhost:6060/debug/pprof/profile?seconds=20'; do sleep 0.1; done
+
+# shell 2: the same start that is slow for you
+TERVA_PPROF=localhost:6060 terva --resume --cwd ~/src/the-slow-project
+
+# after shell 1 returns
+go tool pprof -top "$(command -v terva)" boot.pprof
+```
+
+`main` calls `maybeStartPprof` in its first three lines, so the endpoint
+is up before terva reads any state. Use the `just install-dev` build for
+this, as for any profile.
+
+To profile a start without a change to your own state, point
+`TERVA_HOME` at a copy of the state directory. The copy holds
+`auth.json`, so keep it on this machine and delete it afterwards.
+
+On 2026-12-01 this capture found the cause of a slow start. 90% of boot
+CPU was in `Swarm.Reload`, which reads the whole `events.jsonl` of each
+sub-agent through `buildDetachedAgent` and `ReadEventLog`. One sub-agent
+had a 2.47 GB log of `tool_progress` lines from one `bash` call. 51% of
+the CPU was the decode of each line, and 31% was `isLikelyDoubleWrite`
+re-encoding adjacent streaming events. Both of those costs are gone:
+`readEvents` now reads only the timestamp of a `tool_progress` line and
+folds a run of them into one event. The read of the whole file remains.
+Look for `Swarm.Reload` and `session.DescribeSessions` near the top of a
+boot profile. Both read whole files, so their cost grows with what terva
+has written.
+
 ## The free GC probe
 
 Before reaching for pprof, `GODEBUG=gctrace=1` costs nothing and directly

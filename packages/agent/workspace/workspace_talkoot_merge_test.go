@@ -167,9 +167,14 @@ func tell(t *testing.T, w *Workspace, body string) {
 	if _, err := w.talkootPost(t.Context(), "crew", "sothr", []string{"helm"}, body, nil, ""); err != nil {
 		t.Fatal(err)
 	}
+	// ⚠️ A turn count that rose does not prove that the turn read body. A
+	// routine's report wakes helm too. CI run 8574 failed with a last request
+	// that held the report and not the person's text, and the cause is not
+	// proven (TKT-01M8T7SKMG). So the wait also asks for body in helm's
+	// session, which only the turn that read it puts there.
 	waitTalkoot(t, "helm's turn after "+body, func() bool {
 		m := memberView(t, w, "crew", "helm")
-		return m.Status.Turns > turns && !m.Status.Working
+		return m.Status.Turns > turns && !m.Status.Working && strings.Contains(sessionSays(t, w, m.Session), body)
 	})
 }
 

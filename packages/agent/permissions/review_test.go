@@ -333,6 +333,23 @@ func TestAToolOfAnExtensionThatAsksForAReview(t *testing.T) {
 // is counted or refused, and it never passes as no request.
 func TestTheReviewCountOfALongLine(t *testing.T) {
 	r := reviewRule()
+	// ⚠️ A bound in seconds holds for one machine speed. The slowest lines
+	// here take 2.5 seconds with the race detector on an idle machine, and
+	// 11 seconds with 32 busy loops beside a run at GOMAXPROCS=2. Three gate
+	// runs on 2026-12-02 took 21.7 to 22.8 seconds with another CI run on the
+	// same runner and nothing wrong (TKT-01M8W587S3). So the bound is also a
+	// multiple of a plain line that is timed in this same run, as in
+	// TestALongLineIsReadInTime: the load that slows one slows the other.
+	// The plain line is one command, so a read of the whole line for each
+	// command does not slow it.
+	plain := "echo" + strings.Repeat(" git", 20000)
+	unit := time.Hour
+	for range 2 {
+		start := time.Now()
+		r.Count("bash", bashCall(t, plain))
+		unit = min(unit, time.Since(start))
+	}
+	t.Logf("the plain line of %d bytes took %s", len(plain), unit)
 	for name, tc := range map[string]struct {
 		line string
 		want int
@@ -354,8 +371,10 @@ func TestTheReviewCountOfALongLine(t *testing.T) {
 	} {
 		start := time.Now()
 		n, why := r.Count("bash", bashCall(t, tc.line))
-		if took := time.Since(start); took > 20*time.Second {
-			t.Errorf("%s: the count took %v", name, took)
+		// A line fails when it passes both bounds: the seconds, and the
+		// multiple of the plain line.
+		if took := time.Since(start); took > 20*time.Second && took > 15*unit {
+			t.Errorf("%s: the count took %v, and the plain line took %s", name, took, unit)
 		}
 		want := ""
 		switch {
