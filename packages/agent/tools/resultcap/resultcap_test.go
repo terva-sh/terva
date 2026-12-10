@@ -15,6 +15,35 @@ import (
 	"terva.sh/terva/packages/testsupport"
 )
 
+// SpillWriter keeps exactly SpillCap bytes, the write that crosses the cap
+// included, and drops every write after it.
+func TestSpillWriterStopsAtTheCap(t *testing.T) {
+	useTempDir(t)
+	old := SpillCap
+	SpillCap = 10
+	t.Cleanup(func() { SpillCap = old })
+
+	w := NewSpillWriter("test")
+	w.Write([]byte("abcdef"))
+	if w.Capped() {
+		t.Fatal("capped under the cap")
+	}
+	w.Write([]byte("ghijkl"))
+	w.Write([]byte("mnop"))
+	w.Close()
+	t.Cleanup(w.Discard)
+	if !w.Capped() {
+		t.Fatal("not capped past the cap")
+	}
+	b, err := os.ReadFile(w.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "abcdefghij" {
+		t.Errorf("the file holds %q; want the first 10 bytes", b)
+	}
+}
+
 // useTempDir points os.TempDir at a fresh directory for the test, so a spill
 // lands where the test can see it and is removed afterwards.
 func useTempDir(t *testing.T) string {

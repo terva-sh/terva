@@ -231,6 +231,12 @@ func (t *BashTool) Execute(ctx context.Context, raw json.RawMessage, progress fu
 			// marker names the exact read call, by line or by byte_offset, so
 			// the footer points at it and gives no position of its own.
 			fmt.Fprintf(&sb, " (full output: %s — read this file as the note in the middle of the output says, and do not run the command again)", fullPath)
+			// The inline view stays as it is. Only the footer says that the
+			// file stops short of the stream, so a line past the cap that the
+			// marker names is not in the file.
+			if spill.Capped() {
+				fmt.Fprintf(&sb, " (the full output file stops at %d MiB. The command ran on past that point, and terva did not save the rest of its output.)", resultcap.SpillCap>>20)
+			}
 		}
 	} else {
 		spill.Discard()
@@ -259,6 +265,7 @@ func (t *BashTool) Execute(ctx context.Context, raw json.RawMessage, progress fu
 			"full_output_path": fullPath,
 			"lines_truncated":  truncLines,
 			"bytes_truncated":  truncBytes,
+			"spill_capped":     fullPath != "" && spill.Capped(),
 			"timed_out":        timedOut,
 			"duration_ms":      elapsed.Milliseconds(),
 		},

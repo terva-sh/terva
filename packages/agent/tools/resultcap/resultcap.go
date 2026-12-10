@@ -196,7 +196,21 @@ type SpillWriter struct {
 	f    *os.File
 	path string
 	err  error
+	// n counts the bytes written to the file. capped is set when a write
+	// reached SpillCap and the writer dropped the rest of the stream.
+	n      int64
+	capped bool
 }
+
+// SpillCap is the most one spill file holds, 256 MiB. A var so tests can
+// lower it without writing 256 MiB.
+//
+// 🔑 Past the cap the writer drops the rest and the tool runs on. One bash call
+// that streamed raw bytes for 50 seconds wrote a 2.0 GB spill file to /tmp,
+// a tmpfs on that machine (docs/proposals/bounded-swarm-logs.md). A cap that
+// failed the write or ended the command would kill work the model started on
+// purpose, and nobody reads past 256 MiB of a spill.
+var SpillCap int64 = 256 << 20
 
 // NewSpillWriter returns a writer whose file will be named
 // terva-<kind>-<hex>.log in the OS temp directory, with mode 0600.
@@ -206,8 +220,15 @@ func NewSpillWriter(kind string) *SpillWriter { return &SpillWriter{kind: kind} 
 // latched and silently swallow further writes. A failed spill must not break
 // the tool, and the inline (capped) output still stands.
 func (w *SpillWriter) Write(p []byte) {
-	if w.err != nil {
+	if w.err != nil || w.capped {
 		return
+	}
+	if room := SpillCap - w.n; int64(len(p)) > room {
+		p = p[:max(room, 0)]
+		w.capped = true
+		if len(p) == 0 {
+			return
+		}
 	}
 	if w.f == nil {
 		b := make([]byte, 6)
@@ -220,10 +241,16 @@ func (w *SpillWriter) Write(p []byte) {
 		}
 		w.f, w.path = f, name
 	}
-	if _, err := w.f.Write(p); err != nil {
+	n, err := w.f.Write(p)
+	w.n += int64(n)
+	if err != nil {
 		w.err = err
 	}
 }
+
+// Capped reports whether the file stopped at SpillCap. The stream went on past
+// it, and the file holds only its first SpillCap bytes.
+func (w *SpillWriter) Capped() bool { return w.capped }
 
 // Close flushes and closes the backing file (if any).
 func (w *SpillWriter) Close() {

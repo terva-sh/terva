@@ -128,6 +128,14 @@ These truncate and tell the model how to page for more.
 | `read` inline image | 5 MiB | `tools.maxImageBytes` | rejected with a size error |
 | `grep` per-file scan | 10 MiB | `tools.maxReadFileBytes` | stops at the cap |
 
+A tool result over 50 KiB keeps its full output in a spill file in the OS
+temp directory, which the model pages with `read`. The spill file has a cap
+of its own, because one `bash` call once streamed 2.0 GB into it.
+
+| Boundary | Limit | Where | On exceed |
+| --- | --- | --- | --- |
+| Spill file of one tool call | 256 MiB | `resultcap.SpillCap` | the file keeps its first 256 MiB and drops the rest. The command runs on, the inline view is unchanged, and the `bash` footer says the file stops at the cap (`spill_capped` in the result details) |
+
 ## In-engine scripting (`jsengine`)
 
 A script running on the embedded JS engine ([scripting.md](scripting.md)) pulls
