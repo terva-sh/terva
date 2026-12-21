@@ -28,6 +28,10 @@ type CardModelController interface {
 	// leaves the card's model alone, which is why it is its own verb: an
 	// absent field on cardmodel.set already means "clear the model".
 	CardMaxTokensSet(ctx context.Context, p CardMaxTokensSetParams) error
+	// CardUserPersonaSet names the saved user persona a new chat with the
+	// card opens as, or clears it with an empty ref. Its own verb for the
+	// reason CardMaxTokensSet is.
+	CardUserPersonaSet(ctx context.Context, p CardUserPersonaSetParams) error
 }
 
 // DefaultForParams names the context to resolve a default for. Both fields are
@@ -62,6 +66,10 @@ type DefaultForResult struct {
 	// CapSource value. Both are empty when no card was asked about.
 	MaxTokens       int    `json:"max_tokens,omitempty"`
 	MaxTokensSource string `json:"max_tokens_source,omitempty"`
+	// UserPersona is the ref of the saved user persona this card's new chats
+	// open as, when the card names one that still exists. Empty means the
+	// global default applies.
+	UserPersona string `json:"user_persona,omitempty"`
 }
 
 // The rungs a Stage output cap resolves through, highest first.
@@ -70,6 +78,13 @@ const (
 	CapSourceStage   = "stage"   // the person's default in stage_output_caps
 	CapSourceBuiltin = "builtin" // terva's own value for the tool
 )
+
+// CardUserPersonaSetParams names the saved user persona a new chat with the
+// card opens as. An empty Ref clears it.
+type CardUserPersonaSetParams struct {
+	Card string `json:"card"`
+	Ref  string `json:"ref,omitempty"`
+}
 
 // CardMaxTokensSetParams sets or clears a card's output cap: the answer room
 // for that character's lines. 0 clears it, and the card inherits again.

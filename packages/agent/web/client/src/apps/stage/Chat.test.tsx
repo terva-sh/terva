@@ -668,6 +668,11 @@ describe('Chat character-card access from the header', () => {
 
     fireEvent.click(chip!)
     await flush()
+    // The chip opens the persona menu now; its last row is the way to the
+    // studio for editing or creating.
+    expect(onOpenStudio).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Edit or create…'))
+    await flush()
     expect(onOpenStudio).toHaveBeenCalledTimes(1)
     // The You tab, carrying the scene it was opened from — without the session
     // the tab would edit the saved library instead of steering this chat.

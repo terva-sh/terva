@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"terva.sh/terva/packages/agent/build"
@@ -113,8 +114,52 @@ func (w *Workspace) ModelDefaultFor(_ context.Context, p ctrlproto.DefaultForPar
 	res := ctrlproto.DefaultForResult{Provider: prov, Model: model, Source: source}
 	if card := strings.TrimSpace(p.Card); card != "" {
 		res.MaxTokens, res.MaxTokensSource = answerRoom(toolVoice, card)
+		if up, ok := w.cardUserPersona(card); ok {
+			res.UserPersona = up.Ref
+		}
 	}
 	return res, nil
+}
+
+// cardUserPersona resolves the saved user persona a card's new chats open as.
+// A ref that no longer names a saved persona reads as unset, so the session
+// falls through to the global default rather than to nobody.
+func (w *Workspace) cardUserPersona(card string) (build.UserPersona, bool) {
+	if card == "" {
+		return build.UserPersona{}, false
+	}
+	cm, ok, _ := w.cardModelStore().Get(card)
+	if !ok || cm.UserPersona == "" {
+		return build.UserPersona{}, false
+	}
+	up, err := w.userPersonaStore().Get(cm.UserPersona)
+	if err != nil {
+		return build.UserPersona{}, false
+	}
+	return up, true
+}
+
+// CardUserPersonaSet names the saved user persona a new chat with the card
+// opens as, or clears it. A ref that names no saved persona is refused, so
+// the sheet cannot store a choice that would silently not apply.
+func (w *Workspace) CardUserPersonaSet(_ context.Context, p ctrlproto.CardUserPersonaSetParams) error {
+	card := strings.TrimSpace(p.Card)
+	if card == "" {
+		return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "a card persona needs a card")
+	}
+	ref := strings.TrimSpace(p.Ref)
+	if ref != "" {
+		up, err := w.userPersonaStore().Get(ref)
+		if err != nil {
+			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("no saved persona %q", ref))
+		}
+		ref = up.Ref
+	}
+	if err := w.cardModelStore().SetUserPersona(card, ref); err != nil {
+		return ctrlproto.Errorf(cardStoreCode(err), "set card persona: %v", err)
+	}
+	w.broadcastLibraryChanged()
+	return nil
 }
 
 // CardMaxTokensSet writes a card's output cap, or clears it at 0. A cap
@@ -129,7 +174,7 @@ func (w *Workspace) CardMaxTokensSet(_ context.Context, p ctrlproto.CardMaxToken
 		return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("a cap must be from %d to %d tokens, or 0 to clear it", config.MinStageOutputCap, config.MaxStageOutputCap))
 	}
 	if err := w.cardModelStore().SetMaxTokens(card, p.MaxTokens); err != nil {
-		return ctrlproto.Errorf(ctrlproto.CodeInternal, "set card cap: %v", err)
+		return ctrlproto.Errorf(cardStoreCode(err), "set card cap: %v", err)
 	}
 	w.broadcastLibraryChanged()
 	return nil
@@ -157,4 +202,13 @@ func (w *Workspace) CardModelSet(_ context.Context, p ctrlproto.CardModelSetPara
 	}
 	w.broadcastLibraryChanged()
 	return nil
+}
+
+// cardStoreCode names the wire code for a card-model store error: a card id
+// the store refuses is the caller's mistake, and anything else is ours.
+func cardStoreCode(err error) string {
+	if errors.Is(err, build.ErrInvalidCardID) {
+		return ctrlproto.CodeBadRequest
+	}
+	return ctrlproto.CodeInternal
 }

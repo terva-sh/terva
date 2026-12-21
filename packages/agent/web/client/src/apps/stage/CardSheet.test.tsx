@@ -28,6 +28,8 @@ function stub(defaultFor: DefaultForResult | Error) {
           return defaultFor
         case 'cardmodel.set':
           return {}
+        case 'userpersonas.list':
+          return { personas: [{ ref: 'kira', name: 'Kira', default: true }, { ref: 'aki', name: 'Aki' }] }
         default:
           return {}
       }
@@ -119,5 +121,28 @@ describe('CardSheet line length', () => {
     await waitFor(() => expect(screen.getByText('Line length')).toBeTruthy())
     fireEvent.blur(document.getElementById('stage-cardsheet-cap') as HTMLInputElement)
     expect(client.sent('cardmodel.set_max_tokens').length).toBe(0)
+  })
+})
+
+describe('CardSheet persona for new chats', () => {
+  it('shows the inherited default, and files a persona for the card', async () => {
+    const client = stub({ provider: 'openai', model: 'gpt-5.5', source: 'workspace', max_tokens: 1200, max_tokens_source: 'builtin' })
+    render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
+    await waitFor(() => expect(document.getElementById('stage-cardsheet-persona')).toBeTruthy())
+    const select = document.getElementById('stage-cardsheet-persona') as HTMLSelectElement
+    expect(select.value).toBe('')
+    expect(select.options[0].textContent).toBe('Workspace default (Kira)')
+
+    fireEvent.change(select, { target: { value: 'aki' } })
+    await waitFor(() => expect(client.last('cardmodel.set_user_persona')?.params).toEqual({ card: 'c1', ref: 'aki' }))
+  })
+
+  it('selects the card’s own persona, and clears it back to the default', async () => {
+    const client = stub({ provider: 'openai', model: 'gpt-5.5', source: 'workspace', max_tokens: 1200, max_tokens_source: 'builtin', user_persona: 'aki' })
+    render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
+    await waitFor(() => expect((document.getElementById('stage-cardsheet-persona') as HTMLSelectElement)?.value).toBe('aki'))
+    const select = document.getElementById('stage-cardsheet-persona') as HTMLSelectElement
+    fireEvent.change(select, { target: { value: '' } })
+    await waitFor(() => expect(client.last('cardmodel.set_user_persona')?.params).toEqual({ card: 'c1', ref: '' }))
   })
 })

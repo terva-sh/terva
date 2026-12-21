@@ -415,6 +415,9 @@ const (
 	// cardmodel.set_max_tokens writes or clears a card's output cap, leaving
 	// its model alone.
 	MethodCardMaxTokensSet Method = "cardmodel.set_max_tokens" // params CardMaxTokensSetParams
+	// cardmodel.set_user_persona names the saved user persona a new chat with
+	// the card opens as.
+	MethodCardUserPersonaSet Method = "cardmodel.set_user_persona" // params CardUserPersonaSetParams
 
 	// Directed authorship (optional; served only by a DirectController). Posts an
 	// approved character/narrator line INTO the transcript — the commit half of
@@ -522,7 +525,7 @@ func (m Method) Group() Group {
 		MethodWorldsLorePut, MethodWorldsLoreDelete, MethodWorldsSet, MethodWorldsAddCharacter, MethodWorldsRemoveCharacter, MethodWorldsEditCharacter, MethodWorldsCreateCharacter,
 		MethodCardGroupsList, MethodCardGroupSave, MethodCardGroupDelete, MethodCardGroupSetMembers,
 		MethodSessionGroupsList, MethodSessionGroupSave, MethodSessionGroupDelete, MethodSessionGroupSetMembers,
-		MethodModelDefaultFor, MethodCardModelSet, MethodCardMaxTokensSet,
+		MethodModelDefaultFor, MethodCardModelSet, MethodCardMaxTokensSet, MethodCardUserPersonaSet,
 		MethodUserPersonasList, MethodUserPersonaSave, MethodUserPersonaDelete, MethodUserPersonaSetDefault:
 		return GroupControl
 	case MethodReplayControl, MethodReplayState:

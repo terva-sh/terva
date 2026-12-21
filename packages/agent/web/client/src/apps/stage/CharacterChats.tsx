@@ -17,8 +17,12 @@ export function CharacterChats(props: {
   onNew: () => void
   onDetails: () => void
   onDelete: (session: SessionInfo) => void
+  // The chat this sheet was opened from, when it was opened inside one. Its row
+  // is marked, and it has no delete: a scene cannot delete itself out from
+  // under the person reading it.
+  current?: string
 }) {
-  const { card, chats, busy, onClose, onOpen, onNew, onDetails, onDelete } = props
+  const { card, chats, busy, onClose, onOpen, onNew, onDetails, onDelete, current } = props
   return (
     <div class="stage-sheet-backdrop" onClick={onClose}>
       <div class="stage-sheet stage-sheet--chats" onClick={(e) => e.stopPropagation()}>
@@ -52,9 +56,16 @@ export function CharacterChats(props: {
 
         <ul class="stage-charchats__list">
           {chats.map((s) => (
-            <li key={s.id} class="stage-charchats__row">
-              <button class="stage-charchats__item" onClick={() => onOpen(s.id)}>
-                <span class="stage-charchats__title">{s.title || t('Untitled')}</span>
+            <li key={s.id} class={`stage-charchats__row ${s.id === current ? 'stage-charchats__row--current' : ''}`}>
+              <button
+                class="stage-charchats__item"
+                aria-current={s.id === current ? 'true' : undefined}
+                onClick={() => (s.id === current ? onClose() : onOpen(s.id))}
+              >
+                <span class="stage-charchats__title">
+                  {s.title || t('Untitled')}
+                  {s.id === current && <span class="stage-charchats__here">{t('open now')}</span>}
+                </span>
                 <span class="stage-charchats__sub">
                   {s.experience === 'play' && <span class="stage-charchats__exp">{t('play')}</span>}
                   {(s.messages ?? 0) > 0 && (
@@ -65,9 +76,11 @@ export function CharacterChats(props: {
                   {relativeTime(s.updated) && <span class="stage-charchats__when">{relativeTime(s.updated)}</span>}
                 </span>
               </button>
-              <button class="stage-charchats__del" title={t('Delete this chat')} aria-label={t('Delete this chat')} onClick={() => onDelete(s)}>
-                🗑
-              </button>
+              {s.id !== current && (
+                <button class="stage-charchats__del" title={t('Delete this chat')} aria-label={t('Delete this chat')} onClick={() => onDelete(s)}>
+                  🗑
+                </button>
+              )}
             </li>
           ))}
         </ul>

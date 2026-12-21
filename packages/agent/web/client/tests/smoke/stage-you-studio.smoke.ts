@@ -69,6 +69,9 @@ test('stage: the You tab steers the scene it was opened from', async ({ page }) 
   await expect(chip).toContainText('Kira')
   await chip.click()
 
+  // The chip opens a menu of saved personas. Its last row leads to the studio.
+  await page.locator('.stage-personamenu__item', { hasText: 'Edit or create' }).click()
+
   // ...and lands on the studio's You tab, with the character on the other one.
   await expect(page.locator('.stage-you')).toBeVisible()
   await expect(page.locator('.stage-studio__tab--on')).toHaveText('You')

@@ -70,6 +70,7 @@ export type Verb =
   | 'cardgroups.set_members'
   | 'cardmodel.set'
   | 'cardmodel.set_max_tokens'
+  | 'cardmodel.set_user_persona'
   | 'cards.delete'
   | 'cards.doctor'
   | 'cards.duplicate'
@@ -632,6 +633,11 @@ export interface CardSummary {
   world_of?: string
 }
 
+export interface CardUserPersonaSetParams {
+  card: string
+  ref?: string
+}
+
 export interface CardView extends CardSummary {
   raw: unknown
   warnings?: string[]
@@ -841,6 +847,7 @@ export interface DefaultForResult {
   source: 'card' | 'world' | 'workspace'
   max_tokens?: number
   max_tokens_source?: string
+  user_persona?: string
 }
 
 export interface DirectTurnParams {
@@ -3229,6 +3236,7 @@ export interface VerbParams {
   'cardgroups.set_members': CardGroupSetMembersParams
   'cardmodel.set': CardModelSetParams
   'cardmodel.set_max_tokens': CardMaxTokensSetParams
+  'cardmodel.set_user_persona': CardUserPersonaSetParams
   'cards.delete': CardDeleteParams
   'cards.doctor': DoctorParams
   'cards.duplicate': CardDuplicateParams
@@ -3427,6 +3435,7 @@ export interface VerbResults {
   'cardgroups.set_members': Group
   'cardmodel.set': void
   'cardmodel.set_max_tokens': void
+  'cardmodel.set_user_persona': void
   'cards.delete': void
   'cards.doctor': DoctorResult
   'cards.duplicate': CardView

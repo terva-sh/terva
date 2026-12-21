@@ -116,15 +116,15 @@ func TestCardModelStoreCapRidesBesideTheModel(t *testing.T) {
 	}
 }
 
-// The model and the cap share one file, so the two setters must not race: an
-// unserialized pair can each read the old doc, and the later write restores the
-// field the other one changed.
+// The model, the cap and the persona share one file, so the setters must not
+// race: an unserialized pair can each read the old doc, and the later write
+// restores the field the other one changed.
 func TestCardModelStoreSettersDoNotLoseEachOther(t *testing.T) {
 	t.Setenv("TERVA_HOME", testsupport.TempDir(t))
 	const id = "alice-abc123"
 	for i := 1; i <= 50; i++ {
 		var wg sync.WaitGroup
-		wg.Add(2)
+		wg.Add(3)
 		go func() {
 			defer wg.Done()
 			if err := NewCardModelStore().Set(id, "openai", "gpt-x"); err != nil {
@@ -137,9 +137,15 @@ func TestCardModelStoreSettersDoNotLoseEachOther(t *testing.T) {
 				t.Error(err)
 			}
 		}()
+		go func() {
+			defer wg.Done()
+			if err := NewCardModelStore().SetUserPersona(id, "kira"); err != nil {
+				t.Error(err)
+			}
+		}()
 		wg.Wait()
 		got, _, err := NewCardModelStore().Get(id)
-		if err != nil || got.Model != "gpt-x" || got.MaxTokens != 600 {
+		if err != nil || got.Model != "gpt-x" || got.MaxTokens != 600 || got.UserPersona != "kira" {
 			t.Fatalf("round %d lost a field: %+v err=%v", i, got, err)
 		}
 		if err := NewCardModelStore().Delete(id); err != nil {

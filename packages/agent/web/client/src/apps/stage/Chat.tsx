@@ -13,6 +13,7 @@ import type {
   ModelsResult,
   ReasoningRungInfo,
   SessionInfo,
+  SessionsResult,
 } from '../../platform/ctrlproto/types'
 import type { Item } from '../../platform/conversation/store'
 import { t, tn } from '../../i18n'
@@ -36,6 +37,8 @@ import { DoctorOverlay, type DoctorAsk } from './SessionDoctor'
 import { SceneStateCard, sceneStateOf } from './SceneState'
 import { NextSceneSheet } from './NextScene'
 import { CardSheet } from './CardSheet'
+import { PersonaMenu } from './PersonaMenu'
+import { CharacterChats } from './CharacterChats'
 import type { StudioTab } from './CharacterStudio'
 import type { ScenePersona } from './YouEditor'
 
@@ -142,6 +145,10 @@ export function Chat(props: {
   // off to the character studio, which owns the editor's whole lifecycle.
   const [cardView, setCardView] = useState<CardView | null>(null)
   const [cardSheet, setCardSheet] = useState(false)
+  // This character's other chats, for switching without a trip back to the
+  // Library. Null while the sheet is closed; fetched fresh on every open, so
+  // a chat started or renamed elsewhere shows up.
+  const [cardChats, setCardChats] = useState<SessionInfo[] | null>(null)
   const [editing, setEditing] = useState<{ idx: number; text: string } | null>(null)
   // The guided-regenerate box on the last response: null is closed, and ↻ stays a
   // one-click plain regenerate whether it is open or not. ignorePrior is per
@@ -303,6 +310,24 @@ export function Chat(props: {
     pronouns: info?.user_pronouns ?? '',
   }
 
+  // Open the character's chats sheet: the Library's resume-or-start sheet,
+  // filtered to this card, newest first as sessions.list returns them.
+  const openCardChats = () => {
+    const card = info?.card
+    if (!card) return
+    client
+      .send<SessionsResult>('sessions.list', {})
+      .then((r) => setCardChats((r.sessions ?? []).filter((s) => s.card === card)))
+      .catch((e: unknown) => setError(errText(e)))
+  }
+  const deleteCardChat = (s: SessionInfo) => {
+    if (!window.confirm(t("Delete “%s”? This can't be undone.", s.title || t('this chat')))) return
+    client
+      .send('sessions.delete', null, s.id)
+      .then(() => setCardChats((cs) => (cs ? cs.filter((c) => c.id !== s.id) : cs)))
+      .catch((e: unknown) => setError(errText(e)))
+  }
+
   // Start a fresh chat with this same character — the card sheet's Start button,
   // reachable from inside a scene without a trip back to the Library.
   const startChatFrom = (greeting: number) => {
@@ -353,6 +378,18 @@ export function Chat(props: {
           ) : (
             <span class="stage-chat__title">{title}</span>
           )}
+          {/* The character's other chats: switch between them, or start one,
+              without backing out to the Library to pick the character again. */}
+          {info?.card && cardView && (
+            <button
+              class="stage-chat__chatsbtn"
+              title={t('Your chats with %s', character?.name ?? title)}
+              aria-label={t('Your chats with %s', character?.name ?? title)}
+              onClick={openCardChats}
+            >
+              ⇄
+            </button>
+          )}
           {/* Who you are in this scene, next to who you are playing with. The
               persona was steerable only from a tab inside the drawer, which is a
               strange place for the answer to "who am I here" — it belongs where
@@ -362,14 +399,12 @@ export function Chat(props: {
               Immersive sessions only: user.bind is a bad request elsewhere, and
               the cartographer's workshop has no "you" to play. */}
           {isImmersive && (
-            <button
-              class={`stage-chat__playingas ${playingAs ? '' : 'stage-chat__playingas--unset'}`}
-              title={playingAs ? t('You are playing as %s — edit or switch', playingAs) : t('Set who you are in this scene')}
-              onClick={() => props.onOpenStudio({ tab: 'you', card: cardView, scene: scenePersona })}
-            >
-              <span class="stage-chat__playingas__icon" aria-hidden="true">🎭</span>
-              <span class="stage-chat__playingas__name">{playingAs || t('Who are you?')}</span>
-            </button>
+            <PersonaMenu
+              client={client}
+              sessionId={sessionId}
+              playingAs={playingAs}
+              onEdit={() => props.onOpenStudio({ tab: 'you', card: cardView, scene: scenePersona })}
+            />
           )}
         </div>
         <div class="stage-chat__right">
@@ -704,6 +739,30 @@ export function Chat(props: {
           sheet fetches the full card itself; a CardView already satisfies its
           CardSummary prop, so the one Chat holds seeds it with no extra fetch.
           ✎ Edit hands off to the editor, and a save refreshes the header. */}
+      {cardChats && cardView && (
+        <CharacterChats
+          card={cardView}
+          chats={cardChats}
+          busy={busy}
+          current={sessionId}
+          onClose={() => setCardChats(null)}
+          onOpen={(id) => {
+            setCardChats(null)
+            discardDraft()
+            onOpenSession(id)
+          }}
+          onNew={() => {
+            setCardChats(null)
+            startChatFrom(0)
+          }}
+          onDetails={() => {
+            setCardChats(null)
+            setCardSheet(true)
+          }}
+          onDelete={deleteCardChat}
+        />
+      )}
+
       {cardSheet && cardView && (
         <CardSheet
           client={client}

@@ -704,6 +704,7 @@
   "no record %q": "no record %q",
   "no roster character %q to focus on": "no roster character %q to focus on",
   "no running terva found — start one with `terva web`, or pass --endpoint": "no running terva found — start one with `terva web`, or pass --endpoint",
+  "no saved persona %q": "no saved persona %q",
   "no saved user persona %q": "no saved user persona %q",
   "no secrets key configured — nothing to rotate (`terva secret init` sets one up)": "no secrets key configured — nothing to rotate (`terva secret init` sets one up)",
   "no secrets key configured — run `terva secret init` first (it migrates as part of setup)": "no secrets key configured — run `terva secret init` first (it migrates as part of setup)",

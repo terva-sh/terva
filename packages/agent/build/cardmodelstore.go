@@ -2,6 +2,7 @@ package build
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ import (
 // never rewrites the card JSON, so an exported or shared card carries none of
 // the local choice. One flat file per card, keyed by the library card id:
 //
-//	$TERVA_HOME/card-models/<cardid>.json  — {provider, model, max_tokens}
+//	$TERVA_HOME/card-models/<cardid>.json  — {provider, model, max_tokens, user_persona}
 //
 // The pref is a SEED, not a live binding — a session started from the card
 // resolves its base model through this (the top rung of Card → World →
@@ -40,11 +41,25 @@ type CardModel struct {
 	// MaxTokens is the answer room for this character's lines, in output
 	// tokens. 0 means the card inherits.
 	MaxTokens int `json:"max_tokens,omitempty"`
+	// UserPersona is the ref of the saved user persona a new chat with this
+	// card opens as. Empty means the global default applies.
+	UserPersona string `json:"user_persona,omitempty"`
 }
 
 // empty reports whether doc carries nothing worth a file.
 func (doc CardModel) empty() bool {
-	return doc.Provider == "" && doc.Model == "" && doc.MaxTokens <= 0
+	return doc.Provider == "" && doc.Model == "" && doc.MaxTokens <= 0 && doc.UserPersona == ""
+}
+
+// ErrInvalidCardID marks a card id the store refuses: empty, or one that would
+// leave the store's directory. It is the caller's mistake, not a disk failure.
+var ErrInvalidCardID = errors.New("invalid card id")
+
+func validCardID(id string) error {
+	if slug.ValidID(id) != nil {
+		return fmt.Errorf("%w %q", ErrInvalidCardID, id)
+	}
+	return nil
 }
 
 // CardModelDir is the on-disk root, created lazily on first Set; a missing
@@ -66,7 +81,7 @@ func NewCardModelStore() *CardModelStore { return &CardModelStore{dir: CardModel
 // Get loads a card's pref. The bool is false (with no error) when the card has
 // none — the common case — so a fallback lookup reads cleanly as "not set".
 func (s *CardModelStore) Get(cardID string) (CardModel, bool, error) {
-	if err := slug.ValidID(cardID); err != nil {
+	if err := validCardID(cardID); err != nil {
 		return CardModel{}, false, err
 	}
 	raw, err := os.ReadFile(filepath.Join(s.dir, cardID+".json"))
@@ -124,9 +139,22 @@ func (s *CardModelStore) SetMaxTokens(cardID string, n int) error {
 	return s.write(cardID, doc)
 }
 
+// SetUserPersona writes the saved user persona a new chat with the card opens
+// as, or clears it when ref is empty. The other fields are kept.
+func (s *CardModelStore) SetUserPersona(cardID, ref string) error {
+	cardModelMu.Lock()
+	defer cardModelMu.Unlock()
+	doc, _, err := s.Get(cardID)
+	if err != nil {
+		doc = CardModel{} // as in Set
+	}
+	doc.UserPersona = ref
+	return s.write(cardID, doc)
+}
+
 // write persists doc, or deletes the file when doc is empty.
 func (s *CardModelStore) write(cardID string, doc CardModel) error {
-	if err := slug.ValidID(cardID); err != nil {
+	if err := validCardID(cardID); err != nil {
 		return err
 	}
 	if doc.empty() {
@@ -145,7 +173,7 @@ func (s *CardModelStore) write(cardID string, doc CardModel) error {
 // Delete drops a card's pref. A card that never had one is not an error — the
 // end state (no pref) is the same either way.
 func (s *CardModelStore) Delete(cardID string) error {
-	if err := slug.ValidID(cardID); err != nil {
+	if err := validCardID(cardID); err != nil {
 		return err
 	}
 	err := os.Remove(filepath.Join(s.dir, cardID+".json"))

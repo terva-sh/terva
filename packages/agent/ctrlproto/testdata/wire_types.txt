@@ -196,6 +196,9 @@ CardSummary
 	favorite	bool	omitempty
 	variant_of	string	omitempty
 	world_of	string	omitempty
+CardUserPersonaSetParams
+	card	string
+	ref	string	omitempty
 CardView
 	<embedded>	CardSummary
 	raw	json.RawMessage
@@ -352,6 +355,7 @@ DefaultForResult
 	source	DefaultSource
 	max_tokens	int	omitempty
 	max_tokens_source	string	omitempty
+	user_persona	string	omitempty
 DirectTurnParams
 	text	string
 DoctorDecision

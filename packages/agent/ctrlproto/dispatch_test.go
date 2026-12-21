@@ -703,6 +703,10 @@ func (r *recorder) CardMaxTokensSet(_ context.Context, p CardMaxTokensSetParams)
 	r.note("CardMaxTokensSet", "", p)
 	return nil
 }
+func (r *recorder) CardUserPersonaSet(_ context.Context, p CardUserPersonaSetParams) error {
+	r.note("CardUserPersonaSet", "", p)
+	return nil
+}
 func (r *recorder) CardModelSet(_ context.Context, p CardModelSetParams) error {
 	r.note("CardModelSet", "", p)
 	return nil
@@ -841,6 +845,7 @@ func dispatchCases() []dispatchCase {
 		{MethodModelDefaultFor, DefaultForParams{Card: "card-dm"}, "ModelDefaultFor", DefaultForParams{Card: "card-dm"}},
 		{MethodCardModelSet, CardModelSetParams{Card: "card-cm", Provider: "openai", Model: "gpt-5.6"}, "CardModelSet", CardModelSetParams{Card: "card-cm", Provider: "openai", Model: "gpt-5.6"}},
 		{MethodCardMaxTokensSet, CardMaxTokensSetParams{Card: "card-cm", MaxTokens: 600}, "CardMaxTokensSet", CardMaxTokensSetParams{Card: "card-cm", MaxTokens: 600}},
+		{MethodCardUserPersonaSet, CardUserPersonaSetParams{Card: "card-cm", Ref: "kira"}, "CardUserPersonaSet", CardUserPersonaSetParams{Card: "card-cm", Ref: "kira"}},
 		{MethodSessionGroupDelete, SessionGroupDeleteParams{ID: "sg-del"}, "SessionGroupDelete", SessionGroupDeleteParams{ID: "sg-del"}},
 
 		// --- directed authorship: the if-chain's trailing arm was PostLine ---

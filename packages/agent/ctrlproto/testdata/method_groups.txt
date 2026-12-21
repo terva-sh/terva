@@ -18,6 +18,7 @@ cardgroups.save	control
 cardgroups.set_members	control
 cardmodel.set	control
 cardmodel.set_max_tokens	control
+cardmodel.set_user_persona	control
 cards.delete	control
 cards.doctor	control
 cards.duplicate	control

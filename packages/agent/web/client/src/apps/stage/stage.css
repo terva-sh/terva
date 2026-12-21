@@ -1355,6 +1355,10 @@ button:disabled {
   letter-spacing: 0.06em;
   color: var(--stage-muted);
 }
+.stage-cardsheet__persona {
+  width: auto;
+  max-width: 100%;
+}
 .stage-cardsheet__cap {
   width: 9rem;
   padding: 0.3rem 0.5rem;

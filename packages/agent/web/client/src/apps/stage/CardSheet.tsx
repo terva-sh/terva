@@ -5,7 +5,7 @@ import { downloadExport } from '../../ui/browser'
 import { Hint } from './Hint'
 import { ModelPick } from './ModelPick'
 import type { ClientLike } from '../../platform/ctrlproto/client'
-import type { CardSummary, CardView, CardExport, CardLintFinding, CardLintResult, DefaultForResult, Group } from '../../platform/ctrlproto/types'
+import type { CardSummary, CardView, CardExport, CardLintFinding, CardLintResult, DefaultForResult, Group, UserPersonaView, UserPersonasListResult } from '../../platform/ctrlproto/types'
 
 // The normalized CCv2 `data` object inside CardView.raw (card.Marshal output is
 // { spec, spec_version, data }). Only the fields the sheet renders are typed;
@@ -112,6 +112,23 @@ export function CardSheet(props: {
   // The card's line length: the answer room for this character's lines. The
   // field holds only the card's own value; empty shows what it inherits.
   const [capDraft, setCapDraft] = useState<string | null>(null)
+  // The saved personas, for the "You in new chats" picker. Null until loaded,
+  // and the picker hides when the list cannot be read.
+  const [personas, setPersonas] = useState<UserPersonaView[] | null>(null)
+  useEffect(() => {
+    client
+      .send<UserPersonasListResult>('userpersonas.list', {})
+      .then((r) => setPersonas(r.personas ?? []))
+      .catch(() => setPersonas(null))
+  }, [card.id])
+  const setCardPersona = (ref: string) => {
+    setError('')
+    client
+      .send('cardmodel.set_user_persona', { card: card.id, ref })
+      .then(() => client.send<DefaultForResult>('models.default_for', { card: card.id }).then(setCardDefault))
+      .catch((e: unknown) => setError(errText(e)))
+  }
+  const globalPersona = personas?.find((p) => p.default)
   const ownCap = cardDefault?.max_tokens_source === 'card' ? String(cardDefault.max_tokens ?? '') : ''
   const capValue = capDraft ?? ownCap
   const saveCap = () => {
@@ -248,6 +265,30 @@ export function CardSheet(props: {
               currentModel={cardDefault?.source === 'card' ? cardDefault.model : undefined}
               defaultLabel={t('Workspace default')}
             />
+          </div>
+        )}
+        {cardModelSupported && cardDefault && personas && personas.length > 0 && (
+          <div class="stage-cardsheet__defmodel">
+            <label class="stage-cardsheet__defmodel-label" for="stage-cardsheet-persona">
+              {t('You in new chats')}
+              <Hint text={t('The saved persona a new chat with this character opens as. A scene carried on from another keeps its persona. Stored as terva metadata, never written into the card.')} />
+            </label>
+            <select
+              id="stage-cardsheet-persona"
+              class="stage-cardsheet__cap stage-cardsheet__persona"
+              value={cardDefault.user_persona ?? ''}
+              onChange={(e) => setCardPersona((e.target as HTMLSelectElement).value)}
+            >
+              <option value="">
+                {globalPersona ? t('Workspace default (%s)', globalPersona.name) : t('Workspace default (nobody)')}
+              </option>
+              {/* A row with no ref would share the inherit row's empty value. */}
+              {personas.filter((p) => p.ref).map((p) => (
+                <option key={p.ref} value={p.ref}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
           </div>
         )}
         {cardModelSupported && cardDefault?.max_tokens_source && (

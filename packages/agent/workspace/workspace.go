@@ -1031,12 +1031,18 @@ func (w *Workspace) createSeededLocked(opts ctrlproto.CreateOpts, seed *sceneSee
 	}
 	// A default saved user persona pre-fills a fresh immersive session's identity,
 	// so a new chat opens as "you" rather than the literal "User" (rough-edge #5).
+	// The order: the persona carried from the previous scene, then the card's
+	// own (cardmodel.set_user_persona), then the global default.
 	// Stamped into meta before buildSession, so its name threads into the {{user}}
 	// macro of the (deferred) greeting and it shows in the steering panel.
 	if opts.Experience != "" {
 		if seed != nil {
 			if err := sess.SetUserPersona(seed.userName, seed.userDescription, seed.userGender, seed.userPronouns); err != nil {
 				return nil, ctrlproto.Errorf(ctrlproto.CodeInternal, "carry user persona: %v", err)
+			}
+		} else if up, ok := w.cardUserPersona(opts.Card); ok {
+			if err := sess.SetUserPersona(up.Name, up.Description, up.Gender, up.Pronouns); err != nil {
+				return nil, ctrlproto.Errorf(ctrlproto.CodeInternal, "apply the card's user persona: %v", err)
 			}
 		} else if def, ok := w.userPersonaStore().Default(); ok {
 			if err := sess.SetUserPersona(def.Name, def.Description, def.Gender, def.Pronouns); err != nil {
