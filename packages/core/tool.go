@@ -23,6 +23,10 @@ type Tool interface {
 	Schema() json.RawMessage
 	// Execute runs the tool. progress may be called any number of times
 	// with partial textual output (for UIs); it is not sent to the LLM.
+	// Each call replaces the last. While the tool runs, the agent sends at
+	// most one text per 250 ms for one call, always the latest, and it sends
+	// a waiting text at once when Execute returns. A tool that needs every
+	// line seen must put them in one text.
 	Execute(ctx context.Context, args json.RawMessage, progress func(string)) (ToolResult, error)
 }
 

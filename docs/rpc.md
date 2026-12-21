@@ -330,7 +330,7 @@ Stream notifications during a `prompt` or `compact`. Structured-question events 
 | `tool_use_args` | `id`, `delta` | Partial tool-argument JSON |
 | `tool_use_end` | `id` | Tool-argument streaming finished |
 | `tool_call` | `id`, `name`, `args` | The model wants to call a tool |
-| `tool_progress` | `id`, `text` | Optional progress line from the tool while it runs |
+| `tool_progress` | `id`, `text` | The latest progress text of a running tool. Each event replaces the one before it, so show `text` and do not append it. While the tool runs, the agent sends at most one per 250 ms for each call and drops the texts a newer one replaced. When the tool returns, the agent sends a text that still waits at once, even inside the 250 ms. The last `tool_progress` before the `tool_result` therefore holds the latest text, and none follows the result |
 | `tool_result` | `id`, `is_error`, `content`, optional `lines_added` / `lines_removed` | Tool finished; the line-change counts (present on edits) feed the status-bar Δ segment |
 | `question` | `id`, `questions` | A negotiated structured-question batch is waiting for one complete answer. This frame has an `id` even though ordinary stream events do not |
 | `question_resolved` | `id`, `answers` | The client answer passed validation. It precedes the resumed tool result |

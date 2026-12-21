@@ -3142,6 +3142,13 @@ func (a *Agent) runOneTool(ctx context.Context, tc provider.ToolCallBlock, tools
 		args = json.RawMessage("{}")
 	}
 
+	// The coalescer sends at most a few tool_progress events a second, and
+	// close sends the latest text before the caller emits the result.
+	progress := newProgressCoalescer(func(text string) {
+		sink(EvToolProgress{ID: tc.ID, Text: text})
+	})
+	defer progress.close()
+
 	// Recover panics so a buggy tool does not crash the agent.
 	var res ToolResult
 	func() {
@@ -3153,9 +3160,7 @@ func (a *Agent) runOneTool(ctx context.Context, tc provider.ToolCallBlock, tools
 				}
 			}
 		}()
-		out, err := tool.Execute(ctx, args, func(text string) {
-			sink(EvToolProgress{ID: tc.ID, Text: text})
-		})
+		out, err := tool.Execute(ctx, args, progress.progress)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				// A read-only call changed nothing whenever it stopped, so
