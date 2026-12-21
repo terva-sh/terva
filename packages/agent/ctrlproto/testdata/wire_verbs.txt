@@ -17,6 +17,7 @@ cardgroups.list	params=-	result=CardGroupsResult
 cardgroups.save	params=CardGroupSaveParams	result=GroupView
 cardgroups.set_members	params=CardGroupSetMembersParams	result=GroupView
 cardmodel.set	params=CardModelSetParams	result=-
+cardmodel.set_max_tokens	params=CardMaxTokensSetParams	result=-
 cards.delete	params=CardDeleteParams	result=-
 cards.doctor	params=DoctorParams	result=DoctorResult
 cards.duplicate	params=CardDuplicateParams	result=CardView

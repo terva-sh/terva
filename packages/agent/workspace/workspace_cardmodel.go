@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	"terva.sh/terva/packages/agent/build"
+	"terva.sh/terva/packages/agent/config"
 	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/agent/modelreg"
+	"terva.sh/terva/packages/i18n"
 )
 
 // Per-card default model on the wire. Like card groups, the store is global
@@ -72,7 +74,9 @@ func (w *Workspace) effectiveDefaultModel(cardID, worldID string) (prov, model s
 	}
 
 	if cardID = strings.TrimSpace(cardID); cardID != "" {
-		if cm, ok, _ := w.cardModelStore().Get(cardID); ok {
+		// A card's file can hold only a cap. That card has no model of its own,
+		// and inherits.
+		if cm, ok, _ := w.cardModelStore().Get(cardID); ok && strings.TrimSpace(cm.Model) != "" {
 			if m, e := modelreg.FindModel(cm.Provider, cm.Model); e == nil {
 				return m.Provider, m.ID, ctrlproto.DefaultSourceCard
 			}
@@ -99,9 +103,36 @@ func (w *Workspace) defaultReachable(p string) bool {
 // ModelDefaultFor is the wire face of effectiveDefaultModel — the single default
 // authority a card-context picker consults so its fallback row shows the real
 // inherited model and names the rung (source) it came from.
+//
+// For a card it also reports the answer room that card's lines get, and the
+// rung it came from, so the card sheet can show what an empty field inherits.
+// The voiced line is the tool the value is read from: it is the tool a card's
+// cap always reaches, where Suggest reaches it only when it drafts that card.
 func (w *Workspace) ModelDefaultFor(_ context.Context, p ctrlproto.DefaultForParams) (ctrlproto.DefaultForResult, error) {
 	prov, model, source := w.effectiveDefaultModel(p.Card, p.World)
-	return ctrlproto.DefaultForResult{Provider: prov, Model: model, Source: source}, nil
+	res := ctrlproto.DefaultForResult{Provider: prov, Model: model, Source: source}
+	if card := strings.TrimSpace(p.Card); card != "" {
+		res.MaxTokens, res.MaxTokensSource = answerRoom(toolVoice, card)
+	}
+	return res, nil
+}
+
+// CardMaxTokensSet writes a card's output cap, or clears it at 0. A cap
+// outside the range a person may set is refused rather than stored, because
+// the resolver would ignore it and the field would claim a value nobody gets.
+func (w *Workspace) CardMaxTokensSet(_ context.Context, p ctrlproto.CardMaxTokensSetParams) error {
+	card := strings.TrimSpace(p.Card)
+	if card == "" {
+		return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "a card cap needs a card")
+	}
+	if p.MaxTokens != 0 && !validCap(p.MaxTokens) {
+		return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("a cap must be from %d to %d tokens, or 0 to clear it", config.MinStageOutputCap, config.MaxStageOutputCap))
+	}
+	if err := w.cardModelStore().SetMaxTokens(card, p.MaxTokens); err != nil {
+		return ctrlproto.Errorf(ctrlproto.CodeInternal, "set card cap: %v", err)
+	}
+	w.broadcastLibraryChanged()
+	return nil
 }
 
 // CardModelSet writes a card's default model, or clears it (both fields empty).

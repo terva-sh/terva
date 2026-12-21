@@ -95,6 +95,88 @@ const (
 	MaxAdvisorMaxTokens     = 16384
 )
 
+// The range a Stage writing-tool cap may take, in output tokens. A value
+// outside it is a typing mistake, and it reads as unset.
+const (
+	MinStageOutputCap = 64
+	MaxStageOutputCap = 131072
+)
+
+// The keys of the stage_output_caps block, one per Stage writing tool.
+const (
+	StageCapSuggest   = "suggest"
+	StageCapVoice     = "voice"
+	StageCapNextScene = "next_scene"
+	StageCapRealize   = "realize"
+	StageCapDoctor    = "doctor"
+)
+
+// StageOutputCap reads one tool's cap from the user layer. It returns 0, which
+// means "use the built-in value", when the block or the key is unset, when the
+// key is unknown, and when the value is outside MinStageOutputCap to
+// MaxStageOutputCap.
+//
+// 🔑 It reads LoadConfig and never the effective configuration, so a project
+// file cannot set a cap. It reads live, so a change applies to the next call.
+func StageOutputCap(key string) int {
+	cfg, err := LoadConfig()
+	if err != nil {
+		return 0
+	}
+	return stageOutputCap(cfg.StageOutputCaps, key)
+}
+
+func stageOutputCap(c *StageOutputCaps, key string) int {
+	if c == nil {
+		return 0
+	}
+	var n int
+	switch key {
+	case StageCapSuggest:
+		n = c.Suggest
+	case StageCapVoice:
+		n = c.Voice
+	case StageCapNextScene:
+		n = c.NextScene
+	case StageCapRealize:
+		n = c.Realize
+	case StageCapDoctor:
+		n = c.Doctor
+	}
+	if n < MinStageOutputCap || n > MaxStageOutputCap {
+		return 0
+	}
+	return n
+}
+
+// SetStageOutputCap writes one tool's cap into c, allocating the block when it
+// is nil. 0 clears the key. It returns false for an unknown key.
+func SetStageOutputCap(c *Config, key string, n int) bool {
+	block := StageOutputCaps{}
+	if c.StageOutputCaps != nil {
+		block = *c.StageOutputCaps
+	}
+	switch key {
+	case StageCapSuggest:
+		block.Suggest = n
+	case StageCapVoice:
+		block.Voice = n
+	case StageCapNextScene:
+		block.NextScene = n
+	case StageCapRealize:
+		block.Realize = n
+	case StageCapDoctor:
+		block.Doctor = n
+	default:
+		return false
+	}
+	c.StageOutputCaps = &block
+	if block == (StageOutputCaps{}) {
+		c.StageOutputCaps = nil
+	}
+	return true
+}
+
 // AdvisorPolicy is the advisor block as a host acts on it. On is true when the
 // block names a provider and a model and every bound is valid. Problem says
 // why a block that is present is not on, so a host can print it once and a

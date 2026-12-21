@@ -122,19 +122,22 @@ func sessionsDoctor(ctx context.Context, s *wsSession, p ctrlproto.SessionDoctor
 	user += renderDecisions(p.Decisions)
 
 	req := provider.Request{
-		Model:     model,
-		System:    pers.Charter + "\n\n" + dramaturgTask,
-		MaxTokens: 8000,
+		Model:  model,
+		System: pers.Charter + "\n\n" + dramaturgTask,
 		Messages: []provider.Message{{
 			Role:    provider.RoleUser,
 			Content: []provider.Content{provider.TextBlock{Text: user}},
 			Time:    time.Now(),
 		}},
 	}
-	out, usage, err := streamText(ctx, cl, req)
+	s.sessionBudget(toolDoctor, "", cl, model).apply(&req)
+	out, usage, stop, err := streamTextStop(ctx, cl, req)
 	s.recordSideChannelUsage(sideChannelSessionDoctor, cl, req, usage)
 	if err != nil {
 		return ctrlproto.SessionDoctorResult{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "session doctor: %v", err)
+	}
+	if capHit(stop) {
+		return ctrlproto.SessionDoctorResult{}, capHitError("session doctor", req.MaxTokens)
 	}
 	res, err := parseSessionDoctorResult(out, lore, roster, boundName)
 	if err != nil {

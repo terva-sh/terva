@@ -699,6 +699,10 @@ func (r *recorder) ModelDefaultFor(_ context.Context, p DefaultForParams) (Defau
 	r.note("ModelDefaultFor", "", p)
 	return DefaultForResult{}, nil
 }
+func (r *recorder) CardMaxTokensSet(_ context.Context, p CardMaxTokensSetParams) error {
+	r.note("CardMaxTokensSet", "", p)
+	return nil
+}
 func (r *recorder) CardModelSet(_ context.Context, p CardModelSetParams) error {
 	r.note("CardModelSet", "", p)
 	return nil
@@ -836,6 +840,7 @@ func dispatchCases() []dispatchCase {
 		{MethodSessionGroupSetMembers, SessionGroupSetMembersParams{ID: "sg-mem", Members: []string{"sess-a"}}, "SessionGroupSetMembers", SessionGroupSetMembersParams{ID: "sg-mem", Members: []string{"sess-a"}}},
 		{MethodModelDefaultFor, DefaultForParams{Card: "card-dm"}, "ModelDefaultFor", DefaultForParams{Card: "card-dm"}},
 		{MethodCardModelSet, CardModelSetParams{Card: "card-cm", Provider: "openai", Model: "gpt-5.6"}, "CardModelSet", CardModelSetParams{Card: "card-cm", Provider: "openai", Model: "gpt-5.6"}},
+		{MethodCardMaxTokensSet, CardMaxTokensSetParams{Card: "card-cm", MaxTokens: 600}, "CardMaxTokensSet", CardMaxTokensSetParams{Card: "card-cm", MaxTokens: 600}},
 		{MethodSessionGroupDelete, SessionGroupDeleteParams{ID: "sg-del"}, "SessionGroupDelete", SessionGroupDeleteParams{ID: "sg-del"}},
 
 		// --- directed authorship: the if-chain's trailing arm was PostLine ---

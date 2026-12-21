@@ -68,6 +68,10 @@ export function SuggestReply(props: {
   }, [replyTo?.text])
   const roster = props.roster ?? {}
   const [rounds, setRounds] = useState<SuggestTurn[]>([])
+  // Which drafts stopped at their output cap, one flag per round. It rides
+  // beside rounds rather than in it, because rounds is the history the daemon
+  // reads back, and a revert has to bring a cut draft's flag back with it.
+  const [cuts, setCuts] = useState<boolean[]>([])
   // Seed the sketch with whatever the user had already typed in the composer, so
   // opening ✨ mid-thought carries it in rather than throwing it away.
   const [note, setNote] = useState(props.initialNote?.trim() ?? '')
@@ -105,6 +109,7 @@ export function SuggestReply(props: {
     if (t === target) return
     setTarget(t)
     setRounds([])
+    setCuts([])
     setError('')
   }
   // An actor draft needs SOMEONE to voice — a picked card or a typed name; "Me"
@@ -134,6 +139,7 @@ export function SuggestReply(props: {
         sessionId,
       )
       setRounds([...history, { note: guidance, draft: res.draft ?? '' }])
+      setCuts((cs) => [...cs.slice(0, history.length), !!res.truncated])
       setNote('')
     } catch (e) {
       setError(errText(e))
@@ -197,7 +203,10 @@ export function SuggestReply(props: {
 
   // Revert to an earlier draft: drop everything after round i and make it current
   // again, so a refinement that went the wrong way can be backed out.
-  const revertTo = (i: number) => setRounds((rs) => rs.slice(0, i + 1))
+  const revertTo = (i: number) => {
+    setRounds((rs) => rs.slice(0, i + 1))
+    setCuts((cs) => cs.slice(0, i + 1))
+  }
 
   // Redo the latest round with the same guidance (a fresh sample), keeping the
   // history before it intact.
@@ -466,6 +475,11 @@ export function SuggestReply(props: {
                         {t('↩ revert')}
                       </button>
                     </div>
+                  )}
+                  {i === last && cuts[i] && (
+                    <p class="stage-suggest__cut" role="status">
+                      {t('This draft reached its length limit and was cut off. Refine it, or edit the end yourself.')}
+                    </p>
                   )}
                 </div>
               ))}

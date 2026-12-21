@@ -299,6 +299,12 @@ type Config struct {
 	// test holds that.
 	Advisor *AdvisorConfig `json:"advisor,omitempty"`
 
+	// StageOutputCaps sets the answer room of each Stage writing tool, in
+	// output tokens. User layer only, with no ProjectConfig twin: a cap is
+	// spend, and a cloned repository must not raise it. Read it through
+	// StageOutputCap, which turns an unset or out-of-range value into 0.
+	StageOutputCaps *StageOutputCaps `json:"stage_output_caps,omitempty"`
+
 	// Raati configures the deliberation primitive: the opt-in
 	// raati_convene agent tool and the level-2 seat bindings. User
 	// layer only, for the same reason as SwarmTiers.
@@ -1028,6 +1034,18 @@ type AdvisorConfig struct {
 	Reasoning string `json:"reasoning,omitempty"`
 	MaxUses   int    `json:"max_uses,omitempty"`
 	MaxTokens int    `json:"max_tokens,omitempty"`
+}
+
+// StageOutputCaps is the user-layer block of Stage writing-tool caps. Each
+// field is the answer room for one tool. Zero keeps the tool's built-in value.
+// A tool that thinks first gets its reasoning budget on top of this number, so
+// the number always means room for the answer.
+type StageOutputCaps struct {
+	Suggest   int `json:"suggest,omitempty"`
+	Voice     int `json:"voice,omitempty"`
+	NextScene int `json:"next_scene,omitempty"`
+	Realize   int `json:"realize,omitempty"`
+	Doctor    int `json:"doctor,omitempty"`
 }
 
 // ClassifierConfig is the user-layer screening-classifier block.

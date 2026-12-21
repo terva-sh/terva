@@ -24,6 +24,10 @@ type CardModelController interface {
 	// both are empty — the "fall back to the workspace default" choice. Clearing a
 	// card that had none is not an error.
 	CardModelSet(ctx context.Context, p CardModelSetParams) error
+	// CardMaxTokensSet writes a card's output cap, or clears it at 0. It
+	// leaves the card's model alone, which is why it is its own verb: an
+	// absent field on cardmodel.set already means "clear the model".
+	CardMaxTokensSet(ctx context.Context, p CardMaxTokensSetParams) error
 }
 
 // DefaultForParams names the context to resolve a default for. Both fields are
@@ -53,6 +57,25 @@ type DefaultForResult struct {
 	Provider string        `json:"provider"`
 	Model    string        `json:"model"`
 	Source   DefaultSource `json:"source"`
+	// MaxTokens is the answer room a line from this card's character gets, in
+	// output tokens, and MaxTokensSource names the rung it came from: a
+	// CapSource value. Both are empty when no card was asked about.
+	MaxTokens       int    `json:"max_tokens,omitempty"`
+	MaxTokensSource string `json:"max_tokens_source,omitempty"`
+}
+
+// The rungs a Stage output cap resolves through, highest first.
+const (
+	CapSourceCard    = "card"    // the card's own cap
+	CapSourceStage   = "stage"   // the person's default in stage_output_caps
+	CapSourceBuiltin = "builtin" // terva's own value for the tool
+)
+
+// CardMaxTokensSetParams sets or clears a card's output cap: the answer room
+// for that character's lines. 0 clears it, and the card inherits again.
+type CardMaxTokensSetParams struct {
+	Card      string `json:"card"`
+	MaxTokens int    `json:"max_tokens"`
 }
 
 // CardModelSetParams sets or clears a card's default model. Empty Provider AND

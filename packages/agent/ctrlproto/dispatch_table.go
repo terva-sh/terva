@@ -644,6 +644,9 @@ var dispatch = map[Method]handler{
 	MethodCardModelSet: act(noCardModel, func(c CardModelController, ctx context.Context, f Frame, p CardModelSetParams) error {
 		return c.CardModelSet(ctx, p)
 	}),
+	MethodCardMaxTokensSet: act(noCardModel, func(c CardModelController, ctx context.Context, f Frame, p CardMaxTokensSetParams) error {
+		return c.CardMaxTokensSet(ctx, p)
+	}),
 
 	// ------------------------------------------------------------ directed authorship
 

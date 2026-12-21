@@ -114,6 +114,10 @@ func (s *Service) CardModelSet(ctx context.Context, p ctrlproto.CardModelSetPara
 	return s.c.Call(ctx, "", ctrlproto.MethodCardModelSet, p, nil)
 }
 
+func (s *Service) CardMaxTokensSet(ctx context.Context, p ctrlproto.CardMaxTokensSetParams) error {
+	return s.c.Call(ctx, "", ctrlproto.MethodCardMaxTokensSet, p, nil)
+}
+
 // --- CardsController (cards.go) ---
 
 var _ ctrlproto.CardsController = (*Service)(nil)

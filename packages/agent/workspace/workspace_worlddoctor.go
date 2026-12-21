@@ -176,16 +176,18 @@ func (w *Workspace) worldsDoctor(ctx context.Context, cl provider.Client, model 
 	user += renderDecisions(p.Decisions)
 
 	req := provider.Request{
-		Model:     model,
-		System:    pers.Charter + "\n\n" + worldDoctorTask,
-		MaxTokens: 8000,
+		Model:  model,
+		System: pers.Charter + "\n\n" + worldDoctorTask,
 		Messages: []provider.Message{{
 			Role:    provider.RoleUser,
 			Content: []provider.Content{provider.TextBlock{Text: user}},
 			Time:    time.Now(),
 		}},
 	}
-	out, usage, err := streamText(ctx, cl, req)
+	// No session, so no reasoning of the author's to carry: the model's own
+	// default decides, and the cap makes room for it.
+	sideBudgetFor(toolDoctor.withRoom(""), "", false, sideModel(cl, model)).apply(&req)
+	out, usage, stop, err := streamTextStop(ctx, cl, req)
 	// Booked BEFORE the error check: a call that streamed and then failed still
 	// cost money, and a ledger that only records successes reports less than was
 	// spent. There is no session file to hold this row — that is what the
@@ -193,6 +195,9 @@ func (w *Workspace) worldsDoctor(ctx context.Context, cl provider.Client, model 
 	w.bookSessionlessUsage(ctrlproto.MethodWorldsDoctor, doc.ID, model, usage)
 	if err != nil {
 		return ctrlproto.WorldDoctorResult{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "world doctor: %v", err)
+	}
+	if capHit(stop) {
+		return ctrlproto.WorldDoctorResult{}, capHitError("world doctor", req.MaxTokens)
 	}
 	res, err := parseWorldDoctorResult(out, roster, doc.Lore)
 	if err != nil {

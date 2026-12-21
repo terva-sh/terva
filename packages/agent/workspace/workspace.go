@@ -2560,15 +2560,16 @@ const titleSystem = "You write concise, specific titles for chat sessions. Reply
 // is the deliberate, visible form of not booking.
 func generateTitle(ctx context.Context, cl provider.Client, model, seed string, s *wsSession) string {
 	req := provider.Request{
-		Model:     model,
-		System:    i18n.P("title.system", titleSystem),
-		MaxTokens: 24,
+		Model:  model,
+		System: i18n.P("title.system", titleSystem),
 		Messages: []provider.Message{{
 			Role:    provider.RoleUser,
 			Content: []provider.Content{provider.TextBlock{Text: i18n.P("title.instruction", "Title this chat.") + "\n\n" + seed}},
 			Time:    time.Now(),
 		}},
 	}
+	// Six words need no thinking, and a think would spend the whole cap.
+	sideBudgetFor(toolTitle, "", false, provider.Model{}).apply(&req)
 	out, usage, err := streamText(ctx, cl, req)
 	s.recordSideChannelUsage(sideChannelTitle, cl, req, usage)
 	if err != nil {

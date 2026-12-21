@@ -153,6 +153,9 @@ CardLintParams
 	id	string
 CardLintResult
 	findings	[]CardLintFinding
+CardMaxTokensSetParams
+	card	string
+	max_tokens	int
 CardModelSetParams
 	card	string
 	provider	string	omitempty
@@ -347,6 +350,8 @@ DefaultForResult
 	provider	string
 	model	string
 	source	DefaultSource
+	max_tokens	int	omitempty
+	max_tokens_source	string	omitempty
 DirectTurnParams
 	text	string
 DoctorDecision
@@ -1263,6 +1268,7 @@ SuggestParams
 	target_card	string	omitempty
 SuggestResult
 	draft	string
+	truncated	bool	omitempty
 SuggestTurn
 	note	string	omitempty
 	draft	string

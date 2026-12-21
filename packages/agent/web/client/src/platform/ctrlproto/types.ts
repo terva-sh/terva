@@ -69,6 +69,7 @@ export type Verb =
   | 'cardgroups.save'
   | 'cardgroups.set_members'
   | 'cardmodel.set'
+  | 'cardmodel.set_max_tokens'
   | 'cards.delete'
   | 'cards.doctor'
   | 'cards.duplicate'
@@ -574,6 +575,11 @@ export interface CardLintResult {
   findings: CardLintFinding[]
 }
 
+export interface CardMaxTokensSetParams {
+  card: string
+  max_tokens: number
+}
+
 export interface CardModelSetParams {
   card: string
   provider?: string
@@ -833,6 +839,8 @@ export interface DefaultForResult {
   provider: string
   model: string
   source: 'card' | 'world' | 'workspace'
+  max_tokens?: number
+  max_tokens_source?: string
 }
 
 export interface DirectTurnParams {
@@ -2102,6 +2110,7 @@ export interface SuggestParams {
 
 export interface SuggestResult {
   draft: string
+  truncated?: boolean
 }
 
 export interface SuggestTurn {
@@ -3219,6 +3228,7 @@ export interface VerbParams {
   'cardgroups.save': CardGroupSaveParams
   'cardgroups.set_members': CardGroupSetMembersParams
   'cardmodel.set': CardModelSetParams
+  'cardmodel.set_max_tokens': CardMaxTokensSetParams
   'cards.delete': CardDeleteParams
   'cards.doctor': DoctorParams
   'cards.duplicate': CardDuplicateParams
@@ -3416,6 +3426,7 @@ export interface VerbResults {
   'cardgroups.save': Group
   'cardgroups.set_members': Group
   'cardmodel.set': void
+  'cardmodel.set_max_tokens': void
   'cards.delete': void
   'cards.doctor': DoctorResult
   'cards.duplicate': CardView

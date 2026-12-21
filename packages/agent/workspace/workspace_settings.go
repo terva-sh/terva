@@ -155,6 +155,7 @@ var settingGroups = []ctrlproto.SettingGroup{
 	{ID: "context", Label: i18n.M("Context & prompt"), Desc: i18n.M("What rides the prompt, and how the transcript condenses as it fills.")},
 	{ID: "agents", Label: i18n.M("Delegation & panels"), Desc: i18n.M("Background sub-agents, external workers, and deliberation panels.")},
 	{ID: "reliability", Label: i18n.M("Reliability & diagnostics"), Desc: i18n.M("Stuck-loop handling, and records of cache losses and transports.")},
+	{ID: "stage", Label: i18n.M("Stage"), Desc: i18n.M("How long the Stage writing tools may write. A card can set its own line length on its card sheet.")},
 	{ID: "interface", Label: i18n.M("Interface"), Desc: i18n.M("Language, theme, and how the clients present files, images, and suggestions.")},
 }
 
@@ -590,6 +591,7 @@ func (s *wsSession) settingsView() ctrlproto.SettingsView {
 			Note:        i18n.T("read-only here — set swarm_posture in your user config.json; a change applies to new sessions"),
 		})
 	}
+	items = append(items, stageCapSettingItems()...)
 	return ctrlproto.SettingsView{Groups: localizeGroups(), Items: orderItemsByGroup(items)}
 }
 
@@ -1044,6 +1046,9 @@ func (s *wsSession) settingsAction(action string, args map[string]string) error 
 		// snapshots the flag once per Prompt.
 		s.ws.applyActivationContinuation()
 	default:
+		if handled, err := setStageCap(key, val); handled {
+			return err
+		}
 		f, ok := build.EngineFeatureByID(key)
 		if !ok {
 			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("unknown setting %q", key))

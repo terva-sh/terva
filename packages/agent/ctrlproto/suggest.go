@@ -58,4 +58,7 @@ type SuggestTurn struct {
 // user message, ready to drop into the composer (the user still sends it).
 type SuggestResult struct {
 	Draft string `json:"draft"`
+	// Truncated reports that the draft stopped at its output cap, so the
+	// client can say the line is cut rather than present it as finished.
+	Truncated bool `json:"truncated,omitempty"`
 }

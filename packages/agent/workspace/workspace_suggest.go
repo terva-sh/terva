@@ -34,10 +34,6 @@ var _ ctrlproto.SuggestController = (*Workspace)(nil)
 // dragging the whole history (and its cost) into a one-shot draft.
 const suggestMaxTranscript = 8000
 
-// suggestMaxTokens caps the drafted message length. A player's line is short;
-// this is generous headroom, not a target.
-const suggestMaxTokens = 1200
-
 // SuggestReply drafts the player's next message against the live session.
 func (w *Workspace) SuggestReply(ctx context.Context, sess string, p ctrlproto.SuggestParams) (ctrlproto.SuggestResult, error) {
 	s, err := w.resolve(sess)
@@ -115,18 +111,20 @@ func (w *Workspace) SuggestReply(ctx context.Context, sess string, p ctrlproto.S
 	msgs = append(msgs, suggestMessage(provider.RoleUser, suggestGuidance(p.Note)))
 
 	req := provider.Request{
-		Model:     model,
-		System:    system,
-		MaxTokens: suggestMaxTokens,
-		Messages:  msgs,
+		Model:    model,
+		System:   system,
+		Messages: msgs,
 		// No tools: drafting is conversational, not agentic.
 	}
-	text, usage, err := streamText(ctx, cl, req)
+	// A player's line is short, and the user waits for it: no thinking, and a
+	// cap that is generous headroom for the line rather than a target.
+	s.sessionBudget(toolSuggest, suggestCard(target, p), cl, model).apply(&req)
+	text, usage, stop, err := streamTextStop(ctx, cl, req)
 	s.recordSideChannelUsage(sideChannelSuggest, cl, req, usage)
 	if err != nil {
 		return ctrlproto.SuggestResult{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "suggest a reply: %v", err)
 	}
-	return ctrlproto.SuggestResult{Draft: strings.TrimSpace(text)}, nil
+	return ctrlproto.SuggestResult{Draft: strings.TrimSpace(text), Truncated: capHit(stop)}, nil
 }
 
 func suggestMessage(role provider.Role, text string) provider.Message {
@@ -322,4 +320,14 @@ func messageProse(m provider.Message) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// suggestCard is the library card whose line a draft writes, so the card's own
+// cap applies. It is "" for the player's own line, the narrator, and a typed
+// walk-on, which no card speaks for.
+func suggestCard(t suggestTarget, p ctrlproto.SuggestParams) string {
+	if t.isActor() {
+		return strings.TrimSpace(p.TargetCard)
+	}
+	return ""
 }

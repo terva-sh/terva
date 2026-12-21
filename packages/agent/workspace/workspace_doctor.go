@@ -197,19 +197,24 @@ func cardsDoctor(ctx context.Context, w *Workspace, s *wsSession, c card.Card, p
 // visible form of that gap (recordSideChannelUsage is nil-safe).
 func doctorRun(ctx context.Context, cl provider.Client, model, system, user string, fields map[string]string, s *wsSession) (ctrlproto.DoctorResult, error) {
 	req := provider.Request{
-		Model:     model,
-		System:    system,
-		MaxTokens: 8000,
+		Model:  model,
+		System: system,
 		Messages: []provider.Message{{
 			Role:    provider.RoleUser,
 			Content: []provider.Content{provider.TextBlock{Text: user}},
 			Time:    time.Now(),
 		}},
 	}
-	out, usage, err := streamText(ctx, cl, req)
+	// Editor mode thinks at its session's level. A Library run has no session
+	// (s is nil), so the model's own default decides.
+	s.sessionBudget(toolDoctor, "", cl, model).apply(&req)
+	out, usage, stop, err := streamTextStop(ctx, cl, req)
 	s.recordSideChannelUsage(sideChannelCardDoctor, cl, req, usage)
 	if err != nil {
 		return ctrlproto.DoctorResult{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "card doctor: %v", err)
+	}
+	if capHit(stop) {
+		return ctrlproto.DoctorResult{}, capHitError("card doctor", req.MaxTokens)
 	}
 	res, err := parseDoctorResult(out, fields)
 	if err != nil {

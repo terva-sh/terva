@@ -21,6 +21,8 @@ type scriptedClient struct {
 	mu      sync.Mutex
 	replies []string
 	reqs    []provider.Request
+	// stop is the stop reason every reply reports; empty means StopEnd.
+	stop provider.StopReason
 }
 
 func (c *scriptedClient) Name() string { return "scripted-fake" }
@@ -32,13 +34,17 @@ func (c *scriptedClient) Stream(_ context.Context, req provider.Request) (<-chan
 	if len(c.replies) > 0 {
 		reply, c.replies = c.replies[0], c.replies[1:]
 	}
+	stop := c.stop
+	if stop == "" {
+		stop = provider.StopEnd
+	}
 	c.mu.Unlock()
 	out := make(chan provider.Event, 4)
 	out <- provider.EventTextDelta{Delta: reply}
 	// Every real provider reports what the request cost. The fake does too, so a
 	// test can tell whether a side-channel call was booked or dropped.
 	out <- provider.EventUsage{Usage: scriptedCallUsage}
-	out <- provider.EventDone{Stop: provider.StopEnd, Message: provider.Message{
+	out <- provider.EventDone{Stop: stop, Message: provider.Message{
 		Role:    provider.RoleAssistant,
 		Content: []provider.Content{provider.TextBlock{Text: reply}},
 	}}

@@ -412,6 +412,9 @@ const (
 	// Workspace); cardmodel.set writes or clears a card's rung.
 	MethodModelDefaultFor Method = "models.default_for" // params DefaultForParams, result DefaultForResult
 	MethodCardModelSet    Method = "cardmodel.set"      // params CardModelSetParams
+	// cardmodel.set_max_tokens writes or clears a card's output cap, leaving
+	// its model alone.
+	MethodCardMaxTokensSet Method = "cardmodel.set_max_tokens" // params CardMaxTokensSetParams
 
 	// Directed authorship (optional; served only by a DirectController). Posts an
 	// approved character/narrator line INTO the transcript — the commit half of
@@ -519,7 +522,7 @@ func (m Method) Group() Group {
 		MethodWorldsLorePut, MethodWorldsLoreDelete, MethodWorldsSet, MethodWorldsAddCharacter, MethodWorldsRemoveCharacter, MethodWorldsEditCharacter, MethodWorldsCreateCharacter,
 		MethodCardGroupsList, MethodCardGroupSave, MethodCardGroupDelete, MethodCardGroupSetMembers,
 		MethodSessionGroupsList, MethodSessionGroupSave, MethodSessionGroupDelete, MethodSessionGroupSetMembers,
-		MethodModelDefaultFor, MethodCardModelSet,
+		MethodModelDefaultFor, MethodCardModelSet, MethodCardMaxTokensSet,
 		MethodUserPersonasList, MethodUserPersonaSave, MethodUserPersonaDelete, MethodUserPersonaSetDefault:
 		return GroupControl
 	case MethodReplayControl, MethodReplayState:

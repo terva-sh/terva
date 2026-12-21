@@ -239,7 +239,7 @@ var writeOnlyMethods = map[Method]bool{
 	MethodWorldsEditCharacter: true, MethodWorldsCreateCharacter: true,
 	MethodCardGroupSave: true, MethodCardGroupDelete: true, MethodCardGroupSetMembers: true,
 	MethodSessionGroupSave: true, MethodSessionGroupDelete: true, MethodSessionGroupSetMembers: true,
-	MethodCardModelSet:   true,
+	MethodCardModelSet: true, MethodCardMaxTokensSet: true,
 	MethodAuthLoginStart: true, MethodAuthLoginSubmit: true, MethodAuthLoginCancel: true,
 	MethodAuthLogout: true, MethodAuthEndpointRemove: true,
 	MethodSecretsGrant: true, MethodSecretsRevoke: true, MethodSecretsForget: true,

@@ -332,6 +332,45 @@ keep a large-window model and still condense earlier.
 Changing a setting takes effect immediately; a session sitting on that model is
 re-resolved, which is what lets a changed base URL actually reach the new machine.
 
+### Output length of the Stage writing tools
+
+Each Stage writing tool sends its own request with its own output cap, below
+the model's **max tokens**. The cap is room for the answer:
+
+| Tool | Default | Thinks first |
+|---|---|---|
+| Suggest a reply | 1200 | no |
+| Voiced line (the meta-narrator's pick) | 1200 | no |
+| Next scene | 4000 | yes |
+| Realize | 12000 | yes |
+| Card, session and World doctors | 8000 | yes |
+
+A tool that does not think sends reasoning off, so a model that thinks by
+default cannot spend the cap before it writes. A tool that thinks keeps the
+session's thinking level and gets that level's budget added to its cap. Either
+way the cap never goes above the model's own max tokens.
+
+To change a default, open the **Stage** group of the settings pane (`/config`
+in the TUI, or the web panel's settings). The values are stored in the user
+configuration, and a project configuration cannot set them:
+
+```json
+{
+  "stage_output_caps": { "suggest": 600, "voice": 2400, "doctor": 16000 }
+}
+```
+
+A value must be from 64 to 131072. A value outside that range reads as unset.
+
+A card can also set its own **line length** on its card sheet. It applies where
+that character speaks: a voiced line for the card, and Suggest when it drafts
+that card's line. It wins over the Stage default. Clear the field to inherit
+again.
+
+A reply that stops at its cap says so. Suggest marks the draft as cut off, a
+voiced line raises a notice, and the doctors, Next scene and Realize refuse
+with the cap named.
+
 ### Hiding models you never use
 
 A gateway like OpenRouter serves several hundred models. Favourites fix half the

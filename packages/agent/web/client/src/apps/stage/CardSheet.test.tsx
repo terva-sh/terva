@@ -88,3 +88,36 @@ describe('CardSheet default model row', () => {
     expect(screen.queryByText('Default model')).toBeNull()
   })
 })
+
+describe('CardSheet line length', () => {
+  it('shows what the card inherits, and files a cap of its own', async () => {
+    const client = stub({ provider: 'openai', model: 'gpt-5.5', source: 'workspace', max_tokens: 1200, max_tokens_source: 'builtin' })
+    render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
+    await waitFor(() => expect(screen.getByText('Line length')).toBeTruthy())
+    const input = document.getElementById('stage-cardsheet-cap') as HTMLInputElement
+    expect(input.value).toBe('')
+    expect(input.placeholder).toContain('1200')
+
+    fireEvent.input(input, { target: { value: '600' } })
+    fireEvent.blur(input)
+    await waitFor(() => expect(client.last('cardmodel.set_max_tokens')?.params).toEqual({ card: 'c1', max_tokens: 600 }))
+  })
+
+  it('clears the card’s own cap when the field is emptied', async () => {
+    const client = stub({ provider: 'openai', model: 'gpt-5.5', source: 'card', max_tokens: 600, max_tokens_source: 'card' })
+    render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
+    await waitFor(() => expect((document.getElementById('stage-cardsheet-cap') as HTMLInputElement)?.value).toBe('600'))
+    const input = document.getElementById('stage-cardsheet-cap') as HTMLInputElement
+    fireEvent.input(input, { target: { value: '' } })
+    fireEvent.blur(input)
+    await waitFor(() => expect(client.last('cardmodel.set_max_tokens')?.params).toEqual({ card: 'c1', max_tokens: 0 }))
+  })
+
+  it('sends nothing when the field was not changed', async () => {
+    const client = stub({ provider: 'openai', model: 'gpt-5.5', source: 'card', max_tokens: 600, max_tokens_source: 'card' })
+    render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
+    await waitFor(() => expect(screen.getByText('Line length')).toBeTruthy())
+    fireEvent.blur(document.getElementById('stage-cardsheet-cap') as HTMLInputElement)
+    expect(client.sent('cardmodel.set_max_tokens').length).toBe(0)
+  })
+})

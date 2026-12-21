@@ -79,19 +79,22 @@ func proposeNextScene(ctx context.Context, s *wsSession, p ctrlproto.NextScenePa
 	boundName, _ := s.boundCharacter()
 	user := renderNextSceneEvidence(s.playerLabel(), boundName, sortedNames(s.castRefs()), s.sess.Meta.WorldLore, msgs)
 	req := provider.Request{
-		Model:     model,
-		System:    persona.Charter + "\n\n" + nextSceneTask,
-		MaxTokens: 4000,
+		Model:  model,
+		System: persona.Charter + "\n\n" + nextSceneTask,
 		Messages: []provider.Message{{
 			Role:    provider.RoleUser,
 			Content: []provider.Content{provider.TextBlock{Text: user}},
 			Time:    time.Now(),
 		}},
 	}
-	out, usage, err := streamText(ctx, cl, req)
+	s.sessionBudget(toolNextScene, "", cl, model).apply(&req)
+	out, usage, stop, err := streamTextStop(ctx, cl, req)
 	s.recordSideChannelUsage(sideChannelNextScene, cl, req, usage)
 	if err != nil {
 		return ctrlproto.NextSceneResult{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "next scene: %v", err)
+	}
+	if capHit(stop) {
+		return ctrlproto.NextSceneResult{}, capHitError("next scene", req.MaxTokens)
 	}
 	draft, err := parseNextSceneDraft(out)
 	if err != nil {

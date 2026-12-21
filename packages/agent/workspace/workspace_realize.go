@@ -73,19 +73,22 @@ func proposeRealize(ctx context.Context, s *wsSession, p ctrlproto.RealizeParams
 
 	user := renderRealizeEvidence(s.playerLabel(), msgs)
 	req := provider.Request{
-		Model:     model,
-		System:    pers.Charter + "\n\n" + realizeTask,
-		MaxTokens: 12000,
+		Model:  model,
+		System: pers.Charter + "\n\n" + realizeTask,
 		Messages: []provider.Message{{
 			Role:    provider.RoleUser,
 			Content: []provider.Content{provider.TextBlock{Text: user}},
 			Time:    time.Now(),
 		}},
 	}
-	out, usage, err := streamText(ctx, cl, req)
+	s.sessionBudget(toolRealize, "", cl, model).apply(&req)
+	out, usage, stop, err := streamTextStop(ctx, cl, req)
 	s.recordSideChannelUsage(sideChannelRealize, cl, req, usage)
 	if err != nil {
 		return ctrlproto.RealizeResult{}, ctrlproto.Errorf(ctrlproto.CodeInternal, "realize: %v", err)
+	}
+	if capHit(stop) {
+		return ctrlproto.RealizeResult{}, capHitError("realize", req.MaxTokens)
 	}
 	proposal, err := parseRealizeProposal(out)
 	if err != nil {

@@ -889,6 +889,14 @@ button:disabled {
   align-items: stretch;
   gap: 0.3rem;
 }
+.stage-charchats__row--current .stage-charchats__item {
+  border-color: var(--stage-accent);
+}
+.stage-charchats__here {
+  margin-left: 0.45rem;
+  font-size: 0.7rem;
+  color: var(--stage-accent);
+}
 .stage-charchats__item {
   flex: 1;
   min-width: 0;
@@ -1346,6 +1354,15 @@ button:disabled {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--stage-muted);
+}
+.stage-cardsheet__cap {
+  width: 9rem;
+  padding: 0.3rem 0.5rem;
+  background: var(--stage-surface-2);
+  color: var(--stage-fg);
+  border: 1px solid var(--stage-line);
+  border-radius: var(--stage-radius);
+  font: inherit;
 }
 .stage-cardsheet__grouprow {
   display: flex;
@@ -2194,6 +2211,20 @@ button:disabled {
    Shrinkable (min-width:0) so a long name yields before it pushes the right
    cluster off a narrow phone. Styled as quiet text, not a chip — it sits where
    the plain title used to. */
+.stage-chat__chatsbtn {
+  flex: none;
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--stage-line);
+  border-radius: var(--stage-radius);
+  background: none;
+  color: var(--stage-muted);
+  cursor: pointer;
+}
+.stage-chat__chatsbtn:hover,
+.stage-chat__chatsbtn:focus-visible {
+  color: var(--stage-fg);
+  border-color: var(--stage-accent);
+}
 .stage-chat__cardbtn {
   display: inline-flex;
   align-items: center;
@@ -2239,6 +2270,76 @@ button:disabled {
    the character button (that is the scene's subject; this is its lens), and it
    yields first: min-width:0 + ellipsis so a long persona name shrinks instead of
    pushing the control cluster off a phone. */
+.stage-personamenu {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.stage-personamenu__list {
+  position: absolute;
+  z-index: 31;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(18rem, 78vw);
+  max-height: min(60vh, 24rem);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.3rem;
+  list-style: none;
+  background: var(--stage-surface-2);
+  border: 1px solid var(--stage-line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.stage-personamenu__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.4rem;
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--stage-fg);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+.stage-personamenu__item:hover,
+.stage-personamenu__item:focus-visible {
+  background: var(--stage-surface);
+}
+.stage-personamenu__item--here {
+  border-color: var(--stage-accent);
+}
+.stage-personamenu__item--quiet {
+  color: var(--stage-muted);
+}
+.stage-personamenu__tag {
+  font-size: 0.7rem;
+  color: var(--stage-accent);
+}
+.stage-personamenu__desc {
+  flex-basis: 100%;
+  font-size: 0.75rem;
+  color: var(--stage-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stage-personamenu__note {
+  padding: 0.45rem 0.55rem;
+  font-size: 0.8rem;
+  color: var(--stage-muted);
+}
+.stage-personamenu__error {
+  position: absolute;
+  z-index: 31;
+  top: calc(100% + 4px);
+  left: 0;
+}
 .stage-chat__playingas {
   display: inline-flex;
   align-items: center;
@@ -3671,6 +3772,11 @@ button:disabled {
   font-style: italic;
 }
 .stage-suggest__guide--cold {
+  color: var(--stage-muted);
+}
+.stage-suggest__cut {
+  margin: 0;
+  font-size: 0.8rem;
   color: var(--stage-muted);
 }
 .stage-suggest__draft {

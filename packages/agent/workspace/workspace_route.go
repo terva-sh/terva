@@ -46,14 +46,11 @@ const (
 	CoordinationOff   = "off"
 	coordinationFocus = "focus:"
 
-	// routeMaxTokens bounds the router's answer — it is one name.
-	routeMaxTokens = 24
 	// routeMaxTranscript bounds the scene tail the router reads; routing needs
 	// the immediate moment, not the history.
 	routeMaxTranscript = 6000
-	// voiceMaxTokens/voiceMaxTranscript mirror the suggest surface: a spoken
-	// line is short, and the immediate scene is what a voice needs.
-	voiceMaxTokens     = 1200
+	// voiceMaxTranscript mirrors the suggest surface: the immediate scene is
+	// what a voice needs. The line's own cap is toolVoice.
 	voiceMaxTranscript = 8000
 	// routeLoreScanDepth is how many recent messages feed the world-lore
 	// keyword scan for a voiced line, mirroring lore.DefaultScanDepth's intent
@@ -165,11 +162,12 @@ func (s *wsSession) pickSpeaker(ctx context.Context, text string) speakerPick {
 	prompt += "\n\n" + i18n.P("stage.route.pick", "Who speaks next? Reply with exactly one name.")
 	_, model := s.currentModel()
 	req := provider.Request{
-		Model:     model,
-		System:    system,
-		MaxTokens: routeMaxTokens,
-		Messages:  []provider.Message{{Role: provider.RoleUser, Content: []provider.Content{provider.TextBlock{Text: prompt}}, Time: time.Now()}},
+		Model:    model,
+		System:   system,
+		Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.Content{provider.TextBlock{Text: prompt}}, Time: time.Now()}},
 	}
+	// The answer is one name, so the router never thinks.
+	s.sessionBudget(toolRoute, "", cl, model).apply(&req)
 	out, usage, err := streamText(ctx, cl, req)
 	// Booked before the error check: a router pick that failed still spent the
 	// tokens it sent, and falling back to the bound character does not refund them.
@@ -225,16 +223,17 @@ func (s *wsSession) voiceLine(ctx context.Context, pick speakerPick, text string
 	system := renderVoiceSystem(pick.name, c, s.userPersona(),
 		boundName, boundCard, s.worldLoreBlock(text, pick.name), s.agent.Messages(), s.playerLabel())
 	req := provider.Request{
-		Model:     model,
-		System:    system,
-		MaxTokens: voiceMaxTokens,
+		Model:  model,
+		System: system,
 		Messages: []provider.Message{{
 			Role:    provider.RoleUser,
 			Content: []provider.Content{provider.TextBlock{Text: voiceInstruction(pick.name)}},
 			Time:    time.Now(),
 		}},
 	}
-	line, usage, err := streamText(ctx, cl, req)
+	// A spoken line is short and the player waits for it, so no thinking.
+	s.sessionBudget(toolVoice, pick.ref, cl, model).apply(&req)
+	line, usage, stop, err := streamTextStop(ctx, cl, req)
 	s.recordSideChannelUsage(sideChannelVoice, cl, req, usage)
 	if err != nil {
 		return err
@@ -258,6 +257,11 @@ func (s *wsSession) voiceLine(ctx context.Context, pick speakerPick, text string
 		return err
 	}
 	s.agent.SetMessages(append(s.agent.Messages(), am))
+	if capHit(stop) {
+		// The line is kept: a cut line is still the scene's next beat, and the
+		// author can retry it. It is not passed off as finished.
+		s.broadcast(ctrlproto.NoticeEvent("warn", "", i18n.T("%s's line reached its output limit of %d tokens and was cut off.", pick.name, req.MaxTokens)))
+	}
 	// A normal turn's "done" is emitted by the agent; a voiced line never runs
 	// the agent, so emit it here or every subscriber's busy state sticks. (On
 	// the error path launchTurn emits error → done itself.)
