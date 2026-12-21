@@ -119,11 +119,28 @@ func OpenEventLog(path string) (*EventLog, error) {
 // every later start read them all (docs/proposals/bounded-swarm-logs.md). The
 // sink and OnEvent still get every event, so live views keep their progress.
 //
-// ⚠️ The cost is one date. A supervisor that dies during a tool call leaves a
-// log whose last event is that call's start, so the reloaded agent dates from
-// there and not from its last progress. The retention sweep ages in days with
-// an 8-hour floor, so that does not change what it archives.
-func Durable(ev Event) bool { return ev.Type != progressEvent }
+// 🔑 The three streaming deltas are not durable either (TKT-01M9NYJY9N). No
+// reader of the log reads them, and the finished events hold what they
+// stream: assistant_message has the text and the reasoning, and tool_call
+// has the arguments. Across 115 logs on 2026-12-09 they were 76.3% of the
+// bytes. The ticket's note records the audit of each reader.
+//
+// ⚠️ The cost is one date. A supervisor that dies during a tool call or a
+// model stream leaves a log whose last event comes before it, so the reloaded
+// agent dates from there. The retention sweep ages in days with an 8-hour
+// floor, so that does not change what it archives.
+func Durable(ev Event) bool {
+	_, transient := notDurable[ev.Type]
+	return !transient
+}
+
+// notDurable lists the event types that stay out of events.jsonl.
+var notDurable = map[string]struct{}{
+	progressEvent:     {},
+	"text_delta":      {},
+	"reasoning_delta": {},
+	"tool_use_args":   {},
+}
 
 // Append writes one event that Durable accepts, and drops any other with a
 // nil error. The encoding is `<json>\n`. Concurrent
@@ -215,10 +232,42 @@ func ReadEventLog(path string) ([]Event, error) {
 // only its timestamp, and on a long bash run those lines are most of the log.
 // A run of adjacent progress lines becomes one folded event.
 func readEvents(r io.Reader) ([]Event, error) {
+	evs, _, err := scanEvents(r, nil, false)
+	return evs, err
+}
+
+// scanEvents is readEvents for a replay that can start from a checkpoint
+// (replay.go). prev is the last event before r, which the fold and the
+// duplicate check compare against, and nil at the start of a log. consumed
+// counts the bytes of the lines read.
+//
+// 🔑 With complete set, a final line with no newline is not read and not
+// counted. A runner can append while the replay reads, so the last bytes can
+// be half of an event. The checkpoint offset is then the end of a whole line,
+// and the next replay reads that event whole.
+func scanEvents(r io.Reader, prev *Event, complete bool) (out []Event, consumed int64, err error) {
 	br := bufio.NewReader(r)
-	var out []Event
+	if prev != nil {
+		out = []Event{*prev}
+	}
+	defer func() {
+		if prev == nil {
+			return
+		}
+		// A folded run that went on past the checkpoint carries a later
+		// time, and the replay must see it. Otherwise prev was folded in
+		// already.
+		if out[0].folded && !out[0].Time.Equal(prev.Time) {
+			return
+		}
+		out = out[1:]
+	}()
 	for {
-		line, err := br.ReadBytes('\n')
+		line, rerr := br.ReadBytes('\n')
+		if complete && rerr != nil && len(line) > 0 && line[len(line)-1] != '\n' {
+			line = nil
+		}
+		consumed += int64(len(line))
 		if at, ok := progressLineTime(line); ok {
 			if n := len(out); n > 0 && out[n-1].folded {
 				out[n-1].Time = at
@@ -236,11 +285,11 @@ func readEvents(r io.Reader) ([]Event, error) {
 			// renders only well-formed events and the child is the
 			// only writer.
 		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return out, nil
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				return out, consumed, nil
 			}
-			return out, err
+			return out, consumed, rerr
 		}
 	}
 }

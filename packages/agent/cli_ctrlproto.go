@@ -431,6 +431,7 @@ func runInteractiveCtrlproto(ctx context.Context, args build.Args, version strin
 		Trusted:             bootTrusted,
 		GatedContentPresent: config.HasGatedProjectContent(w.CWD()),
 		JailNotice:          jailNotice,
+		LargeLogNotice:      w.LargeLogNotice(),
 
 		// --- in-TUI login ---
 		// The TUI drives the workspace's AuthController, exactly as the web panel

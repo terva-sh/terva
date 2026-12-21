@@ -41,6 +41,9 @@ func TestAWorkersProgressStaysOutOfTheLog(t *testing.T) {
 '{"type":"tool_call","id":"c1","name":"bash"}' \
 '{"type":"tool_progress","id":"c1","text":"step 1"}' \
 '{"type":"tool_progress","id":"c1","text":"step 2"}' \
+'{"type":"reasoning_delta","delta":"think"}' \
+'{"type":"text_delta","delta":"hi"}' \
+'{"type":"tool_use_args","id":"c2","delta":"{}"}' \
 '{"type":"tool_result","id":"c1"}'`), nil
 		},
 	}
@@ -49,11 +52,13 @@ func TestAWorkersProgressStaysOutOfTheLog(t *testing.T) {
 	// and it must still hear every progress event that the log drops.
 	var mu sync.Mutex
 	var progress int
+	heard := map[string]int{}
 	a.SetOnEvent(func(ev swarm.Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		heard[ev.Type]++
 		if ev.Type == "tool_progress" {
-			mu.Lock()
 			progress++
-			mu.Unlock()
 		}
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -73,12 +78,19 @@ func TestAWorkersProgressStaysOutOfTheLog(t *testing.T) {
 			t.Fatalf("the log lacks %s, so the worker's events never reached it:\n%s", want, b)
 		}
 	}
-	if bytes.Contains(b, []byte(`"type":"tool_progress"`)) {
-		t.Errorf("the log holds a tool_progress line:\n%s", b)
+	for _, typ := range []string{"tool_progress", "reasoning_delta", "text_delta", "tool_use_args"} {
+		if bytes.Contains(b, []byte(`"type":"`+typ+`"`)) {
+			t.Errorf("the log holds a %s line:\n%s", typ, b)
+		}
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	if progress != 2 {
 		t.Errorf("OnEvent heard %d tool_progress events; want both", progress)
+	}
+	for _, typ := range []string{"reasoning_delta", "text_delta", "tool_use_args"} {
+		if heard[typ] != 1 {
+			t.Errorf("OnEvent heard %d %s events; want 1", heard[typ], typ)
+		}
 	}
 }

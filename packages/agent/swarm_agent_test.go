@@ -103,6 +103,9 @@ func TestAnOrphanedMirrorKeepsProgressOutOfTheLog(t *testing.T) {
 	}
 	em.emit("tool_call", map[string]any{"id": "c1", "name": "bash"})
 	em.emit("tool_progress", map[string]any{"id": "c1", "text": "step 1"})
+	em.emit("reasoning_delta", map[string]any{"delta": "think"})
+	em.emit("text_delta", map[string]any{"delta": "hi"})
+	em.emit("tool_use_args", map[string]any{"id": "c2", "delta": "{}"})
 	em.emit("tool_result", map[string]any{"id": "c1"})
 
 	b, err := os.ReadFile(mirrorPath)
@@ -113,8 +116,10 @@ func TestAnOrphanedMirrorKeepsProgressOutOfTheLog(t *testing.T) {
 	if !bytes.Contains(b, []byte(`"type":"tool_call"`)) || !bytes.Contains(b, []byte(`"type":"tool_result"`)) {
 		t.Fatalf("the mirror did not take over:\n%s", b)
 	}
-	if bytes.Contains(b, []byte(`"type":"tool_progress"`)) {
-		t.Errorf("the mirror wrote a tool_progress line:\n%s", b)
+	for _, typ := range []string{"tool_progress", "reasoning_delta", "text_delta", "tool_use_args"} {
+		if bytes.Contains(b, []byte(`"type":"`+typ+`"`)) {
+			t.Errorf("the mirror wrote a %s line:\n%s", typ, b)
+		}
 	}
 }
 

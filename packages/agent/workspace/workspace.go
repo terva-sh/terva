@@ -610,6 +610,15 @@ func (w *Workspace) Trusted() bool { return w.trusted.Load() }
 // pointer — jail there becomes a control verb, deferred to that milestone.
 func (w *Workspace) Sandbox() *tools.Sandbox { return w.sandbox }
 
+// LargeLogNotice is the boot notice for the sub-agent event logs larger than
+// swarm.LargeLogBytes, or "" when there are none. It reads no log.
+func (w *Workspace) LargeLogNotice() string {
+	if w.swarm == nil {
+		return ""
+	}
+	return largeLogNotice(w.swarm.LargeLogs())
+}
+
 // RefreshDefaults re-resolves the workspace's default provider/model and
 // credential state from args + the config/auth stores. The TUI calls it
 // after an in-TUI login stores a fresh credential — the login flow may also

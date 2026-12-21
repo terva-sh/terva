@@ -298,9 +298,15 @@ func (f *Swarm) buildDetachedAgent(m agentMeta) *Agent {
 	// Recover transcript + activity hints from the event log. Best
 	// effort: a missing or unreadable log just leaves the agent
 	// detached with an empty transcript.
+	//
+	// The replay starts from replay.json when it is valid (replay.go), so a
+	// start reads only the bytes the last checkpoint did not cover. Past
+	// replayCheckpointEvery new bytes it writes a fresh checkpoint. That write
+	// never creates the directory, so it cannot rebuild an agent that another
+	// process archived.
 	if a.EventLogPath != "" {
-		if evs, err := ReadEventLog(a.EventLogPath); err == nil {
-			replayEventsIntoAgent(a, evs)
+		if run, err := replayFromLog(a); err == nil && run.fresh > replayCheckpointEvery {
+			_ = writeReplayCheckpoint(filepath.Dir(a.EventLogPath), run.cp)
 		}
 	}
 	return a
@@ -315,124 +321,161 @@ func (f *Swarm) buildDetachedAgent(m agentMeta) *Agent {
 // over inferred ones (assistant_message → idle). If the log contains
 // no terminator we keep status=StatusDetached so the user can resume.
 func replayEventsIntoAgent(a *Agent, evs []Event) {
-	terminal := false
-	// The meta record names the newest route. An agent that Remodel moved
-	// spent its earlier usage elsewhere, and the first move in the log says
-	// where it started.
+	r := &replayer{a: a}
+	r.startRoute(evs, nil)
+	for _, ev := range evs {
+		r.apply(ev)
+	}
+	r.finish()
+}
+
+// replayer folds a log into an agent one event at a time, so a replay can
+// start from a checkpoint (replay.go) as well as from the first byte.
+type replayer struct {
+	a *Agent
+	// terminal says that an agent_stopped event was folded.
+	terminal bool
+}
+
+// startRoute sets the route that replayed usage lands on. at is the route a
+// checkpoint recorded. With none, the first move in evs names it.
+//
+// The meta record names the newest route. An agent that Remodel moved spent
+// its earlier usage elsewhere, and the first move in the log says where it
+// started.
+func (r *replayer) startRoute(evs []Event, at *RouteSpend) {
+	if at != nil {
+		cp := *at
+		r.a.mu.Lock()
+		r.a.replayRoute = &cp
+		r.a.mu.Unlock()
+		return
+	}
+	if from, ok := firstRoute(evs); ok {
+		r.a.mu.Lock()
+		r.a.replayRoute = &from
+		r.a.mu.Unlock()
+	}
+}
+
+// firstRoute returns the route the first move in evs started from.
+func firstRoute(evs []Event) (RouteSpend, bool) {
 	for _, ev := range evs {
 		if from, _, ok := routeFromEvent(ev); ok {
-			a.mu.Lock()
-			a.replayRoute = &from
-			a.mu.Unlock()
-			break
+			return from, true
 		}
 	}
-	defer func() {
+	return RouteSpend{}, false
+}
+
+// apply folds one event into the agent.
+func (r *replayer) apply(ev Event) {
+	a := r.a
+	// Same counters a live runner keeps (IngestEvent), rebuilt from the
+	// log so a detached agent reports the work it actually did instead
+	// of zero. Each event carries its own timestamp, so the recovered
+	// lastEvent is when the agent really went quiet.
+	a.noteProgress(ev)
+	// The spend comes back too, the same way a live runner reads it, and
+	// with it the mark a recap booked. Both are cumulative, so the last
+	// one in the log wins.
+	if _, to, ok := routeFromEvent(ev); ok {
 		a.mu.Lock()
-		a.replayRoute = nil
+		a.replayRoute = &to
 		a.mu.Unlock()
-	}()
-	for _, ev := range evs {
-		// Same counters a live runner keeps (IngestEvent), rebuilt from the
-		// log so a detached agent reports the work it actually did instead
-		// of zero. Each event carries its own timestamp, so the recovered
-		// lastEvent is when the agent really went quiet.
-		a.noteProgress(ev)
-		// The spend comes back too, the same way a live runner reads it, and
-		// with it the mark a recap booked. Both are cumulative, so the last
-		// one in the log wins.
-		if _, to, ok := routeFromEvent(ev); ok {
-			a.mu.Lock()
-			a.replayRoute = &to
-			a.mu.Unlock()
-		}
-		if u, ok := costFromEvent(ev); ok {
-			a.setUsage(u)
-		}
-		if u, ok := requestFromEvent(ev); ok {
-			a.noteRequest(u)
-		}
-		if u, ok := bookedFromEvent(ev); ok {
-			a.mu.Lock()
-			a.booked = u
-			a.mu.Unlock()
-		}
-		switch ev.Type {
-		case "assistant_message":
-			var parts []string
-			if c, ok := eventMessageContent(ev.Data); ok {
-				for _, blk := range c {
-					m, _ := blk.(map[string]any)
-					if t, _ := m["type"].(string); t == "text" {
-						if txt, _ := m["text"].(string); txt != "" {
-							a.appendTranscript(txt)
-							parts = append(parts, txt)
-						}
-					}
-				}
-			}
-			// Recover the last answer too (mirrors applyEventToSink), so a
-			// snapshot of a reloaded agent carries its findings, not just a
-			// transcript tail.
-			if len(parts) > 0 {
-				a.setLastAssistant(strings.Join(parts, "\n"))
-			}
-		case "user_message":
-			if c, ok := eventMessageContent(ev.Data); ok {
-				for _, blk := range c {
-					m, _ := blk.(map[string]any)
-					if t, _ := m["type"].(string); t == "text" {
-						if txt, _ := m["text"].(string); txt != "" {
-							a.appendTranscript("user: " + txt)
-							// Mirror applyEventToSink: a reloaded agent's
-							// snapshot must arbitrate findings the same
-							// way as a live one.
-							if IsOpenWorkGateNudge(txt) {
-								a.noteGuardNudge()
-							}
-						}
-					}
-				}
-			}
-		case "stdout":
-			if txt, _ := ev.Data["text"].(string); txt != "" {
-				a.appendTranscript(txt)
-			}
-		case "stderr":
-			if txt, _ := ev.Data["text"].(string); txt != "" {
-				a.appendTranscript("stderr: " + txt)
-			}
-		case "error":
-			if msg, _ := ev.Data["message"].(string); msg != "" {
-				a.appendTranscript("error: " + msg)
-			}
-		case "agent_stopped":
-			terminal = true
-			reason, _ := ev.Data["reason"].(string)
-			a.mu.Lock()
-			switch reason {
-			case "cancelled":
-				a.status = StatusKilled
-				a.activity = "cancelled (offline)"
-			case "shutdown":
-				a.status = StatusDone
-				a.activity = "shutdown (offline)"
-			case "exit":
-				if code, ok := ev.Data["code"].(float64); ok && code != 0 {
-					a.status = StatusFailed
-					a.activity = fmt.Sprintf("exit %d (offline)", int(code))
-				} else {
-					a.status = StatusDone
-					a.activity = "done (offline)"
-				}
-			default:
-				a.status = StatusDone
-				a.activity = "stopped (offline)"
-			}
-			a.mu.Unlock()
-		}
 	}
-	if !terminal {
+	if u, ok := costFromEvent(ev); ok {
+		a.setUsage(u)
+	}
+	if u, ok := requestFromEvent(ev); ok {
+		a.noteRequest(u)
+	}
+	if u, ok := bookedFromEvent(ev); ok {
+		a.mu.Lock()
+		a.booked = u
+		a.mu.Unlock()
+	}
+	switch ev.Type {
+	case "assistant_message":
+		var parts []string
+		if c, ok := eventMessageContent(ev.Data); ok {
+			for _, blk := range c {
+				m, _ := blk.(map[string]any)
+				if t, _ := m["type"].(string); t == "text" {
+					if txt, _ := m["text"].(string); txt != "" {
+						a.appendTranscript(txt)
+						parts = append(parts, txt)
+					}
+				}
+			}
+		}
+		// Recover the last answer too (mirrors applyEventToSink), so a
+		// snapshot of a reloaded agent carries its findings, not just a
+		// transcript tail.
+		if len(parts) > 0 {
+			a.setLastAssistant(strings.Join(parts, "\n"))
+		}
+	case "user_message":
+		if c, ok := eventMessageContent(ev.Data); ok {
+			for _, blk := range c {
+				m, _ := blk.(map[string]any)
+				if t, _ := m["type"].(string); t == "text" {
+					if txt, _ := m["text"].(string); txt != "" {
+						a.appendTranscript("user: " + txt)
+						// Mirror applyEventToSink: a reloaded agent's
+						// snapshot must arbitrate findings the same
+						// way as a live one.
+						if IsOpenWorkGateNudge(txt) {
+							a.noteGuardNudge()
+						}
+					}
+				}
+			}
+		}
+	case "stdout":
+		if txt, _ := ev.Data["text"].(string); txt != "" {
+			a.appendTranscript(txt)
+		}
+	case "stderr":
+		if txt, _ := ev.Data["text"].(string); txt != "" {
+			a.appendTranscript("stderr: " + txt)
+		}
+	case "error":
+		if msg, _ := ev.Data["message"].(string); msg != "" {
+			a.appendTranscript("error: " + msg)
+		}
+	case "agent_stopped":
+		r.terminal = true
+		reason, _ := ev.Data["reason"].(string)
+		a.mu.Lock()
+		switch reason {
+		case "cancelled":
+			a.status = StatusKilled
+			a.activity = "cancelled (offline)"
+		case "shutdown":
+			a.status = StatusDone
+			a.activity = "shutdown (offline)"
+		case "exit":
+			if code, ok := ev.Data["code"].(float64); ok && code != 0 {
+				a.status = StatusFailed
+				a.activity = fmt.Sprintf("exit %d (offline)", int(code))
+			} else {
+				a.status = StatusDone
+				a.activity = "done (offline)"
+			}
+		default:
+			a.status = StatusDone
+			a.activity = "stopped (offline)"
+		}
+		a.mu.Unlock()
+	}
+}
+
+// finish ends a replay: it gives a log with no terminator its hint, and drops
+// the replay route.
+func (r *replayer) finish() {
+	a := r.a
+	if !r.terminal {
 		// Non-terminal log means the previous parent died mid-run.
 		// Leave status=StatusDetached but record a hint so the
 		// dashboard shows something useful.
@@ -442,6 +485,9 @@ func replayEventsIntoAgent(a *Agent, evs []Event) {
 		}
 		a.mu.Unlock()
 	}
+	a.mu.Lock()
+	a.replayRoute = nil
+	a.mu.Unlock()
 }
 
 // Resume re-attaches a Runner to a previously-spawned agent. The

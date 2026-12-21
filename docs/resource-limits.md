@@ -193,6 +193,78 @@ runaway server can't OOM the process.
 | Model-turn image-recovery rounds | 16 | `core.maxImageRecoveryRounds` | stop peeling images off the turn |
 | TUI clipboard paste | 2 MiB | `tui.maxPasteBytes` | paste truncated |
 
+## What terva writes
+
+The sections above bound what terva reads. These bound what it writes to disk
+on its own, without a request from the model or the user. In December 2026,
+one `bash` call that streamed raw bytes for 50 seconds wrote a 2.0 GB spill
+file and a 2.47 GB sub-agent event log, and every later start read the whole
+log. `docs/proposals/bounded-swarm-logs.md` holds that case.
+
+| What | Where | Bound | Code |
+| --- | --- | --- | --- |
+| Spill file of one tool call | OS temp directory, `terva-<kind>-<hex>.log` | 256 MiB | `resultcap.SpillCap` |
+| Sub-agent event log | `$TERVA_HOME/swarm/agents/<id>/events.jsonl` | no `tool_progress`, `text_delta`, `reasoning_delta` or `tool_use_args` events | `swarm.Durable` |
+| Replay checkpoint | `replay.json` beside `events.jsonl` | one small JSON file per agent | `packages/agent/swarm/replay.go` |
+| Large-log warning | the TUI status line at boot | warns above 64 MiB | `swarm.LargeLogBytes` |
+
+**The spill file.** A tool result over 50 KiB keeps its full output in a spill
+file, which the model pages with `read`. The file keeps the first 256 MiB and
+drops the rest, and the command runs on. The `bash` footer then says the file
+stops at the cap. A spill whose inline output was complete is deleted at once.
+The session deletes every spill it kept when it ends.
+
+**What the event log keeps.** `EventLog.Append` writes each event that
+`swarm.Durable` accepts. That is every event except four streaming types:
+`tool_progress`, `text_delta`, `reasoning_delta` and `tool_use_args`. No reader
+of the log needs them, because the finished event that follows each stream
+holds what it streamed. `tool_result` holds the output the model saw,
+`assistant_message` holds the text and the reasoning, and `tool_call` holds
+the arguments. In the case above, progress deltas were 76% of the log's bytes.
+Across 115 logs measured on 2026-12-09, the other three were 76% of the bytes.
+Live views still see every event, because the sink and `OnEvent` still get
+all of them. One date is lost. A supervisor that dies during a tool call or a
+model stream leaves a log that ends before it, so the reloaded agent dates
+from there.
+
+**The replay checkpoint.** `replay.json` holds the state that a replay derived
+from the first bytes of `events.jsonl`, so a start reads only the bytes after
+it. It records a format version, the byte offset of the last complete line it
+covers, and the SHA-256 of the log's first 4 KiB. A Reload writes a checkpoint
+when it replays more than 1 MiB of new bytes for one agent. A runner that stops
+writes one when its log has bytes the last checkpoint did not cover. The write
+goes to a temp file in the agent's directory and then replaces `replay.json`,
+and it never creates the directory.
+
+A start ignores the checkpoint and replays the whole log in each of these
+cases:
+
+- the file does not parse,
+- the version differs from `replayVersion`,
+- the log is shorter than the offset,
+- the fingerprint of the first 4 KiB differs, which is a replaced log, or
+- the usage the checkpoint holds would land on another route than a full
+  replay puts it on.
+
+`/swarm archive` leaves `replay.json` out of the archive, because the archive
+keeps the log and the checkpoint is derived from it.
+
+**The 64 MiB warning.** After Reload, the TUI runs `os.Stat` on each held
+agent's `events.jsonl` and reads none of them. A log larger than 64 MiB gives
+one notice on the status line at boot. The notice names the agent, its task,
+its log size, and the `/swarm archive` command. Several large logs give one
+notice with a count that names the largest. 64 MiB is also the size at which
+`session_inspect` stops its read of `events.jsonl` (`siScanCeiling`), so the
+two limits agree. With the checkpoint, a large log no longer slows a start, so
+the notice is about disk use. `terva doctor` lists the same logs on request,
+with each session transcript over 64 MiB and the spill files left in the temp
+directory. It reads none of them and deletes nothing.
+
+The retention sweep archives a finished agent after `swarm_retention_days`, 7
+by default. The archive moves the record to `$TERVA_HOME/swarm/archive/<id>/`,
+with `events.jsonl` and `session.json` gzipped and `meta.json` left plain. The
+log stays on disk in compressed form, and `gunzip` recovers it.
+
 ## Test coverage
 
 Directly exercised: the `lineframe` bounds
@@ -221,6 +293,13 @@ kinds, output truncation, and stack overflow). One test deliberately pins a
 **gap** rather than a bound: the return cap measures strings only, so a
 structured return passes uncounted, and that is recorded as known behaviour
 instead of left to surprise someone.
+
+Also directly exercised: what terva writes. `bash_spillcap_test.go` and
+`resultcap_test.go` cover the spill cap and its footer. `event_durable_test.go`
+covers the four dropped types, and replays a log with and without the deltas.
+`replay_test.go` compares a checkpoint replay with a full replay at every line
+and covers each fallback, and `largelog_test.go` lists a log the test process
+cannot read.
 
 Boundaries without a dedicated bound-checking test, worth adding as they're
 touched, include the image-gen body caps, the character-card cap, the Discord

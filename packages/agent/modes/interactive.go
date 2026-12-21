@@ -337,6 +337,11 @@ type InteractiveConfig struct {
 	// signal at all. Set by the host from permissions.JailNoticeFor.
 	JailNotice string
 
+	// LargeLogNotice is the boot notice for sub-agent event logs larger than
+	// 64 MiB, or "" when there are none. Set by the host from
+	// workspace.LargeLogNotice, which reads no log.
+	LargeLogNotice string
+
 	// TrustWorkspace persists trust for the current cwd (parent=true also
 	// trusts descendants), then ideally re-applies project content for
 	// the session. Wired by the cli to TrustPath + an agent rebuild. nil
@@ -1554,6 +1559,18 @@ func (i *Interactive) Run(ctx context.Context) error {
 		// untrusted. Tell the user once, on the status line, how to opt
 		// in. No prompt/dialog (inform-don't-prompt, decision #2).
 		i.statusOK = i18n.T("restricted workspace: project extensions/skills/context not loaded — /trust to load them")
+	}
+	// 🔑 Beside the notices above, not instead of them: a large log is about
+	// disk use and says nothing about authority, so it never hides the jail
+	// notice. The login dialog keeps the line to itself.
+	//
+	// 🚨 Under i.mu, and only with a notice: the carrier loop started above
+	// and writes the status line through setStatusOK. An unconditional write
+	// here raced it on every boot.
+	if n := i.cfg.LargeLogNotice; n != "" && i.ready() {
+		i.mu.Lock()
+		i.statusErr = withBootNotice(i.statusErr, n)
+		i.mu.Unlock()
 	}
 	// --resume: open the session picker over the fresh boot. On a
 	// credential-less boot the login dialog above stays armed instead;

@@ -190,6 +190,8 @@
   "swarm.hold.wait_line_activity": "- agent %s: last event %s ago. Activity: %s",
   "swarm.inflight.cost": "in flight: %d sub-agent(s) at work, $%.4f spent so far (finished ones move into the delegated total)",
   "swarm.inflight.tokens": "in flight: %d sub-agent(s) at work, %s in / %s out so far, unpriced (finished ones move into the delegated total)",
+  "swarm.large_log.many": "%d sub-agent event logs are larger than %s. The largest is %s (%q) at %s. /swarm archive <id> compresses one.",
+  "swarm.large_log.one": "sub-agent %s (%q) has a %s event log. /swarm archive %s compresses it.",
   "swarm.restart.header": "[auto-swarm update] terva restarted before the report on %d sub-agent(s) reached this session. %d did not finish:",
   "swarm.restart.header_all_done": "[auto-swarm update] terva restarted before the report on %d sub-agent(s) reached this session. Each of them finished its task:",
   "swarm.restart.header_unknown": "[auto-swarm update] terva restarted before the report on %d sub-agent(s) reached this session:",

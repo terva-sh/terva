@@ -552,16 +552,26 @@ func TaskTurnEnd(ev Event) (step int, errMsg string, ok bool) {
 // that has no end. Its older end is then read as the newest.
 func LastTaskEnd(evs []Event) (errMsg string, interrupted, ok bool) {
 	for i := len(evs) - 1; i >= 0; i-- {
-		if _, e, is := taskLevelTurnEnd(evs[i]); is {
-			stopped, _ := evs[i].Data["interrupted"].(bool)
-			return e, stopped, true
-		}
-		switch evs[i].Type {
-		case "turn_start", "user_message":
-			return "", false, false
+		if errMsg, interrupted, ok, done := taskEndVerdict(evs[i]); done {
+			return errMsg, interrupted, ok
 		}
 	}
 	return "", false, false
+}
+
+// taskEndVerdict is LastTaskEnd's rule for one event, read newest first.
+// done reports that ev decides the answer. LastTaskEndInLog reads the file
+// backward with the same rule.
+func taskEndVerdict(ev Event) (errMsg string, interrupted, ok, done bool) {
+	if _, e, is := taskLevelTurnEnd(ev); is {
+		stopped, _ := ev.Data["interrupted"].(bool)
+		return e, stopped, true, true
+	}
+	switch ev.Type {
+	case "turn_start", "user_message":
+		return "", false, false, true
+	}
+	return "", false, false, false
 }
 
 // taskLevelTurnEnd reports whether ev marks a swarm task completing —

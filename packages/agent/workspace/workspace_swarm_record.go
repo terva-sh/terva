@@ -294,11 +294,13 @@ func (s *wsSession) restartRecapRow(id string) swarmRecapRow {
 	if a.EventLogPath == "" {
 		return row
 	}
-	evs, err := swarm.ReadEventLog(a.EventLogPath)
+	// The end of the log decides, so the recap reads back from there and not
+	// the whole log.
+	errMsg, interrupted, ok, err := swarm.LastTaskEndInLog(a.EventLogPath)
 	if err != nil {
 		return row
 	}
-	if errMsg, interrupted, ok := swarm.LastTaskEnd(evs); ok && !interrupted {
+	if ok && !interrupted {
 		row.stopped = false
 		row.turnErr = errMsg
 	}

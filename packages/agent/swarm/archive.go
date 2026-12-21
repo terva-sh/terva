@@ -191,6 +191,9 @@ func writeArchive(ctx context.Context, src, dst string) error {
 			continue
 		}
 		name := e.Name()
+		if leftOutOfArchive(name) {
+			continue
+		}
 		if slices.Contains(gzippedInArchive, name) {
 			if err := gzipFile(ctx, filepath.Join(src, name), filepath.Join(tmp, name+".gz")); err != nil {
 				return err

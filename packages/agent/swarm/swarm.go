@@ -840,6 +840,9 @@ func (f *Swarm) run(a *Agent) {
 		a.activity = "done"
 	}
 	a.mu.Unlock()
+	// The checkpoint goes first, while this process still holds the run lock,
+	// so no archive removes the directory under the write.
+	checkpointStoppedRunner(a)
 	// 🔑 After the terminal state, so the agent is finished here before another
 	// process can take the lock, and before done closes, because Remodel waits
 	// on done and then resumes, and the resume must find the lock free.
