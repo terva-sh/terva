@@ -11,6 +11,13 @@ its changes are listed here and nowhere else.
 Versions before v0.104.0 predate this release flow and are not
 itemised; v0.104.0 is the first curated release.
 
+## [v0.144.2](https://github.com/terva-sh/terva/releases/tag/v0.144.2) — 2026-12-09
+
+### Fixes
+
+- swarm: sub-agent event logs no longer record tool progress
+- tools: the bash spill file stops at 256 MiB, and the command runs on
+
 ## [v0.144.1](https://github.com/terva-sh/terva/releases/tag/v0.144.1) — 2026-12-04
 
 ### Features
