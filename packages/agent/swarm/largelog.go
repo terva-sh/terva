@@ -1,6 +1,10 @@
 package swarm
 
-import "os"
+import (
+	"os"
+	"path/filepath"
+	"sort"
+)
 
 // LargeLogBytes is the event log size above which terva warns about an
 // agent's log. session_inspect stops its read of events.jsonl at the same
@@ -31,6 +35,43 @@ func (f *Swarm) LargeLogs() []LargeLog {
 			continue
 		}
 		out = append(out, LargeLog{ID: a.ID, Task: a.Task, Bytes: info.Size()})
+	}
+	return out
+}
+
+// LargeLogsIn is LargeLogs over the swarm tree at root, for a caller with no
+// live swarm, such as terva doctor. It reads each agent's meta.json for the
+// id and the task, and runs os.Stat on the event log. It reads no log. A
+// directory with no readable meta.json is listed under its directory name.
+// The list is in directory-name order.
+func LargeLogsIn(root string) []LargeLog {
+	agentsDir := filepath.Join(root, "agents")
+	entries, err := os.ReadDir(agentsDir)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	var out []LargeLog
+	for _, name := range names {
+		stateDir := filepath.Join(agentsDir, name)
+		id, task, log := name, "", filepath.Join(stateDir, "events.jsonl")
+		if m, err := readAgentMeta(stateDir); err == nil {
+			id, task = m.ID, m.Task
+			if m.EventLogPath != "" {
+				log = m.EventLogPath
+			}
+		}
+		info, err := os.Stat(log)
+		if err != nil || !info.Mode().IsRegular() || info.Size() <= LargeLogBytes {
+			continue
+		}
+		out = append(out, LargeLog{ID: id, Task: task, Bytes: info.Size()})
 	}
 	return out
 }

@@ -64,10 +64,17 @@ Reports process identity (uid/euid), whether new privileges are blocked
 available (a 'sudo -n true' probe), and whether the config/credential root is
 owner-only (with a chmod repair when it is group/other-accessible). It also
 reports how many skills this directory loads and which ones lost their name to
-a same-named skill in a higher-priority directory. It reads only process,
-directory, and SKILL.md metadata and never prints a secret value; the sudo
-probe runs a no-op command and discards its output. Linux-only facts report
-"unknown" on other platforms.`))
+a same-named skill in a higher-priority directory.
+
+It also reports terva state on disk: the size of sessions/, swarm/agents/,
+swarm/archive/ and extensions/ under TERVA_HOME, each sub-agent event log and
+session transcript larger than 64 MiB, and the terva-*.log spill files in the
+OS temp directory. Each line names the command that frees it. Doctor deletes
+nothing, and it reads no log or transcript.
+
+It reads only process, directory, SKILL.md and meta.json metadata and never
+prints a secret value; the sudo probe runs a no-op command and discards its
+output. Linux-only facts report "unknown" on other platforms.`))
 }
 
 // runDoctor gathers the posture facts and prints them. It never mutates
@@ -90,6 +97,7 @@ func runDoctor(w io.Writer, opts doctorOptions) error {
 	reportSecretsPosture(w)
 	reportSkillCollisions(w)
 	reportAlwaysOnSkills(w)
+	reportState(w)
 	return nil
 }
 

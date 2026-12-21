@@ -22,6 +22,7 @@ var walksOutsideTheRepo = map[string]string{
 	filepath.Join("packages", "testsupport", "repowalk.go"):                   "defines the predicate",
 	filepath.Join("packages", "testsupport", "repowalk_test.go"):              "tests the predicate against synthetic trees",
 	filepath.Join("packages", "agent", "ticketgroom_test.go"):                 "fingerprints a throwaway .tickets store under TempDir to prove groom writes nothing",
+	filepath.Join("packages", "agent", "doctor_state_test.go"):                "lists a fixture TERVA_HOME and TMPDIR under TempDir to prove doctor deletes nothing",
 	filepath.Join("packages", "agent", "tools", "gosh", "gnucompare_test.go"): "walks session transcript directories named in GOSH_GNU_TRANSCRIPTS, never the source tree",
 }
 
