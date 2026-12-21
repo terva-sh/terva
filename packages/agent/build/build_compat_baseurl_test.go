@@ -112,3 +112,50 @@ func TestResolveBaseURLFlagBeatsEverything(t *testing.T) {
 		t.Fatalf("BaseURL = %q, want the --base-url flag https://flag.example/v1", r.BaseURL)
 	}
 }
+
+// TestResolveSynthesizedModelCapFollowsWire: the row synthesized for a --model
+// id no catalog knows takes its cap from the wire. It once said 8192 for every
+// wire, which cut a local model's long replies at 8192 for the whole session.
+// The OpenAI wire takes no cap, so the row must say 0. The Anthropic wire
+// requires one, on the shared slot and on a named endpoint alike.
+func TestResolveSynthesizedModelCapFollowsWire(t *testing.T) {
+	t.Setenv("TERVA_HOME", testsupport.TempDir(t))
+	modelreg.ResetCatalogLayers()
+	t.Cleanup(modelreg.ResetCatalogLayers)
+	store := config.AuthStoreFor()
+	if err := store.SetCompatEndpoint(provider.OpenAICompatProvider, "", auth.CompatEndpoint{BaseURL: "https://oai.example/v1", Model: "login-default"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetCompatEndpoint(provider.AnthropicCompatProvider, "k", auth.CompatEndpoint{BaseURL: "https://anth.example", Model: "login-default"}); err != nil {
+		t.Fatal(err)
+	}
+	ep := config.EndpointConfig{BaseURL: "https://anth-ep.example", API: config.EndpointAPIAnthropic}
+	if err := config.SaveConfig(config.Config{Endpoints: map[string]config.EndpointConfig{"anth-ep": ep}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { UnregisterEndpoint("anth-ep") })
+	if err := RegisterEndpoint("anth-ep", ep); err != nil {
+		t.Fatal(err)
+	}
+
+	required := provider.UnknownModelMaxOutput(provider.CapRequired, 0)
+	for _, c := range []struct {
+		prov string
+		want int
+	}{
+		{provider.OpenAICompatProvider, 0},
+		{provider.AnthropicCompatProvider, required},
+		{"anth-ep", required},
+	} {
+		if _, err := Resolve(Args{Provider: c.prov, Model: "unlisted-model"}, false); err != nil {
+			t.Fatalf("%s: Resolve: %v", c.prov, err)
+		}
+		m, err := modelreg.FindModel(c.prov, "unlisted-model")
+		if err != nil {
+			t.Fatalf("%s: positive control: no synthesized row: %v", c.prov, err)
+		}
+		if m.MaxOutput != c.want {
+			t.Errorf("%s: synthesized row MaxOutput = %d; want %d", c.prov, m.MaxOutput, c.want)
+		}
+	}
+}

@@ -894,7 +894,7 @@ Generic discovery can name a model without describing its limits.
 Named LM Studio and llama.cpp endpoints can opt into native runtime metadata;
 see [native local model metadata](providers.md#native-local-model-metadata).
 
-**Context size and max response tokens.** The standard `/v1/models` response only lists model ids, so terva can't always know a model's limits. It reads non-standard hints when the server provides them (vLLM's `max_model_len`, some gateways' `context_length`), and otherwise uses the default context window you set at login. For exact per-model values, `maxTokens` included since the login form does not capture it, pin the model in `models.json`:
+**Context size and max response tokens.** The standard `/v1/models` response only lists model ids, so terva can't always know a model's limits. It reads non-standard hints when the server provides them (vLLM's `max_model_len`, some gateways' `context_length`), and otherwise uses the default context window you set at login. When the model's row carries no response limit, as a discovered or `--model` row on these endpoints does, terva sends no `max_tokens`, and the server applies its own default. A model id that no catalog layer lists at all still gets 8192. The Anthropic Messages API requires a cap, so an unknown model on that wire gets 16384. Bedrock requires one too, and an unknown Bedrock model gets 4096, because many of the non-Claude models Bedrock lists refuse more. For exact per-model values, `maxTokens` included since the login form does not capture it, pin the model in `models.json`:
 
 ```json
 {

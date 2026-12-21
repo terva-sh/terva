@@ -456,7 +456,7 @@ var directAgentConstruction = map[string]string{
 	"packages/agent/workspace/workspace_raati.go": "tool-less summarizer and clerk turns that deliberately " +
 		"take no resolved defaults: no tool registry to bind a status tool into, no session to adopt, and " +
 		"core.AllowAll for a gate, because with no registry no call can reach one. What they DO inherit by " +
-		"omission is core's zero values — MaxTokens is the live example, where zero lets each provider apply its own cap (Bedrock's is 4096). Fine for a 400-word brief; " +
+		"omission is core's zero values — MaxTokens is the live example, where zero lets each provider apply its own cap (the catalog's, else 16384 on Anthropic and 4096 on Bedrock, else the server's). Fine for a 400-word brief; " +
 		"re-read this line before asking these agents for anything longer.",
 }
 

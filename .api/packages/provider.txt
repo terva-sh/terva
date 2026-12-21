@@ -33,9 +33,13 @@ BedrockSigningCredentials.SecretAccessKey	field unstable	string
 BedrockSigningCredentials.SessionToken	field unstable	string
 BedrockSigningCredentials.String	method unstable	func() string
 Builtin	func	func() ModelCatalog
+CapBedrock	const unstable	CapWire
 CapImageInput	const	Capability
 CapImageOutput	const	Capability
+CapOptional	const unstable	CapWire
 CapReasoning	const	Capability
+CapRequired	const unstable	CapWire
+CapWire	type unstable	int
 Capability	type	string
 Client	type	interface
 Client.Name	method	func() string
@@ -69,6 +73,7 @@ CompactionBlock	type	struct
 CompactionBlock.Encrypted	field	string
 CompactionBlock.ID	field	string
 CompactionBlock.Provider	field	string
+CompatSlotCapWire	func unstable	func(string) CapWire
 Content	type	interface
 CredentialSource	type unstable	func(context.Context) (string, error)
 Credits	type	struct
@@ -374,6 +379,7 @@ TransportInfo.Proto	field	string
 TransportInfo.Ray	field	string
 TransportInfo.RemoteAddr	field	string
 TransportInfo.RequestID	field	string
+UnknownModelMaxOutput	func unstable	func(CapWire, int) int
 Usage	type	struct
 Usage.Add	method	func(Usage) Usage
 Usage.CacheHitRate	method	func() (float64, bool)

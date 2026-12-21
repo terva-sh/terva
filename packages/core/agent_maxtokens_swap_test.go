@@ -45,11 +45,12 @@ func TestSetModelRefreshesMaxTokens(t *testing.T) {
 	}
 }
 
-// TestSetModelRefreshBestEffort: swapping to a model that is absent from the
-// catalog, or that advertises no output cap (MaxOutput 0), must leave the
-// existing working budget untouched — never zero it, which would drop the
-// provider default (e.g. Bedrock's 4096) and truncate long turns.
-func TestSetModelRefreshBestEffort(t *testing.T) {
+// TestSetModelRefreshUnknownAndUncapped: an id the catalog does not know says
+// nothing about its cap, so the previous budget stays. A model the catalog lists
+// with no cap is different: its budget becomes 0, which each request builder
+// reads as its own wire's default. Keeping the old budget there once sent a
+// local model the 8192 or 128000 of whatever model came before it.
+func TestSetModelRefreshUnknownAndUncapped(t *testing.T) {
 	testCatalog.SetUserModels([]provider.Model{
 		{Provider: "anthropic", ID: "no-cap", DisplayName: "NoCap", ContextWindow: 200000, MaxOutput: 0, Source: "user"},
 	})
@@ -61,13 +62,44 @@ func TestSetModelRefreshBestEffort(t *testing.T) {
 	// Unknown id: keep the previous budget.
 	a.SetModel("totally-unknown-model")
 	if a.maxTokens != 128000 {
-		t.Fatalf("unknown-model swap zeroed/changed MaxTokens to %d; want 128000 preserved", a.maxTokens)
+		t.Fatalf("unknown-model swap changed MaxTokens to %d; want 128000 preserved", a.maxTokens)
 	}
 
-	// Known id but no advertised cap: still preserve.
+	// Listed with no cap: the budget follows the model to 0.
 	a.SetModel("no-cap")
-	if a.maxTokens != 128000 {
-		t.Fatalf("no-cap swap changed MaxTokens to %d; want 128000 preserved", a.maxTokens)
+	if a.maxTokens != 0 {
+		t.Fatalf("no-cap swap left MaxTokens at %d; want 0 so the wire decides", a.maxTokens)
+	}
+}
+
+// TestSwapToUncappedModelSendsNoOldCap checks the request itself, not the field:
+// after a swap from a capped model to one with no cap, the next request must
+// not carry the old model's cap.
+func TestSwapToUncappedModelSendsNoOldCap(t *testing.T) {
+	testCatalog.SetUserModels([]provider.Model{
+		{Provider: "advance-fake", ID: "capped", ContextWindow: 32768, MaxOutput: 8192, Source: "user"},
+		{Provider: "advance-fake", ID: "local", ContextWindow: 32768, MaxOutput: 0, Source: "user"},
+	})
+	t.Cleanup(func() { testCatalog.SetUserModels(nil) })
+	client := &advanceFakeClient{reply: "ok"}
+	a := newTestAgent(client, "capped", "system", Registry{})
+	a.SetModel("capped")
+
+	if err := a.Prompt(context.Background(), "one", nil, nil); err != nil {
+		t.Fatalf("first prompt: %v", err)
+	}
+	a.SetModel("local")
+	if err := a.Prompt(context.Background(), "two", nil, nil); err != nil {
+		t.Fatalf("second prompt: %v", err)
+	}
+	if len(client.reqs) != 2 {
+		t.Fatalf("positive control: %d requests reached the client; want 2", len(client.reqs))
+	}
+	if got := client.reqs[0].MaxTokens; got != 8192 {
+		t.Fatalf("positive control: the capped model sent MaxTokens=%d; want 8192", got)
+	}
+	if got := client.reqs[1].MaxTokens; got != 0 {
+		t.Fatalf("after the swap the request carried MaxTokens=%d; want 0, not the old model's 8192", got)
 	}
 }
 

@@ -121,8 +121,8 @@ type Resolved struct {
 	// MaxOutput is the resolved model's maximum output-token budget
 	// (from the catalog). Passed to the agent so each turn requests
 	// the model's full output capacity instead of the provider's
-	// conservative default (e.g. Bedrock's 4096, which truncates
-	// long writes/edits with stopReason=length).
+	// fallback for a turn with no budget. 0 means the model lists no
+	// cap, and each request builder then applies its wire's default.
 	MaxOutput int
 
 	// SkillTool is the on-demand skill loader registered with the
@@ -1059,12 +1059,18 @@ func Resolve(args Args, requireCred bool) (Resolved, error) {
 		if compatCtx > 0 && (isCompatProvider(provName) || IsEndpointProvider(provName, cfg)) {
 			ctxWin = compatCtx
 		}
+		// The cap follows the wire. A named endpoint on the Anthropic wire
+		// requires one, like the Anthropic-compatible slot.
+		capWire := provider.CompatSlotCapWire(provName)
+		if ep, ok := eff.Config.Endpoints[provName]; ok && ep.IsAnthropic() {
+			capWire = provider.CapRequired
+		}
 		resolvedModel = provider.Model{
 			Provider:      provName,
 			ID:            model,
 			DisplayName:   model,
 			ContextWindow: ctxWin,
-			MaxOutput:     8192,
+			MaxOutput:     provider.UnknownModelMaxOutput(capWire, 0),
 			BaseURL:       args.BaseURL,
 			Source:        provName,
 		}

@@ -54,11 +54,17 @@ func IsCompatProvider(id string) bool {
 // discovered from an Anthropic-compatible endpoint.
 //
 // 🪤 Not cosmetic, and not optional. The Messages API requires max_tokens —
-// anthRequest serialises it WITHOUT omitempty — and buildRequest falls back to
-// the model's MaxOutput when the turn carries no budget. A discovered model
-// with MaxOutput 0 therefore sends `"max_tokens": 0` and the server rejects
-// EVERY turn. The OpenAI-compatible path never had to care: Chat Completions
-// omits the field and the server picks its own default.
+// anthRequest serialises it WITHOUT omitempty. buildRequest now replaces a
+// budget of 0 with this same value, so a 0 can no longer reach the wire, but
+// the discovered row still carries the number so the picker and the context
+// accounting see the cap the request will use. The OpenAI-compatible path
+// never had to care: Chat Completions omits the field and the server picks its
+// own default.
+//
+// It is also the Anthropic wire's fallback for any model terva cannot
+// identify, through UnknownModelMaxOutput, which discovery here reads too.
+// Bedrock is the exception: it keeps 4096 (CapBedrock) until a refused cap
+// is retried.
 //
 // It is a floor to make the endpoint work, not a claim about the model. A model
 // whose id matches a first-party Claude row takes that row's real cap instead
@@ -115,7 +121,7 @@ type anthropicCompatCapabilities struct {
 // stays with the operator's endpoint config, which is the one number they did
 // tell us.
 func anthropicCompatCaps(known []Model, id string) anthropicCompatCapabilities {
-	out := anthropicCompatCapabilities{MaxOutput: anthropicCompatMaxOutput}
+	out := anthropicCompatCapabilities{MaxOutput: UnknownModelMaxOutput(CapRequired, 0)}
 	if m, err := findIn(known, "anthropic", id); err == nil {
 		out.Reasoning = m.Reasoning
 		out.AdaptiveThinking = m.AdaptiveThinking
@@ -260,7 +266,7 @@ func DiscoverAnthropicCompatible(ctx context.Context, baseURL, key string, defau
 			ID:            d.ID,
 			DisplayName:   display,
 			ContextWindow: defaultCtx,
-			// See anthropicCompatMaxOutput: zero here is a 400 on every turn.
+			// See anthropicCompatMaxOutput: the wire requires a cap.
 			MaxOutput:        caps.MaxOutput,
 			Reasoning:        caps.Reasoning,
 			AdaptiveThinking: caps.AdaptiveThinking,

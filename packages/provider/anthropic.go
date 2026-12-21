@@ -367,6 +367,13 @@ func (c *anthropicClient) buildRequest(req Request) (*anthRequest, error) {
 	if m.MaxOutput > 0 && maxTok > m.MaxOutput {
 		maxTok = m.MaxOutput
 	}
+	// 🚨 The Messages API requires max_tokens, and anthRequest serialises it
+	// without omitempty, so a 0 here is a 400 on every turn. Neither the turn
+	// nor the catalog has to know that: a model with no cap reaches this line
+	// with 0, and the wire supplies its own.
+	if maxTok <= 0 {
+		maxTok = UnknownModelMaxOutput(CapRequired, 0)
+	}
 
 	adaptive := usesAdaptiveThinking(m)
 

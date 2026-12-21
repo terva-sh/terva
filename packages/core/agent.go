@@ -958,14 +958,18 @@ func (a *Agent) SetModel(model string) {
 // refreshMaxTokensLocked re-derives the per-turn output budget from the
 // current model's advertised cap after a model swap. MaxTokens is seeded
 // once at build time from the launch model's MaxOutput and would otherwise
-// stay pinned to it: a swap to a lower-cap model leaves a stale, too-large
-// budget (the provider request builders clamp it at send time, but the
-// agent's own field — read by cost/context accounting and terva_status —
-// stays wrong). Best-effort: only a successful, non-zero lookup updates the
-// field, so a swap to a model missing from the catalog leaves the previous
-// working budget untouched rather than zeroing it. Caller holds a.mu.
+// stay pinned to it. Caller holds a.mu.
+//
+// A model the catalog lists with no cap (MaxOutput 0) sets the budget to 0,
+// which each request builder reads as "this wire's own default": no field on
+// an OpenAI-compatible server, the required-wire fallback on Anthropic.
+// 🚨 This kept the previous budget once, so a swap from an 8192 model to a
+// local one went on sending 8192, and a swap from a 128000 model sent 128000.
+//
+// Only a failed lookup keeps the previous budget: an id the catalog does not
+// know says nothing about the new model's cap.
 func (a *Agent) refreshMaxTokensLocked() {
-	if m, err := a.lookupModel(a.providerID, a.model); err == nil && m.MaxOutput > 0 {
+	if m, err := a.lookupModel(a.providerID, a.model); err == nil {
 		a.maxTokens = m.MaxOutput
 	}
 }

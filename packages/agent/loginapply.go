@@ -73,8 +73,8 @@ func ApplyLoginSuccess(store *auth.Store, providerID string, promoteDefault func
 					ID:            ep.Model,
 					DisplayName:   ep.Model,
 					ContextWindow: ctxWin,
-					// Required by the Messages wire; see LoadCompatModel.
-					MaxOutput: 8192,
+					// The same cap discovery writes; see LoadCompatModel.
+					MaxOutput: provider.UnknownModelMaxOutput(provider.CompatSlotCapWire(providerID), 0),
 					BaseURL:   ep.BaseURL,
 					Source:    providerID,
 				})

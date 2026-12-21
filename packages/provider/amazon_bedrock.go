@@ -296,9 +296,15 @@ func (c *bedrockClient) buildRequest(req Request) (*bedrockRequest, error) {
 		}
 	}
 	out.InferenceConfig.Temperature = req.Temperature
+	// Converse needs a cap. A turn with none takes the catalog's, and a model
+	// the catalog does not know takes Bedrock's own fallback. This used to be a
+	// flat 4096 for every model, which cut every long reply from a listed one.
 	out.InferenceConfig.MaxTokens = req.MaxTokens
-	if out.InferenceConfig.MaxTokens == 0 {
-		out.InferenceConfig.MaxTokens = 4096
+	if out.InferenceConfig.MaxTokens <= 0 {
+		out.InferenceConfig.MaxTokens = bedrockCatalogModel(c.models(), resolvedModel).MaxOutput
+	}
+	if out.InferenceConfig.MaxTokens <= 0 {
+		out.InferenceConfig.MaxTokens = UnknownModelMaxOutput(CapBedrock, 0)
 	}
 	// Bedrock Converse requires strict user/assistant alternation: merge any
 	// same-role adjacency an edit/delete left behind (after tool-result

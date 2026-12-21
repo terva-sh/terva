@@ -198,12 +198,17 @@ func TestDiscoverAnthropicCompatiblePagesAndStamps(t *testing.T) {
 		if m.ContextWindow != 200000 {
 			t.Errorf("%s: context window = %d, want the supplied default", m.ID, m.ContextWindow)
 		}
-		// 🪤 The one that breaks every turn rather than one field: the Messages
-		// API requires max_tokens, and buildRequest falls back to MaxOutput. A
-		// zero here means `"max_tokens": 0` on every request.
+		// 🪤 The Messages API requires max_tokens. buildRequest supplies one for
+		// a 0 budget now, but the row still carries the cap the request uses, so
+		// the picker and the accounting agree with the wire.
 		if m.MaxOutput <= 0 {
 			t.Errorf("%s: MaxOutput = %d, want a non-zero floor — the Messages wire requires max_tokens", m.ID, m.MaxOutput)
 		}
+	}
+	// An id with no Claude row takes the one unknown-model cap, not a number of
+	// its own.
+	if want := UnknownModelMaxOutput(CapRequired, 0); got[1].MaxOutput != want {
+		t.Errorf("local-llama: MaxOutput = %d, want the unknown-model cap %d", got[1].MaxOutput, want)
 	}
 }
 

@@ -85,10 +85,9 @@ func registerCompatDefault(id string) {
 		ID:            ep.Model,
 		DisplayName:   ep.Model,
 		ContextWindow: ctxWin,
-		// Non-zero on purpose for the Anthropic slot: the Messages API
-		// requires max_tokens, so a 0 here is a 400 on every turn rather
-		// than a server-chosen default. See anthropicCompatMaxOutput.
-		MaxOutput: 8192,
+		// The same cap discovery writes, so a session that starts before
+		// discovery finishes sends what one after it sends.
+		MaxOutput: provider.UnknownModelMaxOutput(provider.CompatSlotCapWire(id), 0),
 		BaseURL:   ep.BaseURL,
 		Source:    id,
 	})

@@ -159,7 +159,7 @@ func TestBedrockBuildRequestMaxTokens(t *testing.T) {
 
 	// A non-zero MaxTokens must flow through to InferenceConfig so the
 	// model gets its full output budget. This is the regression guard
-	// for long writes/edits being truncated at Bedrock's 4096 default.
+	// for long writes/edits being truncated at Bedrock's old 4096 default.
 	req, err := client.buildRequest(Request{
 		Model:     "anthropic.claude-sonnet-4-5-20250929-v1:0",
 		MaxTokens: 64000,
@@ -174,8 +174,9 @@ func TestBedrockBuildRequestMaxTokens(t *testing.T) {
 		t.Errorf("MaxTokens = %d, want 64000", req.InferenceConfig.MaxTokens)
 	}
 
-	// Zero still falls back to the conservative provider default so an
-	// unset budget never sends maxTokens:0 (which Bedrock rejects).
+	// Zero takes the catalog's cap, so an unset budget never sends
+	// maxTokens:0 (which Bedrock rejects). It was a flat 4096 once, which cut
+	// every long reply from a model with no turn budget.
 	reqZero, err := client.buildRequest(Request{
 		Model: "anthropic.claude-sonnet-4-5-20250929-v1:0",
 		Messages: []Message{
@@ -185,8 +186,8 @@ func TestBedrockBuildRequestMaxTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reqZero.InferenceConfig.MaxTokens != 4096 {
-		t.Errorf("zero MaxTokens default = %d, want 4096", reqZero.InferenceConfig.MaxTokens)
+	if reqZero.InferenceConfig.MaxTokens != 64000 {
+		t.Errorf("zero MaxTokens default = %d, want the catalog's 64000", reqZero.InferenceConfig.MaxTokens)
 	}
 }
 
