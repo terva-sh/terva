@@ -483,6 +483,12 @@ func (r *recorder) ModelTiersReset(_ context.Context, p ModelTiersResetParams) e
 	return nil
 }
 
+// --- ModelsRefreshController ---
+func (r *recorder) ModelsRefresh(_ context.Context, p ModelsRefreshParams) (ModelsRefreshResult, error) {
+	r.note("ModelsRefresh", "", p)
+	return ModelsRefreshResult{}, nil
+}
+
 // --- PersonasController ---
 func (r *recorder) PersonasList(context.Context) (PersonasListResult, error) {
 	r.note("PersonasList", "", nil)
@@ -732,6 +738,8 @@ func dispatchCases() []dispatchCase {
 			ModelTiersSetParams{Provider: "kimi", Rung: "strong", Model: "k3", Reasoning: "maximum"}},
 		{MethodModelTiersReset, ModelTiersResetParams{Provider: "google", Rung: "medium"}, "ModelTiersReset",
 			ModelTiersResetParams{Provider: "google", Rung: "medium"}},
+
+		{MethodModelsRefresh, ModelsRefreshParams{Provider: "cpa"}, "ModelsRefresh", ModelsRefreshParams{Provider: "cpa"}},
 
 		// The per-session thinking depth. "max" rather than a middle rung on
 		// purpose: it is the one value that differs between the ladder's top two

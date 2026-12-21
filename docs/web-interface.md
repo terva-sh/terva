@@ -277,6 +277,13 @@ pinned, and saving one cannot freeze a rung that had been tracking a family
 rule. Pinning only a thinking level is allowed and useful: it keeps the built-in
 model and just changes how hard it thinks.
 
+A **⟳** on each provider header asks that provider for its model list again,
+for example after a proxy changed the models it serves. **Refresh model lists**
+at the foot of the picker asks every provider, and it also reaches a provider
+whose list came back empty and so has no group. A toast says what was added and
+removed. Every other client with the picker open re-lists too. See
+[Refresh a provider's models](models.md#refresh-a-providers-models).
+
 ## Usage
 
 The top bar shows a live **context meter**: the last turn's real input+cache

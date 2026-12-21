@@ -201,6 +201,9 @@ var writeOnlyMethods = map[Method]bool{
 	// Classified at the 2026-09 rebase: the model catalog and tier edits, and a
 	// composer draft, mutate config or session state and reach no provider.
 	MethodModelAdd: true, MethodModelHide: true, MethodModelTiersSet: true,
+	// A refresh rewrites the catalog and models-cache.json. It asks a list
+	// endpoint, which bills nothing, so it is write and not spend.
+	MethodModelsRefresh:   true,
 	MethodModelTiersReset: true, MethodSessionSetComposer: true,
 	MethodCancel: true, MethodClear: true, MethodQueueSet: true,
 	// A stop ends the goal and cancels its turn, as cancel does.

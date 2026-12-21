@@ -986,6 +986,8 @@ button.ident-home:hover .persona { text-decoration: underline; }
 .pick-showhidden { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--line); font-size: var(--fs-detail); color: var(--muted); background: var(--panel); }
 .pick-showhidden button { background: none; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; color: inherit; font: inherit; padding: 2px 8px; }
 .pick-showhidden button.on { color: var(--user); border-color: var(--user); }
+.pick-showhidden button:disabled { opacity: .6; cursor: default; }
+.pick-showhidden .pick-refresh-all { margin-left: auto; }
 /* The scope confirm, in the footer rather than under the row: a model shows up
    in both the ★ group and its provider group, so an inline prompt would render
    the same question twice. */

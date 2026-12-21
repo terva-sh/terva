@@ -50,3 +50,9 @@ func SetUserModels(models []provider.Model) { reg.SetUserModels(models) }
 
 // ResetCatalogLayers clears every overlay layer. For tests.
 func ResetCatalogLayers() { reg.Reset() }
+
+// ReplaceDiscovered makes models the whole discovered set of one provider. See
+// provider.Registry.ReplaceDiscovered.
+func ReplaceDiscovered(providerID string, models []provider.Model, toExtra bool) {
+	reg.ReplaceDiscovered(providerID, models, toExtra)
+}

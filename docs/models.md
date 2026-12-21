@@ -20,9 +20,21 @@ terva's built-in provider catalog includes:
 `--list-models` or the `/model` picker shows the full catalog across all built-in providers. The sources:
 
 - **User**: your `models.json` entries, which take precedence over everything below.
-- **Live**: IDs discovered from provider model-list APIs, including Bedrock foundation models and inference profiles (cached for 6h in `$TERVA_HOME/models-cache.json`, refreshed in the background on startup).
+- **Live**: IDs discovered from provider model-list APIs, including Bedrock foundation models and inference profiles (cached for 6h in `$TERVA_HOME/models-cache.json`, refreshed in the background on startup). To re-list a provider while terva runs, see [Refresh a provider's models](#refresh-a-providers-models).
 - **Catalog**: models baked into terva, covering Claude, GPT/Codex, Gemini/Gemma, Kimi/Moonshot, DeepSeek, Groq-hosted Llama/Gemma/Compound, OpenRouter-routed models, Bedrock model ids, Vertex model ids, Azure OpenAI deployments, Copilot models, and other provider-specific catalog entries.
 - **Speculative**: IDs that appear in the upstream generator but aren't live on the public API yet. They'll 404 today and start working the moment the provider ships them.
+
+### Refresh a provider's models
+
+A provider's model list can change while terva runs. A proxy behind an `anthropic-compatible` or `openai-compatible` endpoint, a named endpoint, opencode-go and OpenRouter all change what they serve. You do not need to restart terva to see the change.
+
+- **TUI**: open `/model`. Press `ctrl+r` on a provider, or inside a provider's model list. Press `ctrl+r` on the ★ favorites row to refresh every provider. The status line reports the model count and what was added and removed.
+- **Web**: open the model picker. Click ⟳ on a provider's header, or **Refresh model lists** at the foot of the picker for every provider.
+- **A headless daemon**: `terva ctl models.refresh '{"provider":"cpa"}'`. Leave out the params to refresh every provider.
+
+A refresh asks the provider now and ignores the six-hour cache. It replaces the provider's discovered models in the catalog and in `models-cache.json`. A model that the provider no longer lists leaves the picker. Built-in catalog entries and your `models.json` entries stay. When discovery fails, the provider keeps the models it had, and terva shows the error. A session that runs on a model that went away continues until you switch.
+
+An attached TUI (`terva attach`) reads the cache file again after a refresh. It sees the change when the daemon runs on the same machine.
 
 ### Defaults and retirement dates
 

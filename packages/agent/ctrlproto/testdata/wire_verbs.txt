@@ -65,6 +65,7 @@ models.params	params=ModelParamsParams	result=ModelParamsView
 models.params.reset	params=ModelParamsParams	result=-
 models.params.set	params=ModelParamsSetParams	result=-
 models.reasoning	params=ReasoningSetParams	result=-
+models.refresh	params=ModelsRefreshParams	result=ModelsRefreshResult
 models.set_default	params=SetDefaultParams	result=-
 models.switch	params=ModelSwitchParams	result=-
 models.tiers	params=ModelTiersParams	result=ModelTiersView

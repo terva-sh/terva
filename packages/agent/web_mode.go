@@ -127,6 +127,9 @@ func runWebServer(ctx context.Context, args build.Args, version string, ready fu
 		return err
 	}
 	defer ws.Close()
+	// A proxy behind a provider changes its model list while the daemon runs,
+	// and a restart would end every session to pick it up.
+	ws.EnableModelsRefresh(RefreshProviderModels)
 	// Talkoots run in a daemon, never in an in-process terminal: see
 	// Workspace.LoadTalkoots.
 	ws.LoadTalkoots()

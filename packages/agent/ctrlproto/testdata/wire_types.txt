@@ -689,6 +689,17 @@ ModelTiersView
 	provider	string
 	has_override	bool	omitempty
 	rungs	[]ModelTierRung
+ModelsRefreshParams
+	provider	string	omitempty
+ModelsRefreshResult
+	providers	[]ModelsRefreshRow
+	cache_error	string	omitempty
+ModelsRefreshRow
+	provider	string
+	models	int
+	added	[]string	omitempty
+	removed	[]string	omitempty
+	error	string	omitempty
 ModelsResult
 	models	[]ModelInfo
 	reasoning_ladders	map[string][]ReasoningRungInfo	omitempty

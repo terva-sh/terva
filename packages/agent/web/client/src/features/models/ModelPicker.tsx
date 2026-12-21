@@ -38,6 +38,8 @@ export function ModelPicker({
   onAdd,
   onTiers,
   tierSummaries,
+  onRefresh,
+  refreshing,
   onClose,
 }: {
   groups: [string, ModelInfo[]][]
@@ -64,6 +66,13 @@ export function ModelPicker({
   // "not known" and "nothing resolves" are different answers, and only the
   // second is a problem worth flagging.
   tierSummaries?: Record<string, ModelTierRung[]>
+  // Re-list a provider's models from the provider itself, or every provider's
+  // for ''. For a proxy whose model set changed while the daemon runs.
+  // Optional, like onTiers.
+  onRefresh?: (provider: string) => void
+  // The provider a refresh is running for ('' for all), or null. One at a
+  // time: the buttons disable while it runs.
+  refreshing?: string | null
   onClose: () => void
 }) {
   const [q, setQ] = useState('')
@@ -258,6 +267,22 @@ export function ModelPicker({
                     </button>
                   </>
                 )}
+                {/* On the provider header, like tiers, and for the same reason:
+                    a model list belongs to a provider. */}
+                {onRefresh && (
+                  <button
+                    class={`pick-default${refreshing === provider ? ' on' : ''}`}
+                    title={t('Refresh this provider’s model list')}
+                    aria-label={t('Refresh %s models', provider)}
+                    disabled={refreshing != null}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onRefresh(provider)
+                    }}
+                  >
+                    ⟳
+                  </button>
+                )}
               </div>
               {models.map((model) => row(model, 'g:'))}
             </div>
@@ -273,16 +298,29 @@ export function ModelPicker({
             </div>
           )}
         </div>
-        {hiddenCount > 0 && (
+        {(hiddenCount > 0 || onRefresh) && (
           <div class="pick-showhidden">
-            <button
-              class={showHidden ? 'on' : ''}
-              aria-pressed={showHidden}
-              onClick={() => setShowHidden((on) => !on)}
-            >
-              {showHidden ? t('Hide hidden models') : t('Show hidden (%d)', hiddenCount)}
-            </button>
-            {showHidden && <span>{t('dimmed rows are hidden — ⊘ restores one')}</span>}
+            {hiddenCount > 0 && (
+              <button
+                class={showHidden ? 'on' : ''}
+                aria-pressed={showHidden}
+                onClick={() => setShowHidden((on) => !on)}
+              >
+                {showHidden ? t('Hide hidden models') : t('Show hidden (%d)', hiddenCount)}
+              </button>
+            )}
+            {hiddenCount > 0 && showHidden && <span>{t('dimmed rows are hidden — ⊘ restores one')}</span>}
+            {/* Every provider at once. Also the only way to reach a provider
+                whose list came back empty, because it has no group header. */}
+            {onRefresh && (
+              <button
+                class={`pick-refresh-all${refreshing === '' ? ' on' : ''}`}
+                disabled={refreshing != null}
+                onClick={() => onRefresh('')}
+              >
+                {refreshing != null ? t('Refreshing…') : t('⟳ Refresh model lists')}
+              </button>
+            )}
           </div>
         )}
         {promoting && (

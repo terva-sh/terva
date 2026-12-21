@@ -65,6 +65,7 @@ models.params	control
 models.params.reset	control
 models.params.set	control
 models.reasoning	control
+models.refresh	control
 models.set_default	control
 models.switch	control
 models.tiers	control

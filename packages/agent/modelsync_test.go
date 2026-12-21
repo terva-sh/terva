@@ -152,6 +152,11 @@ func TestBedrockRefreshRetriesAndPersistsRegion(t *testing.T) {
 
 func isolateBedrockRefresh(t *testing.T) {
 	t.Helper()
+	// The refresh-order record is process state. A sweep in one test must not
+	// decide what a sweep in the next one keeps.
+	clear(discoveredAt)
+	clear(discoveredRows)
+	t.Cleanup(func() { clear(discoveredAt); clear(discoveredRows) })
 	home := testsupport.TempDir(t)
 	t.Setenv("TERVA_HOME", home)
 	t.Setenv("HOME", home)

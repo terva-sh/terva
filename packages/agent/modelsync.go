@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -63,28 +64,50 @@ var compatSlots = []string{provider.OpenAICompatProvider, provider.AnthropicComp
 // into the active catalog so it shows up in the /model picker (open-catalogue
 // models have no baked-in entry). No-op for a slot that isn't configured.
 func LoadCompatModel() {
-	store := config.AuthStoreFor()
 	for _, id := range compatSlots {
-		ep := store.CompatEndpointFor(id)
-		if !ep.Configured() || ep.Model == "" {
-			continue
-		}
-		ctxWin := ep.ContextWindow
-		if ctxWin <= 0 {
-			ctxWin = unknownModelContext
-		}
-		modelreg.RegisterExtraModel(provider.Model{
-			Provider:      id,
-			ID:            ep.Model,
-			DisplayName:   ep.Model,
-			ContextWindow: ctxWin,
-			// Non-zero on purpose for the Anthropic slot: the Messages API
-			// requires max_tokens, so a 0 here is a 400 on every turn rather
-			// than a server-chosen default. See anthropicCompatMaxOutput.
-			MaxOutput: 8192,
-			BaseURL:   ep.BaseURL,
-			Source:    id,
-		})
+		registerCompatDefault(id)
+	}
+}
+
+// registerCompatDefault registers one compatible slot's configured default
+// model into the extra layer. No-op for a slot with no endpoint or no model.
+func registerCompatDefault(id string) {
+	ep := config.AuthStoreFor().CompatEndpointFor(id)
+	if !ep.Configured() || ep.Model == "" {
+		return
+	}
+	ctxWin := ep.ContextWindow
+	if ctxWin <= 0 {
+		ctxWin = unknownModelContext
+	}
+	modelreg.RegisterExtraModel(provider.Model{
+		Provider:      id,
+		ID:            ep.Model,
+		DisplayName:   ep.Model,
+		ContextWindow: ctxWin,
+		// Non-zero on purpose for the Anthropic slot: the Messages API
+		// requires max_tokens, so a 0 here is a 400 on every turn rather
+		// than a server-chosen default. See anthropicCompatMaxOutput.
+		MaxOutput: 8192,
+		BaseURL:   ep.BaseURL,
+		Source:    id,
+	})
+}
+
+// keepCompatDefault puts a compatible slot's configured default model back
+// after a refresh replaced the slot's discovered set.
+//
+// 🔑 A discovered row with the default's id overwrites the configured row,
+// and the next refresh prunes it as discovered. A server that stopped
+// listing that id would then take the model the user chose at login with it,
+// until a restart re-registers it.
+func keepCompatDefault(id string) {
+	ep := config.AuthStoreFor().CompatEndpointFor(id)
+	if ep.Model == "" {
+		return
+	}
+	if _, err := modelreg.FindModel(id, ep.Model); err != nil {
+		registerCompatDefault(id)
 	}
 }
 
@@ -496,6 +519,7 @@ func refreshModelsWithBedrock(cachePath string, force bool, discover bedrockDisc
 }
 
 func refreshModelsWithDiscovery(cachePath string, force bool, discover bedrockDiscoverFunc, deepseek deepseekDiscoverFunc) {
+	sweepStart := time.Now()
 	cached, _ := modelfiles.LoadCache(cachePath)
 	bedrockCfg := build.BedrockDiscoveryConfig()
 	otherGated := otherRefreshGated(cached, force)
@@ -525,15 +549,18 @@ func refreshModelsWithDiscovery(cachePath string, force bool, discover bedrockDi
 		}()
 	}
 
-	all := discoverOtherModelsWithDeepSeek(ctx, cached, otherGated, deepseek)
+	all, answered, failed := discoverOtherModelsWithDeepSeek(ctx, cached, otherGated, deepseek)
 	otherFetchedAt := cached.FetchedAt
 	if !otherGated {
 		otherFetchedAt = time.Time{}
-		if len(all) > 0 {
+		if len(answered) > 0 {
 			otherFetchedAt = time.Now().UTC()
 		}
 	}
-	if len(all) == 0 {
+	if len(answered) == 0 {
+		// Nobody answered, so keep the cache's rows. They are nobody's answer,
+		// and nothing is stamped. A provider that answered with no models did
+		// answer: its empty list stands, and it is stamped.
 		all = cachedOtherModels(cached)
 	}
 	bedrockFetchedAt, bedrockRetryAt := cached.BedrockFetchedAt, cached.BedrockRetryAt
@@ -550,6 +577,11 @@ func refreshModelsWithDiscovery(cachePath string, force bool, discover bedrockDi
 		if bedrockConfigured {
 			result := <-bedrockResults
 			all = append(all, result.models...)
+			if result.err == nil {
+				answered = append(answered, "amazon-bedrock")
+			} else {
+				failed = append(failed, "amazon-bedrock")
+			}
 			if result.err != nil {
 				bedrockDiagnostic = result.err.Error()
 				sameScope := cached.BedrockRegion == bedrockCfg.Region && cached.BedrockSigning == bedrockCfg.HasSigningCredentials() && cached.BedrockScope == build.BedrockDiscoveryScope()
@@ -563,8 +595,28 @@ func refreshModelsWithDiscovery(cachePath string, force bool, discover bedrockDi
 			}
 		}
 	}
-	if len(all) == 0 && !bedrockConfigured {
+	if len(all) == 0 && len(answered) == 0 && !bedrockConfigured {
 		return
+	}
+	// The write half only: holding the lock across discovery would make an
+	// explicit refresh wait out this one's network calls.
+	_ = lockCatalogWrite(context.Background())
+	defer unlockCatalogWrite()
+	// An explicit refresh that finished while this sweep was out asking has
+	// the newer answer for its providers.
+	all = keepNewerExplicit(all, sweepStart, answered, failed)
+	// Stamp each provider that answered this sweep, so an explicit refresh
+	// that began earlier and lands later does not write its older answer
+	// over it. That includes an answer with no models in it. A fallback to
+	// the cache is nobody's answer, and is not stamped.
+	byProvider := map[string][]provider.Model{}
+	for _, m := range all {
+		byProvider[m.Provider] = append(byProvider[m.Provider], m)
+	}
+	for _, id := range answered {
+		if !discoveredAt[id].After(sweepStart) {
+			recordDiscovery(id, sweepStart, byProvider[id])
+		}
 	}
 	modelreg.SetLiveModels(all)
 	_ = modelfiles.SaveCache(cachePath, provider.ModelCache{
@@ -592,121 +644,183 @@ func cachedOtherModels(cached provider.ModelCache) []provider.Model {
 }
 
 func discoverOtherModels(ctx context.Context, cached provider.ModelCache, gated bool) []provider.Model {
-	return discoverOtherModelsWithDeepSeek(ctx, cached, gated, provider.DiscoverDeepSeek)
+	all, _, _ := discoverOtherModelsWithDeepSeek(ctx, cached, gated, provider.DiscoverDeepSeek)
+	return all
 }
 
 type deepseekDiscoverFunc func(context.Context, string, string) ([]provider.Model, error)
 
-func discoverOtherModelsWithDeepSeek(ctx context.Context, cached provider.ModelCache, gated bool, deepseek deepseekDiscoverFunc) []provider.Model {
+// discoverOtherModelsWithDeepSeek returns the models, the providers whose
+// discovery succeeded, and the providers it asked whose discovery failed. A
+// provider can answer with no models. DeepSeek's cached rows after a failure
+// are in the models, and DeepSeek is in failed.
+func discoverOtherModelsWithDeepSeek(ctx context.Context, cached provider.ModelCache, gated bool, deepseek deepseekDiscoverFunc) (all []provider.Model, answered, failed []string) {
 	if gated {
-		return cachedOtherModels(cached)
+		return cachedOtherModels(cached), nil, nil
 	}
-	var all []provider.Model
-	if cred, method, err := build.ResolveCredential("deepseek", ""); err == nil && method == "apikey" {
-		live, derr := deepseek(ctx, cred, "")
-		if derr == nil {
-			all = append(all, live...)
-		} else {
-			// Another provider's successful refresh must not erase this offline list.
-			for _, m := range cached.Models {
-				if m.Provider == "deepseek" {
-					all = append(all, m)
+	for _, id := range liveDiscoveryIDs() {
+		discover, ok := liveDiscovery(id, deepseek)
+		if !ok {
+			continue
+		}
+		live, err := discover(ctx)
+		if err != nil {
+			failed = append(failed, id)
+			if id == "deepseek" {
+				// Another provider's successful refresh must not erase this offline list.
+				for _, m := range cached.Models {
+					if m.Provider == "deepseek" {
+						all = append(all, m)
+					}
 				}
 			}
+			continue
+		}
+		all = append(all, live...)
+		answered = append(answered, id)
+	}
+	return all, answered, failed
+}
+
+// hostedDiscoveryIDs are the built-in providers with a live model list, in the
+// order the background refresh asks them. Bedrock and the two shared
+// compatible slots have their own paths and are not here.
+var hostedDiscoveryIDs = []string{"deepseek", "anthropic", "openai", "kimi", "google", "openrouter", "opencode", "opencode-go"}
+
+// liveDiscoveryIDs is hostedDiscoveryIDs followed by the user's named
+// endpoints (config.json "endpoints"), sorted so two runs ask in one order.
+func liveDiscoveryIDs() []string {
+	ids := append([]string(nil), hostedDiscoveryIDs...)
+	uc, err := config.LoadConfig()
+	if err != nil {
+		return ids
+	}
+	var eps []string
+	for id := range uc.Endpoints {
+		if !slices.Contains(hostedDiscoveryIDs, id) {
+			eps = append(eps, id)
 		}
 	}
-	if cred, method, err := build.ResolveCredential("anthropic", ""); err == nil && method == "apikey" {
+	sort.Strings(eps)
+	return append(ids, eps...)
+}
+
+// providerDiscovery lists one provider's models over the network.
+type providerDiscovery func(context.Context) ([]provider.Model, error)
+
+// liveDiscovery returns the discovery for one provider that the live layer
+// holds. It returns false when the provider has no list endpoint, or when terva
+// holds no credential that reaches it. The credential resolves here, once.
+func liveDiscovery(id string, deepseek deepseekDiscoverFunc) (providerDiscovery, bool) {
+	apiKey := func() (string, bool) {
+		cred, method, err := build.ResolveCredential(id, "")
+		return cred, err == nil && method == "apikey"
+	}
+	switch id {
+	case "deepseek":
+		cred, ok := apiKey()
+		if !ok {
+			return nil, false
+		}
+		return func(ctx context.Context) ([]provider.Model, error) { return deepseek(ctx, cred, "") }, true
+	case "anthropic":
 		// /v1/models on Anthropic is API-key only; OAuth tokens can
 		// also list models via the bearer header, but we skip OAuth
 		// here to avoid surprise rate-limit hits on subscription keys.
-		if live, err := provider.DiscoverAnthropic(ctx, cred, ""); err == nil {
-			all = append(all, live...)
+		cred, ok := apiKey()
+		if !ok {
+			return nil, false
 		}
-	}
-	if cred, method, err := build.ResolveCredential("openai", ""); err == nil && method == "apikey" {
-		if live, err := provider.DiscoverOpenAI(ctx, cred, ""); err == nil {
-			all = append(all, live...)
+		return func(ctx context.Context) ([]provider.Model, error) { return provider.DiscoverAnthropic(ctx, cred, "") }, true
+	case "openai":
+		cred, ok := apiKey()
+		if !ok {
+			return nil, false
 		}
-	}
-	if cred, method, err := build.ResolveCredential("kimi", ""); err == nil && method == "apikey" {
-		if live, err := provider.DiscoverOpenAI(ctx, cred, "https://api.kimi.com/coding/v1"); err == nil {
+		return func(ctx context.Context) ([]provider.Model, error) { return provider.DiscoverOpenAI(ctx, cred, "") }, true
+	case "kimi":
+		cred, ok := apiKey()
+		if !ok {
+			return nil, false
+		}
+		return func(ctx context.Context) ([]provider.Model, error) {
+			live, err := provider.DiscoverOpenAI(ctx, cred, "https://api.kimi.com/coding/v1")
 			for i := range live {
 				live[i].Provider = "kimi"
 				live[i].Source = "live"
 			}
-			all = append(all, live...)
+			return live, err
+		}, true
+	case "google":
+		cred, ok := apiKey()
+		if !ok {
+			return nil, false
 		}
-	}
-	if cred, method, err := build.ResolveCredential("google", ""); err == nil && method == "apikey" {
-		if live, err := provider.DiscoverGoogle(ctx, cred, ""); err == nil {
-			all = append(all, live...)
-		}
-	}
-	if _, _, err := build.ResolveCredential("openrouter", ""); err == nil {
+		return func(ctx context.Context) ([]provider.Model, error) { return provider.DiscoverGoogle(ctx, cred, "") }, true
+	case "openrouter":
 		// /models is public; gate on a credential so the picker only
 		// fills with OpenRouter's hundreds of routes for users who use it.
-		if live, err := provider.DiscoverOpenRouter(ctx, ""); err == nil {
-			all = append(all, live...)
+		if _, _, err := build.ResolveCredential(id, ""); err != nil {
+			return nil, false
 		}
-	}
-	// opencode.ai Zen gateways are openai-compatible; their model lists are
-	// upstream-controlled (opencode-go is a subscription tier with its own
-	// set), so discover from /v1/models rather than trusting the baked
-	// catalog. opencode's Anthropic-protocol Claude models live at a
-	// different endpoint and aren't enumerated here — they stay baked.
-	for _, oc := range []struct{ id, baseURL string }{
-		{"opencode", "https://opencode.ai/zen/v1"},
-		{"opencode-go", "https://opencode.ai/zen/go/v1"},
-	} {
+		return func(ctx context.Context) ([]provider.Model, error) { return provider.DiscoverOpenRouter(ctx, "") }, true
+	case "opencode", "opencode-go":
+		// opencode.ai Zen gateways are openai-compatible; their model lists are
+		// upstream-controlled (opencode-go is a subscription tier with its own
+		// set), so discover from /v1/models rather than trusting the baked
+		// catalog. opencode's Anthropic-protocol Claude models live at a
+		// different endpoint and aren't enumerated here — they stay baked.
+		//
 		// /models is public; gate only on the user having connected this
 		// provider (any credential/method), like the openrouter block.
-		cred, _, err := build.ResolveCredential(oc.id, "")
+		cred, _, err := build.ResolveCredential(id, "")
 		if err != nil {
-			continue
+			return nil, false
 		}
-		// unknownModelContext, not compatDefaultContext: these are hosted
-		// gateways, and the openai-compatible endpoint's configured window is
-		// the user's own local server's, which has nothing to do with them.
-		// Anything in the baked catalog keeps its curated window regardless —
-		// the provider's catalog merge preserves it — so this only lands on models the catalog
-		// is missing, which `just models-sync` reports.
-		live, err := provider.DiscoverOpenAICompatible(ctx, oc.baseURL, cred, unknownModelContext, modelreg.Active())
-		if err != nil {
-			continue
+		baseURL := "https://opencode.ai/zen/v1"
+		if id == "opencode-go" {
+			baseURL = "https://opencode.ai/zen/go/v1"
 		}
-		for i := range live {
-			live[i].Provider = oc.id
-			live[i].Source = "live"
-			live[i].BaseURL = oc.baseURL
-		}
-		all = append(all, live...)
+		return func(ctx context.Context) ([]provider.Model, error) {
+			// unknownModelContext, not compatDefaultContext: these are hosted
+			// gateways, and the openai-compatible endpoint's configured window is
+			// the user's own local server's, which has nothing to do with them.
+			// Anything in the baked catalog keeps its curated window regardless —
+			// the provider's catalog merge preserves it — so this only lands on models the catalog
+			// is missing, which `just models-sync` reports.
+			live, err := provider.DiscoverOpenAICompatible(ctx, baseURL, cred, unknownModelContext, modelreg.Active())
+			for i := range live {
+				live[i].Provider = id
+				live[i].Source = "live"
+				live[i].BaseURL = baseURL
+			}
+			return live, err
+		}, true
 	}
 	// User-defined endpoints (config.json "endpoints"): each is its own
 	// provider; discover its model list over whichever wire it speaks. The key
 	// is optional (most local servers need none) and resolves via
 	// APIKeyEnv/auth.json.
-	if uc, err := config.LoadConfig(); err == nil {
-		for id, ep := range uc.Endpoints {
-			if strings.TrimSpace(ep.BaseURL) == "" {
-				continue
-			}
-			cred, _, _ := build.ResolveCredential(id, "")
-			// This endpoint's own configured window, or the unknown floor —
-			// never a shared slot's, which belongs to a different server
-			// entirely.
-			defCtx := unknownModelContext
-			if ep.ContextWindow > 0 {
-				defCtx = ep.ContextWindow
-			}
-			live, derr := discoverCompatModels(ctx, id, ep.BaseURL, cred, defCtx,
-				ep.IsAnthropic(), build.EndpointAnthropicOptions(ep), ep.ModelDiscovery)
-			if derr != nil {
-				continue
-			}
-			all = append(all, live...)
-		}
+	uc, err := config.LoadConfig()
+	if err != nil {
+		return nil, false
 	}
-	return all
+	ep, ok := uc.Endpoints[id]
+	if !ok || strings.TrimSpace(ep.BaseURL) == "" {
+		return nil, false
+	}
+	cred, _, _ := build.ResolveCredential(id, "")
+	// This endpoint's own configured window, or the unknown floor —
+	// never a shared slot's, which belongs to a different server
+	// entirely.
+	defCtx := unknownModelContext
+	if ep.ContextWindow > 0 {
+		defCtx = ep.ContextWindow
+	}
+	return func(ctx context.Context) ([]provider.Model, error) {
+		return discoverCompatModels(ctx, id, ep.BaseURL, cred, defCtx,
+			ep.IsAnthropic(), build.EndpointAnthropicOptions(ep), ep.ModelDiscovery)
+	}, true
 }
 
 // refreshGated reports whether a discovery run should be skipped because the

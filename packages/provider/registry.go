@@ -158,6 +158,39 @@ func (r *Registry) RegisterExtraModel(m Model) {
 	r.remergeLocked()
 }
 
+// ReplaceDiscovered makes models the whole discovered set of one provider. It
+// drops the provider's entries from the live layer, and the entries in the
+// extra layer that discovery wrote (Source "live"). It then adds models to the
+// extra layer when toExtra is true, else to the live layer.
+//
+// 🔑 RegisterExtraModel only upserts, so without this a model that a server
+// stopped serving stays in the picker until a restart. The other entries stay:
+// the baked-in catalog, the extra entries a host registered from config (a
+// compatible slot's default model), and the user layer.
+func (r *Registry) ReplaceDiscovered(provider string, models []Model, toExtra bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	live := r.live[:0:0]
+	for _, m := range r.live {
+		if m.Provider != provider {
+			live = append(live, m)
+		}
+	}
+	extra := r.extra[:0:0]
+	for _, m := range r.extra {
+		if m.Provider != provider || m.Source != "live" {
+			extra = append(extra, m)
+		}
+	}
+	if toExtra {
+		extra = upsertModels(extra, models)
+	} else {
+		live = append(live, models...)
+	}
+	r.live, r.extra = live, extra
+	r.remergeLocked()
+}
+
 // SetUserOverrides replaces the "user" layer with the given models.json
 // overrides. User entries take precedence over every other layer; nil clears
 // the layer.

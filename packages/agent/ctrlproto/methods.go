@@ -188,6 +188,11 @@ const (
 	// that refusal is what stops an edit landing on the wrong provider's copy of
 	// a shared id. This method carries the opposite guard instead.
 	MethodModelAdd Method = "models.add" // params ModelAddParams
+	// Asks a provider for its model list now, and replaces what the catalog
+	// holds for it. The control group, like models.add: it changes what every
+	// picker offers. It reaches a list endpoint and no model, so it spends
+	// nothing.
+	MethodModelsRefresh Method = "models.refresh" // params ModelsRefreshParams, result ModelsRefreshResult
 
 	// The swarm tier ladder for one provider (config.json `swarm_tiers`): which
 	// model a sub-agent gets for tier weak / medium / strong, and how hard it
@@ -499,7 +504,7 @@ func (m Method) Group() Group {
 		MethodSharedList, MethodSharedFetch:
 		return GroupSession
 	case MethodModelsList, MethodModelSwitch, MethodModelFavorite, MethodModelHide, MethodModelSetDefault, MethodSessionReasoning,
-		MethodModelParams, MethodModelParamsSet, MethodModelParamsReset, MethodModelAdd,
+		MethodModelParams, MethodModelParamsSet, MethodModelParamsReset, MethodModelAdd, MethodModelsRefresh,
 		MethodModelTiers, MethodModelTiersSet, MethodModelTiersReset,
 		MethodTrust, MethodUntrust, MethodSandboxJail, MethodSandboxUnjail, MethodRestart, MethodResetsConsume,
 		MethodSkillsList, MethodSkillsReload, MethodSkillsReloadPrompt,

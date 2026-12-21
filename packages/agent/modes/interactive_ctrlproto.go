@@ -686,6 +686,10 @@ func (i *Interactive) handleCarrierEvent(ev ctrlproto.Event) {
 			go i.refreshCarrierCommands()
 		case ev.SurfaceID == "status":
 			go i.refreshCarrierStatusSegments()
+		case ev.SurfaceID == "models":
+			// A refresh or a models.json edit, possibly by another client. An
+			// attached TUI keeps its own catalog, so it re-reads it.
+			i.reloadCatalogAfterRemoteChange()
 		case ev.SurfaceID == "tasks":
 			i.invalidateCarrierTasks()
 		case ev.SurfaceID == "taskboard":

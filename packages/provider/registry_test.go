@@ -140,3 +140,45 @@ func TestDiscoveryBorrowsFromTheCatalogPassedIn(t *testing.T) {
 		t.Error("openAICompatCaps found a row it was not handed")
 	}
 }
+
+// A refresh replaces one provider's discovered models. A model the server
+// stopped serving leaves both discovered layers. The baked-in rows, a
+// host-registered extra row, the user layer, and the other providers stay.
+func TestReplaceDiscoveredDropsVanishedModels(t *testing.T) {
+	r := NewRegistry()
+	r.SetLiveModels([]Model{
+		{Provider: "proxy", ID: "old-live", Source: "live"},
+		{Provider: "other", ID: "keep-live", Source: "live"},
+	})
+	r.RegisterExtraModel(Model{Provider: "proxy", ID: "old-extra", Source: "live"})
+	r.RegisterExtraModel(Model{Provider: "proxy", ID: "configured", Source: "proxy"})
+	r.SetUserModels([]Model{{Provider: "proxy", ID: "pinned", MaxOutput: 1, Source: "user"}})
+
+	r.ReplaceDiscovered("proxy", []Model{{Provider: "proxy", ID: "new-live", Source: "live"}}, false)
+
+	ids := map[string]bool{}
+	for _, m := range r.ModelsForProvider("proxy") {
+		ids[m.ID] = true
+	}
+	for _, gone := range []string{"old-live", "old-extra"} {
+		if ids[gone] {
+			t.Errorf("%s survived the refresh", gone)
+		}
+	}
+	for _, kept := range []string{"new-live", "configured", "pinned"} {
+		if !ids[kept] {
+			t.Errorf("%s is missing after the refresh", kept)
+		}
+	}
+	if _, err := r.FindModel("other", "keep-live"); err != nil {
+		t.Errorf("a refresh of proxy removed another provider's model: %v", err)
+	}
+
+	r.ReplaceDiscovered("proxy", []Model{{Provider: "proxy", ID: "slot-model", Source: "live"}}, true)
+	if _, err := r.FindModel("proxy", "new-live"); err == nil {
+		t.Error("a refresh into the extra layer left the old live entry")
+	}
+	if _, err := r.FindModel("proxy", "slot-model"); err != nil {
+		t.Errorf("a refresh into the extra layer lost its model: %v", err)
+	}
+}

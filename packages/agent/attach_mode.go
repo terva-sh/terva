@@ -54,6 +54,8 @@ var (
 	// /goal type-asserts the carrier, so a forwarder that lost the goal verbs
 	// would answer "no goal driver" with nothing failing at build time.
 	_ ctrlproto.GoalController = attachCarrier{}
+	// The /model picker's ctrl+r type-asserts the carrier the same way.
+	_ ctrlproto.ModelsRefreshController = attachCarrier{}
 )
 
 // SubscribeReliable is lossless while the connection holds; the channel
@@ -528,6 +530,8 @@ func runAttachMode(ctx context.Context, args build.Args, version string) error {
 		ResetModelTier: func(prov, rung string) error {
 			return svc.ModelTiersReset(ctx, ctrlproto.ModelTiersResetParams{Provider: prov, Rung: rung})
 		},
+		// The picker here reads this process's catalog, not the daemon's.
+		ReloadModelCatalog: ReloadAttachedCatalog,
 		// The picker's ctrl+d was dead in attach mode until models.set_default
 		// existed: the promote logic lived in the local carrier's config closure,
 		// which a ctrlproto client never builds. It now lands on the daemon,

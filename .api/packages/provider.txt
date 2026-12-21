@@ -307,6 +307,7 @@ Registry.ContextGauge	method	func(string, string) int
 Registry.FindModel	method	func(string, string) (Model, error)
 Registry.ModelsForProvider	method	func(string) []Model
 Registry.RegisterExtraModel	method	func(Model)
+Registry.ReplaceDiscovered	method	func(string, []Model, bool)
 Registry.Reset	method	func()
 Registry.Revision	method	func() uint64
 Registry.SetLiveModels	method	func([]Model)

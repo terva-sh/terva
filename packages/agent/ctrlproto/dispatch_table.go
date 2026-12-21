@@ -309,6 +309,10 @@ var dispatch = map[Method]handler{
 		return c.ModelAdd(ctx, p)
 	}),
 
+	MethodModelsRefresh: ask(noRefresh, func(c ModelsRefreshController, ctx context.Context, f Frame, p ModelsRefreshParams) (ModelsRefreshResult, error) {
+		return c.ModelsRefresh(ctx, p)
+	}),
+
 	// ----------------------------------------------------------------- tier ladder
 
 	MethodModelTiers: ask(noModelTiers, func(c ModelTiersController, ctx context.Context, f Frame, p ModelTiersParams) (ModelTiersView, error) {

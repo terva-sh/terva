@@ -79,6 +79,8 @@ import type {
   WorktreeViewItem,
 } from './ctrlproto'
 import type { GoalResult, GoalStartParams, GoalView } from './platform/ctrlproto/types'
+import type { ModelsRefreshResult } from './platform/ctrlproto/types'
+import { refreshSummary } from './features/models/refresh'
 import { goalViewIsStale, parseGoalCommand } from './platform/goal'
 import { GoalPanel } from './features/conversation/GoalPanel'
 import { Composer, type SlashCommand } from './features/conversation/Composer'
@@ -545,6 +547,31 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
         await reloadModels()
       } catch (e) {
         notify.error(errText(e))
+      }
+    },
+    [reloadModels],
+  )
+
+  // Re-list one provider's models from the provider itself, or every
+  // provider's for ''. Session-independent (''), like models.favorite. The
+  // daemon also broadcasts surface_updated("models"), which re-lists every
+  // other client. This one awaits the reply, so the toast can say what changed.
+  const [refreshingModels, setRefreshingModels] = useState<string | null>(null)
+  const refreshModels = useCallback(
+    async (provider: string) => {
+      const c = clientRef.current
+      if (!c) return
+      setRefreshingModels(provider)
+      try {
+        const res = await c.send<ModelsRefreshResult>('models.refresh', provider ? { provider } : {}, '')
+        await reloadModels()
+        const { text, failed } = refreshSummary(res)
+        if (failed) notify.error(text)
+        else notify.ok(text)
+      } catch (e) {
+        notify.error(errText(e))
+      } finally {
+        setRefreshingModels(null)
       }
     },
     [reloadModels],
@@ -1108,7 +1135,9 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
         // the MODEL LIST, not a cached copy of the setting. It has to run
         // whether or not that pane is the open one, otherwise the picker keeps
         // naming a global the user just replaced.
-        if (ev.surface_id === 'settings') void reloadModels()
+        // A models.json edit or a models.refresh, possibly from another
+        // client, changes the rows themselves.
+        if (ev.surface_id === 'settings' || ev.surface_id === 'models') void reloadModels()
         // The idle offer is governed by a row in that same pane, so a toggle
         // there has to reach the ref the timer reads.
         if (ev.surface_id === 'settings') refreshNextStepSetting()
@@ -2774,6 +2803,8 @@ export function App({ createClient = () => new Client() }: { createClient?: () =
           onAdd={openModelAdd}
           onTiers={openModelTiers}
           tierSummaries={tierSummaries}
+          onRefresh={refreshModels}
+          refreshing={refreshingModels}
           onClose={() => setPickerOpen(false)}
         />
       ) : null}

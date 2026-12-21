@@ -233,6 +233,10 @@ type InteractiveConfig struct {
 	SetModelTier func(provider, rung, model, reasoning string) error
 	// ResetModelTier drops one rung's pin.
 	ResetModelTier func(provider, rung string) error
+	// ReloadModelCatalog re-reads this process's model catalog after a ctrl+r
+	// refresh of provider ("" for every provider). Nil when the carrier
+	// shares this process's catalog, as the in-process TUI does.
+	ReloadModelCatalog func(provider string)
 
 	// TervaHome is the root directory for sessions/, used by /sessions
 	// and the update-check cache.
@@ -542,6 +546,14 @@ type Interactive struct {
 	// drained from the queue are started against this context so they
 	// survive past the ctx of the key event that enqueued them.
 	runCtx context.Context
+
+	// modelRefreshBusy is set while a ctrl+r model refresh waits on the
+	// carrier, so a second press does not start a second one.
+	modelRefreshBusy atomic.Bool
+	// catalogReloadBusy / catalogReloadPending serialize an attached TUI's
+	// catalog reloads after another client's model change, without losing one.
+	catalogReloadBusy    atomic.Bool
+	catalogReloadPending atomic.Bool
 
 	// pendingPostCompactNote is a status_ok message to surface after
 	// a successful auto-compact pass triggered by a 413 or by the

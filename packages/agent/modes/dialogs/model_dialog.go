@@ -109,6 +109,11 @@ type modelDialogAction struct {
 	TierReset bool
 	Rung      string
 	Reasoning string
+
+	// Refresh asks the host to re-list Provider's models from the provider
+	// now. An empty Provider re-lists every provider. The dialog stays open,
+	// and the catalog revision brings the new rows in.
+	Refresh bool
 }
 
 func NewModelDialog() *ModelDialog { return &ModelDialog{} }
@@ -351,6 +356,12 @@ func (d *ModelDialog) handleProviderKey(k tui.Key) modelDialogAction {
 		if d.provCursor >= 0 && d.provCursor < len(rows) && !rows[d.provCursor].fav {
 			return modelDialogAction{Tiers: true, Provider: rows[d.provCursor].name}
 		}
+	case tui.KeyCtrlR:
+		// The ★ favorites row spans every provider, so a refresh there asks
+		// them all. Its name is "", which is the host's word for "all".
+		if d.provCursor >= 0 && d.provCursor < len(rows) {
+			return modelDialogAction{Refresh: true, Provider: rows[d.provCursor].name}
+		}
 	default:
 		// The filter takes the rest. A changed filter re-homes the cursor; a
 		// cursor move inside the filter text leaves the selected row alone.
@@ -446,6 +457,13 @@ func (d *ModelDialog) handleModelKey(k tui.Key) modelDialogAction {
 		// one level above this list, so leaving it has to land back on it —
 		// with the filter, the scope and the cursor where they were.
 		return modelDialogAction{Edit: true, Provider: m.Provider, Model: m.ID}
+	case tui.KeyCtrlR:
+		// Re-list the provider in scope. Under ★ favorites the scope spans
+		// every provider, and the empty name asks them all.
+		if d.tierRung == "" {
+			return modelDialogAction{Refresh: true, Provider: d.scope.name}
+		}
+		return modelDialogAction{}
 	case tui.KeyCtrlN:
 		// Clone-from, so the selection is required: it supplies the params the
 		// new model starts with. Stays open beneath the form, as ctrl+e does.
@@ -494,7 +512,7 @@ func (d *ModelDialog) Render(th tui.Theme, width int) []string {
 
 func (d *ModelDialog) renderProviders(th tui.Theme, width int) []string {
 	lines := []string{FrameHeader(th, i18n.T("model · provider"), width)}
-	hint := i18n.T("pick a provider (↑/↓, enter, esc), ctrl+t sub-agent tiers - type to filter")
+	hint := i18n.T("pick a provider (↑/↓, enter, esc), ctrl+t sub-agent tiers, ctrl+r refresh - type to filter")
 	if d.provQuery.Value() != "" {
 		// With the caret, so the user can see where a typed rune will land.
 		hint = i18n.T("filter: %s", d.provQuery.Render(tui.LineCaret))
@@ -550,7 +568,7 @@ func (d *ModelDialog) renderModels(th tui.Theme, width int) []string {
 	// The labels are clipped rather than spelled out. hintLine neither truncates
 	// nor wraps this, so a ninth chord on the long spelling just runs off a
 	// narrow terminal.
-	base := i18n.T("↑/↓, enter, ctrl+f fav, ctrl+k hide, ctrl+e edit, ctrl+d default, ctrl+n new, %s - type to filter, :img/:thinking/:hidden", back)
+	base := i18n.T("↑/↓, enter, ctrl+f fav, ctrl+k hide, ctrl+e edit, ctrl+d default, ctrl+n new, ctrl+r refresh, %s - type to filter, :img/:thinking/:hidden", back)
 	lines = append(lines, th.FG256(th.Muted, d.p.hintLine(base)))
 
 	if len(d.p.view) == 0 {

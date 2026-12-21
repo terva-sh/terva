@@ -50,6 +50,7 @@ func runMemberMode(ctx context.Context, args build.Args, version string) error {
 		return err
 	}
 	defer ws.Close()
+	ws.EnableModelsRefresh(RefreshProviderModels)
 	ws.LoadTalkoots()
 	// Timers run in a daemon for the same reason: see Workspace.LoadTimers.
 	ws.LoadTimers()

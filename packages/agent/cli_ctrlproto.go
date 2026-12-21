@@ -115,6 +115,7 @@ func runInteractiveCtrlproto(ctx context.Context, args build.Args, version strin
 		return err
 	}
 	defer w.Close()
+	w.EnableModelsRefresh(RefreshProviderModels)
 
 	// Resolve display metadata WITHOUT requiring a credential — mirrors the
 	// pre-TUI resolve the legacy entry did. It supplies the persona banner

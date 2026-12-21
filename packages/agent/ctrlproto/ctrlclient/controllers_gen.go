@@ -372,6 +372,16 @@ func (s *Service) ModelTiersReset(ctx context.Context, p ctrlproto.ModelTiersRes
 	return s.c.Call(ctx, "", ctrlproto.MethodModelTiersReset, p, nil)
 }
 
+// --- ModelsRefreshController (modelsrefresh.go) ---
+
+var _ ctrlproto.ModelsRefreshController = (*Service)(nil)
+
+func (s *Service) ModelsRefresh(ctx context.Context, p ctrlproto.ModelsRefreshParams) (ctrlproto.ModelsRefreshResult, error) {
+	var r ctrlproto.ModelsRefreshResult
+	err := s.c.Call(ctx, "", ctrlproto.MethodModelsRefresh, p, &r)
+	return r, err
+}
+
 // --- NextStepController (nextstep.go) ---
 
 var _ ctrlproto.NextStepController = (*Service)(nil)

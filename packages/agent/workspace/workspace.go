@@ -149,6 +149,10 @@ type Workspace struct {
 	// rather than controls that fail.
 	auth wsAuth
 
+	// refreshModels is the host's model-list discovery, set by
+	// EnableModelsRefresh. Nil means models.refresh answers CodeUnsupported.
+	refreshModels atomic.Pointer[RefreshModelsFunc]
+
 	// secrets is the at-rest management group, live only when the composition
 	// root called EnableSecrets (`terva web --web-allow-secrets`, or the
 	// in-process TUI). Zero value = the group is not served and every secrets

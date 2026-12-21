@@ -117,6 +117,7 @@ export type Verb =
   | 'models.params.reset'
   | 'models.params.set'
   | 'models.reasoning'
+  | 'models.refresh'
   | 'models.set_default'
   | 'models.switch'
   | 'models.tiers'
@@ -1304,6 +1305,23 @@ export interface ModelTiersView {
   provider: string
   has_override?: boolean
   rungs: ModelTierRung[]
+}
+
+export interface ModelsRefreshParams {
+  provider?: string
+}
+
+export interface ModelsRefreshResult {
+  providers: ModelsRefreshRow[]
+  cache_error?: string
+}
+
+export interface ModelsRefreshRow {
+  provider: string
+  models: number
+  added?: string[]
+  removed?: string[]
+  error?: string
 }
 
 export interface ModelsResult {
@@ -3249,6 +3267,7 @@ export interface VerbParams {
   'models.params.reset': ModelParamsParams
   'models.params.set': ModelParamsSetParams
   'models.reasoning': ReasoningSetParams
+  'models.refresh': ModelsRefreshParams
   'models.set_default': SetDefaultParams
   'models.switch': ModelSwitchParams
   'models.tiers': ModelTiersParams
@@ -3445,6 +3464,7 @@ export interface VerbResults {
   'models.params.reset': void
   'models.params.set': void
   'models.reasoning': void
+  'models.refresh': ModelsRefreshResult
   'models.set_default': void
   'models.switch': void
   'models.tiers': ModelTiersView

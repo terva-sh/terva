@@ -222,6 +222,9 @@ func (i *Interactive) buildOverlays() []overlayEntry {
 				if act.TierReset {
 					i.resetModelTier(act.Provider, act.Rung)
 				}
+				if act.Refresh {
+					i.refreshProviderModels(act.Provider)
+				}
 				return false
 			},
 			render: func(cols int) []string { return i.modelDialog.Render(i.cfg.Theme, cols) },
