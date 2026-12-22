@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { t, tn } from '../../i18n'
 import { downloadExport } from '../../ui/browser'
 import { Hint } from './Hint'
+import { useCapField } from './useCapField'
 import { ModelPick } from './ModelPick'
 import type { ClientLike } from '../../platform/ctrlproto/client'
 import type { CardSummary, CardView, CardExport, CardLintFinding, CardLintResult, DefaultForResult, Group, UserPersonaView, UserPersonasListResult } from '../../platform/ctrlproto/types'
@@ -109,9 +110,6 @@ export function CardSheet(props: {
       .catch(() => setCardModelSupported(false))
   }, [card.id])
 
-  // The card's line length: the answer room for this character's lines. The
-  // field holds only the card's own value; empty shows what it inherits.
-  const [capDraft, setCapDraft] = useState<string | null>(null)
   // The saved personas, for the "You in new chats" picker. Null until loaded,
   // and the picker hides when the list cannot be read.
   const [personas, setPersonas] = useState<UserPersonaView[] | null>(null)
@@ -129,26 +127,15 @@ export function CardSheet(props: {
       .catch((e: unknown) => setError(errText(e)))
   }
   const globalPersona = personas?.find((p) => p.default)
+  // The card's line length: the answer room for this character's lines. The
+  // field holds only the card's own value; empty shows what it inherits.
   const ownCap = cardDefault?.max_tokens_source === 'card' ? String(cardDefault.max_tokens ?? '') : ''
-  const capValue = capDraft ?? ownCap
-  const saveCap = () => {
-    if (capDraft === null || capDraft.trim() === ownCap) {
-      setCapDraft(null)
-      return
-    }
-    const raw = capDraft.trim()
-    const n = raw === '' ? 0 : Number(raw)
-    if (!Number.isInteger(n) || n < 0) {
-      setError(t('Line length must be a whole number of tokens.'))
-      return
-    }
-    setError('')
-    client
-      .send('cardmodel.set_max_tokens', { card: card.id, max_tokens: n })
-      .then(() => client.send<DefaultForResult>('models.default_for', { card: card.id }).then(setCardDefault))
-      .then(() => setCapDraft(null))
-      .catch((e: unknown) => setError(errText(e)))
-  }
+  const capField = useCapField(
+    ownCap,
+    (n) => client.send('cardmodel.set_max_tokens', { card: card.id, max_tokens: n }),
+    () => client.send<DefaultForResult>('models.default_for', { card: card.id }).then(setCardDefault),
+    setError,
+  )
 
   // Pin or clear the model Suggest drafts with in this card's chats
   // (TKT-01MABSBZRGWG3HP3P05KF0FMGJ). The picker's default row clears it.
@@ -337,24 +324,12 @@ export function CardSheet(props: {
             <input
               id="stage-cardsheet-cap"
               class="stage-cardsheet__cap"
-              type="number"
-              inputMode="numeric"
-              min={64}
-              max={131072}
-              // 🔑 Any whole number. A coarser step counts from min, so it
-              // would mark a round value such as 700 invalid.
-              step={1}
-              value={capValue}
+              {...capField}
               placeholder={
                 cardDefault.max_tokens_source === 'card'
                   ? ''
                   : t('%d (inherited)', cardDefault.max_tokens ?? 0)
               }
-              onInput={(e) => setCapDraft((e.target as HTMLInputElement).value)}
-              onBlur={saveCap}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-              }}
             />
           </div>
         )}

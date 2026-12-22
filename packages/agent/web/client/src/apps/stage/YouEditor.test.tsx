@@ -272,6 +272,18 @@ describe('YouEditor — your line length', () => {
     expect(client.sent('userpersonas.set_line_length').length).toBe(0)
   })
 
+  it('refuses text that is not a number, and keeps your value', async () => {
+    const client = mountLines({ line_length: 3000, line_length_inherited: 1200 })
+    await waitFor(() => expect(lineBox()?.value).toBe('3000'))
+    // A browser number box reports "1e" as "", which would clear your value.
+    // happy-dom keeps the text, so the box type is what this test can see.
+    expect(lineBox().type).toBe('text')
+    fireEvent.input(lineBox(), { target: { value: '1e' } })
+    fireEvent.blur(lineBox())
+    await waitFor(() => expect(screen.getByText('Line length must be a whole number of tokens.')).toBeTruthy())
+    expect(client.sent('userpersonas.set_line_length').length).toBe(0)
+  })
+
   it('hides the field for a daemon that sends no inherited value', async () => {
     const client = mountLines({})
     await waitFor(() => expect(client.sent('userpersonas.list').length).toBe(1))

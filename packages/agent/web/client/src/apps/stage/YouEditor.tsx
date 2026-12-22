@@ -5,6 +5,7 @@ import type { ClientLike } from '../../platform/ctrlproto/client'
 import type { UserPersonaView, UserPersonasListResult } from '../../platform/ctrlproto/types'
 import { IdentityField, PRONOUN_OPTIONS, GENDER_OPTIONS } from './identity'
 import { Hint } from './Hint'
+import { useCapField } from './useCapField'
 
 // ScenePersona is who the author is in ONE scene, handed down from the chat that
 // opened this screen. The daemon only reports the bound persona for a
@@ -78,13 +79,6 @@ export function YouEditor(props: { client: ClientLike; ready: boolean; scene: Sc
   // sends no inherited value, and the field then stays hidden.
   const [lineLength, setLineLength] = useState(0)
   const [lineInherited, setLineInherited] = useState(0)
-  const [lineDraft, setLineDraft] = useState<string | null>(null)
-  // 🔑 Saves run one at a time, and a new edit is compared with the value last
-  // sent rather than the one last loaded. Otherwise a save still in flight can
-  // land after a later edit, or make that edit look unchanged and unsent.
-  const lineQueue = useRef<Promise<unknown>>(Promise.resolve())
-  const lineSent = useRef<string | null>(null)
-
   const load = () =>
     client
       .send<UserPersonasListResult>('userpersonas.list', {})
@@ -99,36 +93,12 @@ export function YouEditor(props: { client: ClientLike; ready: boolean; scene: Sc
     void load()
   }, [ready])
 
-  const ownLine = lineLength > 0 ? String(lineLength) : ''
-  const saveLine = () => {
-    if (lineDraft === null || lineDraft.trim() === (lineSent.current ?? ownLine)) {
-      setLineDraft(null)
-      return
-    }
-    const draft = lineDraft
-    const raw = draft.trim()
-    const n = raw === '' ? 0 : Number(raw)
-    if (!Number.isInteger(n) || n < 0) {
-      setError(t('Line length must be a whole number of tokens.'))
-      return
-    }
-    setError('')
-    lineSent.current = raw
-    lineQueue.current = lineQueue.current
-      .then(() => client.send('userpersonas.set_line_length', { max_tokens: n }))
-      .then(() => load())
-      .then(() => {
-        // The load shows this save once no later one is queued behind it.
-        if (lineSent.current === raw) lineSent.current = null
-        // Clear only the draft this save sent. A value typed meanwhile is
-        // newer, and its own blur saves it.
-        setLineDraft((d) => (d === draft ? null : d))
-      })
-      .catch((e: unknown) => {
-        lineSent.current = null
-        setError(errText(e))
-      })
-  }
+  const lineField = useCapField(
+    lineLength > 0 ? String(lineLength) : '',
+    (n) => client.send('userpersonas.set_line_length', { max_tokens: n }),
+    load,
+    setError,
+  )
 
   const set = (patch: Partial<Fields>) => setForm((f) => ({ ...f, ...patch }))
   const flash = (msg: string) => {
@@ -372,20 +342,8 @@ export function YouEditor(props: { client: ClientLike; ready: boolean; scene: Sc
           <input
             id="stage-you-linelength"
             class="stage-you__linelength"
-            type="number"
-            inputMode="numeric"
-            min={64}
-            max={131072}
-            // 🔑 Any whole number, as on the card sheet: a coarser step counts
-            // from min and marks a round value invalid.
-            step={1}
-            value={lineDraft ?? ownLine}
+            {...lineField}
             placeholder={t('%d (inherited)', lineInherited)}
-            onInput={(e) => setLineDraft((e.target as HTMLInputElement).value)}
-            onBlur={saveLine}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-            }}
           />
         </section>
       )}

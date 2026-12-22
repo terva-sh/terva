@@ -141,6 +141,94 @@ describe('CardSheet line length', () => {
     await waitFor(() => expect(client.last('cardmodel.set_max_tokens')?.params).toEqual({ card: 'c1', max_tokens: 0 }))
   })
 
+  // A card whose set_max_tokens replies wait in `hold` until the test releases
+  // them, and whose default_for then reports the stored cap.
+  function mountHeld(hold: (() => void)[], own = 0) {
+    let cap = own
+    const view = () => ({ provider: 'openai', model: 'gpt-5.5', source: 'workspace' as const, max_tokens: cap || 1200, max_tokens_source: cap ? 'card' : 'builtin' })
+    const client = fakeClient({
+      respond: (method: Verb, params: unknown) => {
+        switch (method) {
+          case 'cards.get':
+            return { id: 'c1', name: 'Kobeni', raw: { data: {} } }
+          case 'models.default_for':
+            return view()
+          case 'cardmodel.set_max_tokens':
+            cap = (params as { max_tokens: number }).max_tokens
+            return new Promise<object>((done) => hold.push(() => done({})))
+          default:
+            return {}
+        }
+      },
+    })
+    render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
+    return client
+  }
+  const capBox = () => document.getElementById('stage-cardsheet-cap') as HTMLInputElement
+
+  it('keeps a value typed while an earlier save is in flight', async () => {
+    const hold: (() => void)[] = []
+    mountHeld(hold)
+    await waitFor(() => expect(capBox()).toBeTruthy())
+    fireEvent.input(capBox(), { target: { value: '3000' } })
+    fireEvent.blur(capBox())
+    await waitFor(() => expect(hold.length).toBe(1))
+    fireEvent.input(capBox(), { target: { value: '4000' } })
+    hold.shift()!()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(capBox().value).toBe('4000')
+  })
+
+  it('sends a second save only after the first, so the last edit wins', async () => {
+    const hold: (() => void)[] = []
+    const client = mountHeld(hold, 3000)
+    await waitFor(() => expect(capBox()?.value).toBe('3000'))
+    fireEvent.input(capBox(), { target: { value: '4000' } })
+    fireEvent.blur(capBox())
+    fireEvent.input(capBox(), { target: { value: '3000' } })
+    fireEvent.blur(capBox())
+    await waitFor(() => expect(hold.length).toBe(1))
+    hold.shift()!()
+    await waitFor(() => expect(client.sent('cardmodel.set_max_tokens').length).toBe(2))
+    hold.shift()!()
+    expect(client.sent('cardmodel.set_max_tokens').map((c) => c.params)).toEqual([
+      { card: 'c1', max_tokens: 4000 },
+      { card: 'c1', max_tokens: 3000 },
+    ])
+    await waitFor(() => expect(capBox().value).toBe('3000'))
+  })
+
+  it('keeps a value typed again after a different save was queued', async () => {
+    const hold: (() => void)[] = []
+    const client = mountHeld(hold)
+    await waitFor(() => expect(capBox()).toBeTruthy())
+    fireEvent.input(capBox(), { target: { value: '3000' } })
+    fireEvent.blur(capBox())
+    fireEvent.input(capBox(), { target: { value: '4000' } })
+    fireEvent.blur(capBox())
+    // The same text as the first save, but a newer edit, not yet saved.
+    fireEvent.input(capBox(), { target: { value: '3000' } })
+    await waitFor(() => expect(hold.length).toBe(1))
+    hold.shift()!()
+    await waitFor(() => expect(client.sent('cardmodel.set_max_tokens').length).toBe(2))
+    hold.shift()!()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(capBox().value).toBe('3000')
+  })
+
+  it('refuses text that is not a number, and keeps the stored cap', async () => {
+    const client = stub({ provider: 'openai', model: 'gpt-5.5', source: 'card', max_tokens: 600, max_tokens_source: 'card' })
+    render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
+    await waitFor(() => expect(capBox()?.value).toBe('600'))
+    // A browser number box reports "1e" as "", which would clear the cap.
+    // happy-dom keeps the text, so the box type is what this test can see.
+    expect(capBox().type).toBe('text')
+    fireEvent.input(capBox(), { target: { value: '1e' } })
+    fireEvent.blur(capBox())
+    await waitFor(() => expect(screen.getByText('Line length must be a whole number of tokens.')).toBeTruthy())
+    expect(client.sent('cardmodel.set_max_tokens').length).toBe(0)
+  })
+
   it('sends nothing when the field was not changed', async () => {
     const client = stub({ provider: 'openai', model: 'gpt-5.5', source: 'card', max_tokens: 600, max_tokens_source: 'card' })
     render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
