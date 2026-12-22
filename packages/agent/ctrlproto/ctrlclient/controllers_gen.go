@@ -808,6 +808,10 @@ func (s *Service) UserPersonaSetDefault(ctx context.Context, p ctrlproto.UserPer
 	return s.c.Call(ctx, "", ctrlproto.MethodUserPersonaSetDefault, p, nil)
 }
 
+func (s *Service) UserLineLengthSet(ctx context.Context, p ctrlproto.UserLineLengthSetParams) error {
+	return s.c.Call(ctx, "", ctrlproto.MethodUserLineLengthSet, p, nil)
+}
+
 // --- VariantsController (variants.go) ---
 
 var _ ctrlproto.VariantsController = (*Service)(nil)

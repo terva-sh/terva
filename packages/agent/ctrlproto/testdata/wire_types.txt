@@ -1906,6 +1906,8 @@ UserBindParams
 	gender	string	omitempty
 	pronouns	string	omitempty
 	ref	string	omitempty
+UserLineLengthSetParams
+	max_tokens	int
 UserPersonaRef
 	ref	string
 UserPersonaView
@@ -1917,6 +1919,8 @@ UserPersonaView
 	default	bool	omitempty
 UserPersonasListResult
 	personas	[]UserPersonaView
+	line_length	int	omitempty
+	line_length_inherited	int	omitempty
 VariantMark
 	index	int
 	variants	int

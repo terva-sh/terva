@@ -104,11 +104,12 @@ const (
 
 // The keys of the stage_output_caps block, one per Stage writing tool.
 const (
-	StageCapSuggest   = "suggest"
-	StageCapVoice     = "voice"
-	StageCapNextScene = "next_scene"
-	StageCapRealize   = "realize"
-	StageCapDoctor    = "doctor"
+	StageCapSuggest     = "suggest"
+	StageCapSuggestUser = "suggest_user"
+	StageCapVoice       = "voice"
+	StageCapNextScene   = "next_scene"
+	StageCapRealize     = "realize"
+	StageCapDoctor      = "doctor"
 )
 
 // StageOutputCap reads one tool's cap from the user layer. It returns 0, which
@@ -134,6 +135,8 @@ func stageOutputCap(c *StageOutputCaps, key string) int {
 	switch key {
 	case StageCapSuggest:
 		n = c.Suggest
+	case StageCapSuggestUser:
+		n = c.SuggestUser
 	case StageCapVoice:
 		n = c.Voice
 	case StageCapNextScene:
@@ -159,6 +162,8 @@ func SetStageOutputCap(c *Config, key string, n int) bool {
 	switch key {
 	case StageCapSuggest:
 		block.Suggest = n
+	case StageCapSuggestUser:
+		block.SuggestUser = n
 	case StageCapVoice:
 		block.Voice = n
 	case StageCapNextScene:

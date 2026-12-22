@@ -25,6 +25,9 @@ type UserPersonasController interface {
 	// UserPersonaSetDefault marks one persona the default (clearing the others); an
 	// empty ref clears the default entirely.
 	UserPersonaSetDefault(ctx context.Context, p UserPersonaRef) error
+	// UserLineLengthSet sets the room for a Suggest draft of the player's own
+	// line, in output tokens. 0 clears it, so it inherits the Suggest default.
+	UserLineLengthSet(ctx context.Context, p UserLineLengthSetParams) error
 }
 
 // UserPersonaView is one saved user persona (mirrors build.UserPersona).
@@ -51,4 +54,14 @@ type UserPersonaRef struct {
 // UserPersonasListResult is the payload of userpersonas.list.
 type UserPersonasListResult struct {
 	Personas []UserPersonaView `json:"personas"`
+	// LineLength is the player's own Suggest line length, or 0 when it is
+	// unset. LineLengthInherited is the room an unset value gives now.
+	LineLength          int `json:"line_length,omitempty"`
+	LineLengthInherited int `json:"line_length_inherited,omitempty"`
+}
+
+// UserLineLengthSetParams sets the player's own Suggest line length. Zero
+// clears it.
+type UserLineLengthSetParams struct {
+	MaxTokens int `json:"max_tokens"`
 }

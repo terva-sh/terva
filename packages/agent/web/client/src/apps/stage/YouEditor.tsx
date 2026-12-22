@@ -4,6 +4,7 @@ import { t } from '../../i18n'
 import type { ClientLike } from '../../platform/ctrlproto/client'
 import type { UserPersonaView, UserPersonasListResult } from '../../platform/ctrlproto/types'
 import { IdentityField, PRONOUN_OPTIONS, GENDER_OPTIONS } from './identity'
+import { Hint } from './Hint'
 
 // ScenePersona is who the author is in ONE scene, handed down from the chat that
 // opened this screen. The daemon only reports the bound persona for a
@@ -72,15 +73,62 @@ export function YouEditor(props: { client: ClientLike; ready: boolean; scene: Sc
   // spurious one is not free.
   const committed = useRef<Fields>(scene ? { ...scene } : blank)
 
+  // Your own Suggest line length (TKT-01MABJ1WN69TEFW9M2KZXM7VYM): the field
+  // holds only your value, and empty shows what it inherits. An older daemon
+  // sends no inherited value, and the field then stays hidden.
+  const [lineLength, setLineLength] = useState(0)
+  const [lineInherited, setLineInherited] = useState(0)
+  const [lineDraft, setLineDraft] = useState<string | null>(null)
+  // 🔑 Saves run one at a time, and a new edit is compared with the value last
+  // sent rather than the one last loaded. Otherwise a save still in flight can
+  // land after a later edit, or make that edit look unchanged and unsent.
+  const lineQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const lineSent = useRef<string | null>(null)
+
   const load = () =>
     client
       .send<UserPersonasListResult>('userpersonas.list', {})
-      .then((r) => setPersonas(r.personas ?? []))
+      .then((r) => {
+        setPersonas(r.personas ?? [])
+        setLineLength(r.line_length ?? 0)
+        setLineInherited(r.line_length_inherited ?? 0)
+      })
       .catch((e: unknown) => setError(errText(e)))
   useEffect(() => {
     if (!ready) return
     void load()
   }, [ready])
+
+  const ownLine = lineLength > 0 ? String(lineLength) : ''
+  const saveLine = () => {
+    if (lineDraft === null || lineDraft.trim() === (lineSent.current ?? ownLine)) {
+      setLineDraft(null)
+      return
+    }
+    const draft = lineDraft
+    const raw = draft.trim()
+    const n = raw === '' ? 0 : Number(raw)
+    if (!Number.isInteger(n) || n < 0) {
+      setError(t('Line length must be a whole number of tokens.'))
+      return
+    }
+    setError('')
+    lineSent.current = raw
+    lineQueue.current = lineQueue.current
+      .then(() => client.send('userpersonas.set_line_length', { max_tokens: n }))
+      .then(() => load())
+      .then(() => {
+        // The load shows this save once no later one is queued behind it.
+        if (lineSent.current === raw) lineSent.current = null
+        // Clear only the draft this save sent. A value typed meanwhile is
+        // newer, and its own blur saves it.
+        setLineDraft((d) => (d === draft ? null : d))
+      })
+      .catch((e: unknown) => {
+        lineSent.current = null
+        setError(errText(e))
+      })
+  }
 
   const set = (patch: Partial<Fields>) => setForm((f) => ({ ...f, ...patch }))
   const flash = (msg: string) => {
@@ -310,6 +358,37 @@ export function YouEditor(props: { client: ClientLike; ready: boolean; scene: Sc
           </ul>
         )}
       </section>
+
+      {lineInherited > 0 && (
+        <section class="stage-you__lines">
+          <label class="stage-you__lines-label" for="stage-you-linelength">
+            {t('Your line length in Suggest')}
+            <Hint
+              text={t(
+                "The most output tokens a Suggest draft of your own line may use. Empty inherits the Stage default for Suggest. A character's line uses that card's line length instead. The Stage settings show the same value as Suggest your line.",
+              )}
+            />
+          </label>
+          <input
+            id="stage-you-linelength"
+            class="stage-you__linelength"
+            type="number"
+            inputMode="numeric"
+            min={64}
+            max={131072}
+            // 🔑 Any whole number, as on the card sheet: a coarser step counts
+            // from min and marks a round value invalid.
+            step={1}
+            value={lineDraft ?? ownLine}
+            placeholder={t('%d (inherited)', lineInherited)}
+            onInput={(e) => setLineDraft((e.target as HTMLInputElement).value)}
+            onBlur={saveLine}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+            }}
+          />
+        </section>
+      )}
     </div>
   )
 }

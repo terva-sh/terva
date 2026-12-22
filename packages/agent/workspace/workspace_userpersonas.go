@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"terva.sh/terva/packages/agent/build"
+	"terva.sh/terva/packages/agent/config"
 	"terva.sh/terva/packages/agent/ctrlproto"
 	"terva.sh/terva/packages/i18n"
 )
@@ -27,7 +28,31 @@ func (w *Workspace) UserPersonasList(_ context.Context) (ctrlproto.UserPersonasL
 	for i, p := range list {
 		out[i] = toUserPersonaView(p)
 	}
-	return ctrlproto.UserPersonasListResult{Personas: out}, nil
+	res := ctrlproto.UserPersonasListResult{Personas: out}
+	res.LineLength, res.LineLengthInherited = userLineLength()
+	return res, nil
+}
+
+// userLineLength reads the player's own Suggest line length, 0 when unset, and
+// the room an unset value gives now. The You tab shows both.
+func userLineLength() (own, inherited int) {
+	parent := toolSuggestUser
+	parent.capKey = ""
+	inherited, _ = answerRoom(parent, "")
+	return config.StageOutputCap(config.StageCapSuggestUser), inherited
+}
+
+// UserLineLengthSet sets the player's own Suggest line length, the same value
+// as the "Suggest your line" item in the Stage settings group. 0 clears it.
+func (w *Workspace) UserLineLengthSet(_ context.Context, p ctrlproto.UserLineLengthSetParams) error {
+	if p.MaxTokens != 0 && !validCap(p.MaxTokens) {
+		return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("a cap must be from %d to %d tokens, or 0 to clear it", config.MinStageOutputCap, config.MaxStageOutputCap))
+	}
+	if err := config.MutateConfig(func(c *config.Config) { config.SetStageOutputCap(c, config.StageCapSuggestUser, p.MaxTokens) }); err != nil {
+		return ctrlproto.Errorf(ctrlproto.CodeInternal, "save config: %v", err)
+	}
+	w.BroadcastAll(ctrlproto.SurfaceUpdatedEvent("settings"))
+	return nil
 }
 
 // UserPersonaSave upserts a saved persona, preserving its default status — the

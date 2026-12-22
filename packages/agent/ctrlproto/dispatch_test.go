@@ -539,6 +539,11 @@ func (r *recorder) UserPersonaSetDefault(_ context.Context, p UserPersonaRef) er
 	return nil
 }
 
+func (r *recorder) UserLineLengthSet(_ context.Context, p UserLineLengthSetParams) error {
+	r.note("UserLineLengthSet", "", p)
+	return nil
+}
+
 // --- VariantsController (positional — the reason this test exists) ---
 type variantArgs struct {
 	Epoch   uint64
@@ -811,6 +816,7 @@ func dispatchCases() []dispatchCase {
 		{MethodUserPersonaSave, UserPersonaView{Ref: "saved"}, "UserPersonaSave", nil},
 		{MethodUserPersonaDelete, UserPersonaRef{Ref: "dropped"}, "UserPersonaDelete", UserPersonaRef{Ref: "dropped"}},
 		{MethodUserPersonaSetDefault, UserPersonaRef{Ref: "defaulted"}, "UserPersonaSetDefault", UserPersonaRef{Ref: "defaulted"}},
+		{MethodUserLineLengthSet, UserLineLengthSetParams{MaxTokens: 3000}, "UserLineLengthSet", UserLineLengthSetParams{MaxTokens: 3000}},
 
 		// --- cast: the else-arm used to mean Remove ---
 		{MethodCastAdd, CastMemberParams{Name: "added"}, "CastAdd", CastMemberParams{Name: "added"}},

@@ -340,6 +340,7 @@ the model's **max tokens**. The cap is room for the answer:
 | Tool | Default | Thinks first |
 |---|---|---|
 | Suggest a reply | 1200 | no |
+| Suggest your line | the Suggest a reply value | no |
 | Voiced line (the meta-narrator's pick) | 1200 | no |
 | Next scene | 4000 | yes |
 | Realize | 12000 | yes |
@@ -361,6 +362,11 @@ configuration, and a project configuration cannot set them:
 ```
 
 A value must be from 64 to 131072. A value outside that range reads as unset.
+
+**Suggest your line** (`suggest_user`) is the room for a Suggest draft of your
+own line. Unset, it uses **Suggest a reply**, which still caps the drafts for
+the narrator and for a character. The studio's **You** tab shows the same
+setting, beside who you play as.
 
 A card can also set its own **line length** on its card sheet. It applies where
 that character speaks: a voiced line for the card, and Suggest when it drafts

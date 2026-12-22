@@ -29,16 +29,37 @@ var stageCapItems = []struct {
 	desc  string
 }{
 	{toolSuggest, i18n.M("Suggest a reply: length"), i18n.M("Room for one drafted line, in output tokens. A card's own line length wins when the draft is that card's line.")},
+	{toolSuggestUser, i18n.M("Suggest your line: length"), i18n.M("Room for a draft of your own line, in output tokens. Unset, it uses the Suggest a reply length. A card's line length never applies to your line.")},
 	{toolVoice, i18n.M("Voiced line: length"), i18n.M("Room for a line the meta-narrator gives to a cast member, in output tokens. A card's own line length wins.")},
 	{toolNextScene, i18n.M("Next scene: length"), i18n.M("Room for the next-scene proposal, in output tokens. On a model that thinks, terva adds the thinking budget on top.")},
 	{toolRealize, i18n.M("Realize: length"), i18n.M("Room for the realized World, cast and lore, in output tokens. On a model that thinks, terva adds the thinking budget on top.")},
 	{toolDoctor, i18n.M("Doctors: length"), i18n.M("Room for a card, session or World doctor's proposals, in output tokens. On a model that thinks, terva adds the thinking budget on top.")},
 }
 
+// stageCapLabel is the untranslated label of the item for key.
+func stageCapLabel(key string) string {
+	for _, it := range stageCapItems {
+		if it.tool.capKey == key {
+			return it.label
+		}
+	}
+	return key
+}
+
 // stageCapOptions offers half, the built-in, double and four times the
 // built-in, within the range a person may set.
-func stageCapOptions(builtin int) []ctrlproto.SettingOption {
-	opts := []ctrlproto.SettingOption{{Value: "0", Label: i18n.T("%d (default)", builtin)}}
+//
+// A tool that inherits another key labels "0" with the value it inherits now.
+func stageCapOptions(t writingTool) []ctrlproto.SettingOption {
+	builtin := t.answer
+	zero := i18n.T("%d (default)", builtin)
+	if t.inherits != "" {
+		parent := t
+		parent.capKey = ""
+		n, _ := answerRoom(parent, "")
+		zero = i18n.T("%d (same as %s)", n, i18n.T(stageCapLabel(t.inherits)))
+	}
+	opts := []ctrlproto.SettingOption{{Value: "0", Label: zero}}
 	for _, n := range []int{builtin / 2, builtin * 2, builtin * 4} {
 		if validCap(n) {
 			opts = append(opts, ctrlproto.SettingOption{Value: strconv.Itoa(n), Label: strconv.Itoa(n)})
@@ -55,7 +76,7 @@ func stageCapSettingItems() []ctrlproto.SettingItem {
 		out = append(out, ctrlproto.SettingItem{
 			Key: stageCapPrefix + it.tool.capKey, Group: "stage", Label: i18n.T(it.label), Type: "enum",
 			Value:       value,
-			Options:     optionsWithCurrent(stageCapOptions(it.tool.answer), value),
+			Options:     optionsWithCurrent(stageCapOptions(it.tool), value),
 			Description: i18n.T(it.desc),
 			Note:        i18n.T("user config only — applies to the next request"),
 		})

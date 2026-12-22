@@ -183,3 +183,99 @@ describe('YouEditor — editing the library', () => {
     expect(client.sent('userpersonas.delete')).toHaveLength(0)
   })
 })
+
+// Your own Suggest line length (TKT-01MABJ1WN69TEFW9M2KZXM7VYM): the same value
+// as the "Suggest your line" setting, shown where you say who you are.
+describe('YouEditor — your line length', () => {
+  // `hold` keeps each set_line_length reply pending until the test releases it.
+  function mountLines(
+    line: { line_length?: number; line_length_inherited?: number },
+    opts: { scene?: ScenePersona | null; hold?: (() => void)[] } = {},
+  ) {
+    let own = line.line_length ?? 0
+    const client = fakeClient({
+      respond: (method, params) => {
+        if (method === 'userpersonas.list') return { personas: [KIRA], ...line, line_length: own }
+        if (method === 'userpersonas.set_line_length') {
+          own = (params as { max_tokens: number }).max_tokens
+          if (opts.hold) return new Promise<object>((done) => opts.hold!.push(() => done({})))
+        }
+        return {}
+      },
+    })
+    render(<YouEditor client={client} ready scene={opts.scene ?? null} />)
+    return client
+  }
+  const lineBox = () => document.querySelector('.stage-you__linelength') as HTMLInputElement
+
+  it('shows what an empty field inherits', async () => {
+    mountLines({ line_length_inherited: 1200 })
+    await waitFor(() => expect(lineBox()).toBeTruthy())
+    expect(lineBox().value).toBe('')
+    expect(lineBox().placeholder).toBe('1200 (inherited)')
+  })
+
+  for (const [mode, sc] of [
+    ['the library', null],
+    ['a scene', scene()],
+  ] as const) {
+    it(`sets your own value on blur from ${mode}, and clears it when emptied`, async () => {
+      const client = mountLines({ line_length_inherited: 1200 }, { scene: sc })
+      await waitFor(() => expect(lineBox()).toBeTruthy())
+      fireEvent.input(lineBox(), { target: { value: '3000' } })
+      fireEvent.blur(lineBox())
+      await waitFor(() => expect(client.last('userpersonas.set_line_length')?.params).toEqual({ max_tokens: 3000 }))
+      const sent = client.last('userpersonas.set_line_length')
+      expect(sent?.sess ?? '').toBe('') // a user-wide setting, never the scene's
+      await waitFor(() => expect(lineBox().value).toBe('3000'))
+
+      fireEvent.input(lineBox(), { target: { value: '' } })
+      fireEvent.blur(lineBox())
+      await waitFor(() => expect(client.last('userpersonas.set_line_length')?.params).toEqual({ max_tokens: 0 }))
+    })
+  }
+
+  it('sends a return to the saved value while a save is in flight, and sends it last', async () => {
+    const hold: (() => void)[] = []
+    const client = mountLines({ line_length: 3000, line_length_inherited: 1200 }, { hold })
+    await waitFor(() => expect(lineBox()?.value).toBe('3000'))
+    fireEvent.input(lineBox(), { target: { value: '4000' } })
+    fireEvent.blur(lineBox())
+    fireEvent.input(lineBox(), { target: { value: '3000' } })
+    fireEvent.blur(lineBox())
+    // The second save waits for the first, so it reaches the daemon last.
+    await waitFor(() => expect(hold.length).toBe(1))
+    hold.shift()!()
+    await waitFor(() => expect(client.sent('userpersonas.set_line_length').length).toBe(2))
+    hold.shift()!()
+    expect(client.sent('userpersonas.set_line_length').map((c) => c.params)).toEqual([{ max_tokens: 4000 }, { max_tokens: 3000 }])
+    await waitFor(() => expect(lineBox().value).toBe('3000'))
+  })
+
+  it('keeps a value typed while an earlier save is in flight', async () => {
+    const hold: (() => void)[] = []
+    mountLines({ line_length_inherited: 1200 }, { hold })
+    await waitFor(() => expect(lineBox()).toBeTruthy())
+    fireEvent.input(lineBox(), { target: { value: '3000' } })
+    fireEvent.blur(lineBox())
+    await waitFor(() => expect(hold.length).toBe(1))
+    fireEvent.input(lineBox(), { target: { value: '4000' } })
+    hold.shift()!()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(lineBox().value).toBe('4000')
+  })
+
+  it('sends nothing when a blur changed nothing', async () => {
+    const client = mountLines({ line_length: 3000, line_length_inherited: 1200 })
+    await waitFor(() => expect(lineBox()?.value).toBe('3000'))
+    fireEvent.blur(lineBox())
+    expect(client.sent('userpersonas.set_line_length').length).toBe(0)
+  })
+
+  it('hides the field for a daemon that sends no inherited value', async () => {
+    const client = mountLines({})
+    await waitFor(() => expect(client.sent('userpersonas.list').length).toBe(1))
+    await waitFor(() => expect(document.querySelector('.stage-you__pick')).toBeTruthy())
+    expect(lineBox()).toBeNull()
+  })
+})

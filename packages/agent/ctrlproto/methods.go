@@ -346,6 +346,9 @@ const (
 	MethodUserPersonaSave       Method = "userpersonas.save"        // params UserPersonaView, result UserPersonaView
 	MethodUserPersonaDelete     Method = "userpersonas.delete"      // params UserPersonaRef
 	MethodUserPersonaSetDefault Method = "userpersonas.set_default" // params UserPersonaRef
+	// userpersonas.set_line_length sets the room for a Suggest draft of the
+	// player's own line.
+	MethodUserLineLengthSet Method = "userpersonas.set_line_length" // params UserLineLengthSetParams
 
 	// The play cast (optional; served only by a CastController). Edit a play
 	// session's ensemble mid-scene; each change rebuilds the actor_spawn tool.
@@ -526,7 +529,7 @@ func (m Method) Group() Group {
 		MethodCardGroupsList, MethodCardGroupSave, MethodCardGroupDelete, MethodCardGroupSetMembers,
 		MethodSessionGroupsList, MethodSessionGroupSave, MethodSessionGroupDelete, MethodSessionGroupSetMembers,
 		MethodModelDefaultFor, MethodCardModelSet, MethodCardMaxTokensSet, MethodCardUserPersonaSet,
-		MethodUserPersonasList, MethodUserPersonaSave, MethodUserPersonaDelete, MethodUserPersonaSetDefault:
+		MethodUserPersonasList, MethodUserPersonaSave, MethodUserPersonaDelete, MethodUserPersonaSetDefault, MethodUserLineLengthSet:
 		return GroupControl
 	case MethodReplayControl, MethodReplayState:
 		return GroupReplay

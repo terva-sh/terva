@@ -34,6 +34,9 @@ type writingTool struct {
 	// capKey names the tool in the stage_output_caps block. Empty means the
 	// person cannot change this tool's room.
 	capKey string
+	// inherits names the stage_output_caps key that stands in when capKey is
+	// unset, before the built-in value.
+	inherits string
 	// character marks a tool that writes a character's line, where a card's
 	// own cap applies (TKT-01MAAQ265K).
 	character bool
@@ -43,20 +46,24 @@ var (
 	// toolRoute and toolTitle answer with a name and a few words. A think
 	// on either spends the whole cap before the answer starts. Their room is
 	// fixed: it is sized with the reasoning setting, not chosen.
-	toolRoute     = writingTool{answer: 24}
-	toolTitle     = writingTool{answer: 24}
-	toolSuggest   = writingTool{answer: 1200, capKey: config.StageCapSuggest, character: true}
-	toolVoice     = writingTool{answer: 1200, capKey: config.StageCapVoice, character: true}
-	toolNextScene = writingTool{answer: 4000, thinks: true, capKey: config.StageCapNextScene}
-	toolRealize   = writingTool{answer: 12000, thinks: true, capKey: config.StageCapRealize}
-	toolDoctor    = writingTool{answer: 8000, thinks: true, capKey: config.StageCapDoctor}
+	toolRoute   = writingTool{answer: 24}
+	toolTitle   = writingTool{answer: 24}
+	toolSuggest = writingTool{answer: 1200, capKey: config.StageCapSuggest, character: true}
+	// toolSuggestUser drafts the player's own line. No card's cap reaches
+	// it, and unset it falls back to toolSuggest's default.
+	toolSuggestUser = writingTool{answer: 1200, capKey: config.StageCapSuggestUser, inherits: config.StageCapSuggest}
+	toolVoice       = writingTool{answer: 1200, capKey: config.StageCapVoice, character: true}
+	toolNextScene   = writingTool{answer: 4000, thinks: true, capKey: config.StageCapNextScene}
+	toolRealize     = writingTool{answer: 12000, thinks: true, capKey: config.StageCapRealize}
+	toolDoctor      = writingTool{answer: 8000, thinks: true, capKey: config.StageCapDoctor}
 )
 
 // answerRoom resolves t's answer room and names where it came from. The rungs,
 // highest first:
 //
 //	card    — the card's own cap, for a tool that writes that card's line
-//	stage   — the person's default for this tool (config.StageOutputCap)
+//	stage   — the person's default for this tool (config.StageOutputCap), then
+//	          the default of the key it inherits
 //	builtin — t.answer
 //
 // card is a library card id, or "" when no character speaks. A card cap
@@ -67,8 +74,11 @@ func answerRoom(t writingTool, card string) (int, string) {
 			return cm.MaxTokens, ctrlproto.CapSourceCard
 		}
 	}
-	if t.capKey != "" {
-		if n := config.StageOutputCap(t.capKey); n > 0 {
+	for _, key := range []string{t.capKey, t.inherits} {
+		if key == "" {
+			continue
+		}
+		if n := config.StageOutputCap(key); n > 0 {
 			return n, ctrlproto.CapSourceStage
 		}
 	}

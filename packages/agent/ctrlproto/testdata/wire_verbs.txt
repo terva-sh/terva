@@ -169,6 +169,7 @@ userpersonas.delete	params=UserPersonaRef	result=-
 userpersonas.list	params=-	result=UserPersonasListResult
 userpersonas.save	params=UserPersonaView	result=UserPersonaView
 userpersonas.set_default	params=UserPersonaRef	result=-
+userpersonas.set_line_length	params=UserLineLengthSetParams	result=-
 variants.drop	params=VariantsDropParams	result=-
 variants.prune	params=VariantsPruneParams	result=-
 workflows.get	params=WorkflowGetParams	result=WorkflowRunView

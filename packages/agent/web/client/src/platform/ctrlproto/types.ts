@@ -223,6 +223,7 @@ export type Verb =
   | 'userpersonas.list'
   | 'userpersonas.save'
   | 'userpersonas.set_default'
+  | 'userpersonas.set_line_length'
   | 'variants.drop'
   | 'variants.prune'
   | 'workflows.get'
@@ -2905,6 +2906,10 @@ export interface UserBindParams {
   ref?: string
 }
 
+export interface UserLineLengthSetParams {
+  max_tokens: number
+}
+
 export interface UserPersonaRef {
   ref: string
 }
@@ -2920,6 +2925,8 @@ export interface UserPersonaView {
 
 export interface UserPersonasListResult {
   personas: UserPersonaView[]
+  line_length?: number
+  line_length_inherited?: number
 }
 
 export interface VariantMark {
@@ -3389,6 +3396,7 @@ export interface VerbParams {
   'userpersonas.list': NoParams
   'userpersonas.save': UserPersonaView
   'userpersonas.set_default': UserPersonaRef
+  'userpersonas.set_line_length': UserLineLengthSetParams
   'variants.drop': VariantsDropParams
   'variants.prune': VariantsPruneParams
   'workflows.get': WorkflowGetParams
@@ -3588,6 +3596,7 @@ export interface VerbResults {
   'userpersonas.list': UserPersonasListResult
   'userpersonas.save': UserPersonaView
   'userpersonas.set_default': void
+  'userpersonas.set_line_length': void
   'variants.drop': void
   'variants.prune': void
   'workflows.get': WorkflowRunView

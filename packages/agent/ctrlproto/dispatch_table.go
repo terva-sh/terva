@@ -534,6 +534,9 @@ var dispatch = map[Method]handler{
 	MethodUserPersonaSetDefault: act(noUserPers, func(c UserPersonasController, ctx context.Context, f Frame, p UserPersonaRef) error {
 		return c.UserPersonaSetDefault(ctx, p)
 	}),
+	MethodUserLineLengthSet: act(noUserPers, func(c UserPersonasController, ctx context.Context, f Frame, p UserLineLengthSetParams) error {
+		return c.UserLineLengthSet(ctx, p)
+	}),
 
 	// ------------------------------------------------------------------------ cast
 	//

@@ -1041,11 +1041,14 @@ type AdvisorConfig struct {
 // A tool that thinks first gets its reasoning budget on top of this number, so
 // the number always means room for the answer.
 type StageOutputCaps struct {
-	Suggest   int `json:"suggest,omitempty"`
-	Voice     int `json:"voice,omitempty"`
-	NextScene int `json:"next_scene,omitempty"`
-	Realize   int `json:"realize,omitempty"`
-	Doctor    int `json:"doctor,omitempty"`
+	Suggest int `json:"suggest,omitempty"`
+	// SuggestUser is the room for a Suggest draft of the player's own line.
+	// Zero inherits Suggest.
+	SuggestUser int `json:"suggest_user,omitempty"`
+	Voice       int `json:"voice,omitempty"`
+	NextScene   int `json:"next_scene,omitempty"`
+	Realize     int `json:"realize,omitempty"`
+	Doctor      int `json:"doctor,omitempty"`
 }
 
 // ClassifierConfig is the user-layer screening-classifier block.

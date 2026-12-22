@@ -229,7 +229,7 @@ var writeOnlyMethods = map[Method]bool{
 	MethodPersonasCreate: true, MethodPersonasEdit: true, MethodPersonasDelete: true,
 	MethodBackgroundsImport: true, MethodBackgroundsDelete: true, MethodBackgroundBind: true,
 	MethodNoteSet: true, MethodUserBind: true,
-	MethodUserPersonaSave: true, MethodUserPersonaDelete: true, MethodUserPersonaSetDefault: true,
+	MethodUserPersonaSave: true, MethodUserPersonaDelete: true, MethodUserPersonaSetDefault: true, MethodUserLineLengthSet: true,
 	MethodCastAdd: true, MethodCastRemove: true,
 	MethodWorldLorePut: true, MethodWorldLoreDelete: true, MethodWorldSet: true,
 	MethodWorldsSave: true, MethodWorldsDelete: true, MethodWorldsUpdate: true,

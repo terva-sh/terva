@@ -5487,6 +5487,29 @@ button:disabled {
   border-top: 1px solid var(--stage-line);
   padding-top: 1rem;
 }
+/* Your own Suggest line length, below the library: a setting about your lines
+   rather than about who you are, so it sits apart from the editor. */
+.stage-you__lines {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  border-top: 1px solid var(--stage-line);
+  padding-top: 1rem;
+}
+.stage-you__lines-label {
+  font-size: 0.85rem;
+  color: var(--stage-muted);
+}
+.stage-you__linelength {
+  width: 9rem;
+  padding: 0.3rem 0.5rem;
+  background: var(--stage-surface-2);
+  color: var(--stage-fg);
+  border: 1px solid var(--stage-line);
+  border-radius: var(--stage-radius);
+  font: inherit;
+}
 .stage-you__list {
   list-style: none;
   margin: 0;

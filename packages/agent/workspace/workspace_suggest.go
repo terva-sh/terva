@@ -118,7 +118,7 @@ func (w *Workspace) SuggestReply(ctx context.Context, sess string, p ctrlproto.S
 	}
 	// A player's line is short, and the user waits for it: no thinking, and a
 	// cap that is generous headroom for the line rather than a target.
-	s.sessionBudget(toolSuggest, suggestCard(target, p), cl, model).apply(&req)
+	s.sessionBudget(suggestTool(target), suggestCard(target, p), cl, model).apply(&req)
 	text, usage, stop, err := streamTextStop(ctx, cl, req)
 	s.recordSideChannelUsage(sideChannelSuggest, cl, req, usage)
 	if err != nil {
@@ -184,6 +184,7 @@ type suggestTarget struct {
 	card  *card.Card
 }
 
+func (t suggestTarget) isPlayer() bool   { return t.kind == "" || t.kind == "user" }
 func (t suggestTarget) isActor() bool    { return t.kind == "actor" }
 func (t suggestTarget) isNarrator() bool { return t.kind == "narrator" }
 
@@ -320,6 +321,15 @@ func messageProse(m provider.Message) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// suggestTool picks the cap a draft gets: the player's own line has a
+// setting of its own (TKT-01MABJ1WN69TEFW9M2KZXM7VYM).
+func suggestTool(t suggestTarget) writingTool {
+	if t.isPlayer() {
+		return toolSuggestUser
+	}
+	return toolSuggest
 }
 
 // suggestCard is the library card whose line a draft writes, so the card's own

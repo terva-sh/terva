@@ -9,14 +9,15 @@ import (
 )
 
 func TestStageOutputCapRange(t *testing.T) {
-	c := &StageOutputCaps{Suggest: 600, Voice: 10, NextScene: MaxStageOutputCap + 1, Doctor: MinStageOutputCap}
+	c := &StageOutputCaps{Suggest: 600, SuggestUser: 3000, Voice: 10, NextScene: MaxStageOutputCap + 1, Doctor: MinStageOutputCap}
 	cases := map[string]int{
-		StageCapSuggest:   600,
-		StageCapVoice:     0, // below the floor reads as unset
-		StageCapNextScene: 0, // above the top reads as unset
-		StageCapRealize:   0, // not set
-		StageCapDoctor:    MinStageOutputCap,
-		"title":           0, // not a writing-tool key
+		StageCapSuggest:     600,
+		StageCapSuggestUser: 3000,
+		StageCapVoice:       0, // below the floor reads as unset
+		StageCapNextScene:   0, // above the top reads as unset
+		StageCapRealize:     0, // not set
+		StageCapDoctor:      MinStageOutputCap,
+		"title":             0, // not a writing-tool key
 	}
 	for key, want := range cases {
 		if got := stageOutputCap(c, key); got != want {
@@ -53,6 +54,9 @@ func TestSetStageOutputCapClearsTheEmptyBlock(t *testing.T) {
 	SetStageOutputCap(&c, StageCapVoice, 0)
 	if c.StageOutputCaps != nil {
 		t.Errorf("clearing the last key left an empty block: %+v", c.StageOutputCaps)
+	}
+	if !SetStageOutputCap(&c, StageCapSuggestUser, 3000) || c.StageOutputCaps.SuggestUser != 3000 {
+		t.Fatalf("set suggest_user: %+v", c.StageOutputCaps)
 	}
 	if SetStageOutputCap(&c, "title", 100) {
 		t.Error("an unknown key was accepted")
