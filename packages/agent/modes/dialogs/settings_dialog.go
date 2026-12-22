@@ -43,6 +43,12 @@ type SettingsDialog struct {
 	selecting    bool
 	optionCursor int
 
+	// typing is the one-line entry behind an option list's "custom…" row.
+	// typed holds the digits so far, and typeProblem says why Enter refused.
+	typing      bool
+	typed       string
+	typeProblem string
+
 	// MaxRows caps the rendered body (item rows + wrapped
 	// descriptions); the window scrolls to keep the cursor item
 	// visible. Set by the overlay registry from the live terminal
@@ -77,10 +83,19 @@ type SettingsItem struct {
 	Choice   int
 	Disabled bool
 	Hint     string
+	// Input, on an item with options, adds a "custom…" row that takes a typed
+	// whole number within its bounds (TKT-01MABQ3RD46KPH282C2BATQYXP).
+	Input *SettingsInput
 	// Group is a SettingsGroup.ID. An item naming no group, or a group the
 	// view does not declare, lands in the trailing bucket rather than
 	// vanishing: a forgotten assignment has to be visible.
 	Group string
+}
+
+// SettingsInput bounds a typed value. Min and Max are inclusive.
+type SettingsInput struct {
+	Min, Max int
+	Unit     string
 }
 
 type SettingsOption struct {
@@ -264,6 +279,9 @@ func (d *SettingsDialog) groupItems() []SettingsItem {
 }
 
 func (d *SettingsDialog) HandleKey(k tui.Key) SettingsAction {
+	if d.typing {
+		return d.handleTypingKey(k)
+	}
 	if d.selecting {
 		return d.handleOptionKey(k)
 	}
@@ -359,14 +377,14 @@ func (d *SettingsDialog) handleOptionKey(k tui.Key) SettingsAction {
 			d.optionCursor--
 		}
 	case tui.KeyDown, tui.KeyMouseWheelDown:
-		if d.optionCursor < len(it.Options)-1 {
+		if d.optionCursor < optionRows(it)-1 {
 			d.optionCursor++
 		}
 	case tui.KeyHome:
 		d.optionCursor = 0
 	case tui.KeyEnd:
-		if len(it.Options) > 0 {
-			d.optionCursor = len(it.Options) - 1
+		if n := optionRows(it); n > 0 {
+			d.optionCursor = n - 1
 		}
 	case tui.KeyEsc:
 		d.selecting = false
@@ -404,6 +422,50 @@ func (d *SettingsDialog) toggleCurrent() SettingsAction {
 	return SettingsAction{Toggle: true, Key: it.Key, Value: it.Value}
 }
 
+// optionRows counts an item's option rows: its options, then "custom…" when
+// it takes a typed value.
+func optionRows(it SettingsItem) int {
+	if it.Input != nil {
+		return len(it.Options) + 1
+	}
+	return len(it.Options)
+}
+
+// handleTypingKey edits the custom value. Only digits go in, so the field
+// never holds a sign or a fraction. Enter checks the bounds and sends the
+// value. Esc goes back to the option list.
+func (d *SettingsDialog) handleTypingKey(k tui.Key) SettingsAction {
+	it, ok := d.currentItem()
+	if !ok || it.Input == nil {
+		d.typing = false
+		return SettingsAction{}
+	}
+	switch k.Kind {
+	case tui.KeyEsc:
+		d.typing = false
+	case tui.KeyBackspace, tui.KeyDelete:
+		if d.typed != "" {
+			d.typed = d.typed[:len(d.typed)-1]
+		}
+		d.typeProblem = ""
+	case tui.KeyRune:
+		if k.Rune >= '0' && k.Rune <= '9' && len(d.typed) < 9 {
+			d.typed += string(k.Rune)
+			d.typeProblem = ""
+		}
+	case tui.KeyEnter:
+		n, err := strconv.Atoi(d.typed)
+		if err != nil || n < it.Input.Min || n > it.Input.Max {
+			d.typeProblem = i18n.T("enter a whole number from %d to %d", it.Input.Min, it.Input.Max)
+			return SettingsAction{}
+		}
+		d.typing = false
+		d.selecting = false
+		return SettingsAction{Toggle: true, Enum: true, Key: it.Key, StringValue: strconv.Itoa(n)}
+	}
+	return SettingsAction{}
+}
+
 func (d *SettingsDialog) selectCurrentOption() SettingsAction {
 	flat, ok := d.currentIndex()
 	if !ok {
@@ -411,6 +473,12 @@ func (d *SettingsDialog) selectCurrentOption() SettingsAction {
 		return SettingsAction{Close: true}
 	}
 	it := d.items[flat]
+	if it.Input != nil && d.optionCursor == len(it.Options) {
+		d.typing = true
+		d.typed = ""
+		d.typeProblem = ""
+		return SettingsAction{}
+	}
 	if len(it.Options) == 0 {
 		d.selecting = false
 		return SettingsAction{}
@@ -427,6 +495,9 @@ func (d *SettingsDialog) selectCurrentOption() SettingsAction {
 func (d *SettingsDialog) Render(th tui.Theme, width int) []string {
 	if !d.Active() {
 		return nil
+	}
+	if d.typing {
+		return d.renderTyping(th, width)
 	}
 	if d.selecting {
 		return d.renderOptions(th, width)
@@ -633,6 +704,19 @@ func (d *SettingsDialog) renderOptions(th tui.Theme, width int) []string {
 			cursorEnd = len(body)
 		}
 	}
+	if it.Input != nil {
+		idx := len(it.Options)
+		if idx == d.optionCursor {
+			cursorLine = len(body)
+		}
+		plain := truncate("    "+customRowLabel(it.Input), width)
+		if idx == d.optionCursor {
+			body = append(body, th.PadHighlight(plain, width))
+			cursorEnd = len(body)
+		} else {
+			body = append(body, plain)
+		}
+	}
 
 	// The option list gets the same window the item list has. It had none, and
 	// the theme picker already lists more options than a short terminal shows.
@@ -652,6 +736,32 @@ func (d *SettingsDialog) renderOptions(th tui.Theme, width int) []string {
 	d.optVP.Reveal(cursorLine)
 
 	lines = append(lines, d.optVP.Rows(th, body)...)
+	lines = append(lines, FrameRule(th, width))
+	return lines
+}
+
+// customRowLabel names the "custom…" row with its bounds.
+func customRowLabel(in *SettingsInput) string {
+	if in.Unit != "" {
+		return i18n.T("custom… (%d to %d %s)", in.Min, in.Max, in.Unit)
+	}
+	return i18n.T("custom… (%d to %d)", in.Min, in.Max)
+}
+
+// renderTyping is the one-line entry behind "custom…".
+func (d *SettingsDialog) renderTyping(th tui.Theme, width int) []string {
+	it, ok := d.currentItem()
+	if !ok || it.Input == nil {
+		d.typing = false
+		return d.Render(th, width)
+	}
+	lines := []string{FrameHeader(th, i18n.T("settings: %s", it.Label), width)}
+	lines = append(lines, th.FG256(th.Muted, truncate(customRowLabel(it.Input), width)))
+	lines = append(lines, th.FG256(th.Muted, i18n.T("type a number, enter to set, esc to go back:")))
+	lines = append(lines, truncate("  > "+d.typed+"▏", width))
+	if d.typeProblem != "" {
+		lines = append(lines, th.FG256(th.Error, truncate("  "+d.typeProblem, width)))
+	}
 	lines = append(lines, FrameRule(th, width))
 	return lines
 }

@@ -362,6 +362,9 @@ configuration, and a project configuration cannot set them:
 ```
 
 A value must be from 64 to 131072. A value outside that range reads as unset.
+The settings pane lists a few suggested values for each tool, and also takes a
+typed value in that range: a number field beside the list in the web pane, and
+a **custom…** row at the end of the list in the TUI.
 
 **Suggest your line** (`suggest_user`) is the room for a Suggest draft of your
 own line. Unset, it uses **Suggest a reply**, which still caps the drafts for

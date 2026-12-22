@@ -90,6 +90,16 @@ var swarmStallOptions = []ctrlproto.SettingOption{
 	{Value: "0", Label: i18n.M("off: wait for every sub-agent")},
 }
 
+// maxSwarmMinutes bounds a typed sub-agent timer: one week. The presets stay
+// well inside it (TKT-01MABQ3RD46KPH282C2BATQYXP).
+const maxSwarmMinutes = 10080
+
+// swarmMinutesInput is the typed field beside the timer presets. 0 is the
+// "off" preset, so a typed value starts at 1.
+func swarmMinutesInput() *ctrlproto.SettingInput {
+	return &ctrlproto.SettingInput{Min: 1, Max: maxSwarmMinutes, Unit: i18n.T("minutes")}
+}
+
 var swarmIdleReapOptions = []ctrlproto.SettingOption{
 	{Value: "0", Label: i18n.M("off (default): a sub-agent waits until a person stops it")},
 	{Value: "30", Label: i18n.M("30 minutes")},
@@ -464,6 +474,7 @@ func (s *wsSession) settingsView() ctrlproto.SettingsView {
 			Options:     localizeOptions(optionsWithCurrent(swarmStallOptions, swarmStallValue(cfg))),
 			Description: i18n.T("When every open sub-agent of a batch has sent no event for this long, report the batch anyway: the finished sub-agents, and each silent one with the tool it is in. The report never stops a sub-agent."),
 			Note:        i18n.T("applies live to every session"),
+			Input:       swarmMinutesInput(),
 		},
 		{
 			Key: "swarm_idle_reap_minutes", Group: "agents", Label: i18n.T("Stop idle sub-agents"), Type: "enum",
@@ -471,6 +482,7 @@ func (s *wsSession) settingsView() ctrlproto.SettingsView {
 			Options:     localizeOptions(optionsWithCurrent(swarmIdleReapOptions, swarmIdleReapValue(cfg))),
 			Description: i18n.T("Stop a sub-agent whose task ended this long ago and that has taken no turn since. The stop is graceful and keeps the record, so you can resume the agent. A sub-agent in the middle of a task is never stopped."),
 			Note:        i18n.T("applies live to every session"),
+			Input:       swarmMinutesInput(),
 		},
 		{
 			Key: "core_pack_offer", Group: "interface", Label: i18n.T("Offer the core tool pack"), Type: "bool",
@@ -896,8 +908,8 @@ func (s *wsSession) settingsAction(action string, args map[string]string) error 
 	case "swarm_stall_minutes":
 		// Live: the stall check reads config.SwarmStallDeadline on each tick.
 		mins, err := strconv.Atoi(val)
-		if err != nil || mins < 0 {
-			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("swarm_stall_minutes must be a whole number of minutes, 0 or more"))
+		if err != nil || mins < 0 || mins > maxSwarmMinutes {
+			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("swarm_stall_minutes must be a whole number of minutes, from 0 to %d", maxSwarmMinutes))
 		}
 		if err := config.MutateConfig(func(c *config.Config) { c.SwarmStallMinutes = &mins }); err != nil {
 			return ctrlproto.Errorf(ctrlproto.CodeInternal, "save config: %v", err)
@@ -905,8 +917,8 @@ func (s *wsSession) settingsAction(action string, args map[string]string) error 
 	case "swarm_idle_reap_minutes":
 		// Live: the task poller reads config.SwarmIdleReapAfter each minute.
 		mins, err := strconv.Atoi(val)
-		if err != nil || mins < 0 {
-			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("swarm_idle_reap_minutes must be a whole number of minutes, 0 or more"))
+		if err != nil || mins < 0 || mins > maxSwarmMinutes {
+			return ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("swarm_idle_reap_minutes must be a whole number of minutes, from 0 to %d", maxSwarmMinutes))
 		}
 		if err := config.MutateConfig(func(c *config.Config) { c.SwarmIdleReapMinutes = &mins }); err != nil {
 			return ctrlproto.Errorf(ctrlproto.CodeInternal, "save config: %v", err)

@@ -1324,6 +1324,18 @@ type SettingItem struct {
 	Description string          `json:"description,omitempty"`
 	Note        string          `json:"note,omitempty"`  // e.g. "per-session, not saved"
 	Group       string          `json:"group,omitempty"` // a SettingGroup.ID
+	// Input, on an enum, lets a client take a typed whole number beside the
+	// options, which are then suggestions. A client that does not know it shows
+	// the options alone. The setter validates every value either way.
+	Input *SettingInput `json:"input,omitempty"`
+}
+
+// SettingInput bounds the typed value of an enum SettingItem. Min and Max are
+// inclusive. Unit names what the number counts, for display.
+type SettingInput struct {
+	Min  int    `json:"min"`
+	Max  int    `json:"max"`
+	Unit string `json:"unit,omitempty"`
 }
 
 // SettingOption is one choice of an enum SettingItem.

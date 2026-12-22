@@ -79,6 +79,7 @@ func stageCapSettingItems() []ctrlproto.SettingItem {
 			Options:     optionsWithCurrent(stageCapOptions(it.tool), value),
 			Description: i18n.T(it.desc),
 			Note:        i18n.T("user config only — applies to the next request"),
+			Input:       &ctrlproto.SettingInput{Min: config.MinStageOutputCap, Max: config.MaxStageOutputCap, Unit: i18n.T("tokens")},
 		})
 	}
 	return out

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/preact'
+import { cleanup, fireEvent, render } from '@testing-library/preact'
 
 import { SettingsBody, settingSections } from './app'
 import type { SettingItem, SettingsView } from './platform/ctrlproto/types'
@@ -185,5 +185,67 @@ describe('SettingsBody', () => {
     const toggles = container.querySelectorAll<HTMLButtonElement>('.set-toggle')
     toggles[toggles.length - 1].click()
     expect(onAction).toHaveBeenCalledWith('settings', 'set', { key: 'lazy_tools', value: 'true' })
+  })
+})
+
+// A numeric enum keeps its suggestions and gains a typed field bounded by the
+// item's input (TKT-01MABQ3RD46KPH282C2BATQYXP).
+describe('SettingsBody — a typed value beside the suggestions', () => {
+  const cap: SettingItem = {
+    key: 'stage_cap.suggest',
+    label: 'Suggest a reply: length',
+    type: 'enum',
+    value: '0',
+    options: [
+      { value: '0', label: '1200 (default)' },
+      { value: '4800', label: '4800' },
+    ],
+    input: { min: 64, max: 131072, unit: 'tokens' },
+  }
+  const mount = (items: SettingItem[]) => {
+    const onAction = vi.fn()
+    render(<SettingsBody v={{ items }} onAction={onAction} />)
+    return onAction
+  }
+  const box = () => document.querySelector('.set-number-input') as HTMLInputElement
+  const type = (v: string) => {
+    fireEvent.input(box(), { target: { value: v } })
+    fireEvent.blur(box())
+  }
+
+  it('keeps the suggestions and bounds the field', () => {
+    mount([cap])
+    expect(document.querySelectorAll('select.set-input option').length).toBe(2)
+    expect(box().title).toContain('64')
+    expect(box().title).toContain('131072')
+    expect(document.querySelector('.set-unit')?.textContent).toBe('tokens')
+  })
+
+  it('sends a typed value inside the bounds', () => {
+    const onAction = mount([cap])
+    type('65536')
+    expect(onAction).toHaveBeenCalledWith('settings', 'set', { key: 'stage_cap.suggest', value: '65536' })
+    expect(box().value).toBe('')
+  })
+
+  it('refuses a value outside the bounds or not whole, and sends nothing', () => {
+    const onAction = mount([cap])
+    for (const bad of ['10', '131073', '600.5', '1e', 'abc']) {
+      type(bad)
+      expect(document.querySelector('.set-problem')?.textContent).toContain('64')
+    }
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing for an empty field or the current value', () => {
+    const onAction = mount([{ ...cap, value: '4800' }])
+    type('')
+    type('4800')
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
+  it('draws no field for an enum without bounds', () => {
+    mount([{ ...cap, input: undefined }])
+    expect(box()).toBeNull()
   })
 })

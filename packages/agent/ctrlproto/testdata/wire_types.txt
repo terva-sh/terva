@@ -1176,6 +1176,10 @@ SettingGroup
 	id	string
 	label	string
 	description	string	omitempty
+SettingInput
+	min	int
+	max	int
+	unit	string	omitempty
 SettingItem
 	key	string
 	label	string
@@ -1185,6 +1189,7 @@ SettingItem
 	description	string	omitempty
 	note	string	omitempty
 	group	string	omitempty
+	input	*SettingInput	omitempty
 SettingOption
 	value	string
 	label	string

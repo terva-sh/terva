@@ -1981,6 +1981,12 @@ export interface SettingGroup {
   description?: string
 }
 
+export interface SettingInput {
+  min: number
+  max: number
+  unit?: string
+}
+
 export interface SettingItem {
   key: string
   label: string
@@ -1990,6 +1996,7 @@ export interface SettingItem {
   description?: string
   note?: string
   group?: string
+  input?: SettingInput
 }
 
 export interface SettingOption {

@@ -117,6 +117,9 @@ func wireToSettingsItem(it ctrlproto.SettingItem) dialogs.SettingsItem {
 		Group: it.Group,
 	}
 	if it.Type == "enum" {
+		if it.Input != nil {
+			si.Input = &dialogs.SettingsInput{Min: it.Input.Min, Max: it.Input.Max, Unit: it.Input.Unit}
+		}
 		si.Options = make([]dialogs.SettingsOption, len(it.Options))
 		for idx, o := range it.Options {
 			si.Options[idx] = dialogs.SettingsOption{Value: o.Value, Label: o.Label}

@@ -271,8 +271,15 @@ body {
    Wider panes (a future tablet column) keep label + control on one line. */
 @container pane (max-width: 480px) {
   .set-head { flex-wrap: wrap; }
-  .set-input, .set-value { max-width: 100%; }
+  .set-input, .set-value, .set-controls { max-width: 100%; }
 }
+/* A numeric enum: its suggestions, then a typed field bounded by item.input. */
+.set-controls { flex: none; max-width: 55%; display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.set-controls > .set-input { max-width: 100%; }
+.set-number { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.set-number-input { width: 7.5em; }
+.set-unit { font-size: var(--fs-note); color: var(--muted); }
+.set-problem { flex-basis: 100%; font-size: var(--fs-note); color: var(--danger); text-align: right; }
 .set-desc { font-size: var(--fs-detail); color: var(--muted); }
 .set-note { font-size: var(--fs-note); color: var(--muted); font-style: italic; }
 .restart-row { border-top: 1px solid var(--line); margin-top: 2px; padding-top: 12px; }

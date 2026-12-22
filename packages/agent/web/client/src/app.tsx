@@ -6102,11 +6102,14 @@ export function SettingsBody({
               <div class="set-head">
                 <span class="set-label">{it.label}</span>
                 {it.type === 'enum' ? (
-                  <select class="set-input" value={it.value} onChange={(e) => set(it.key, (e.target as HTMLSelectElement).value)}>
-                    {(it.options ?? []).map((o) => (
-                      <option value={o.value}>{o.label}</option>
-                    ))}
-                  </select>
+                  <span class="set-controls">
+                    <select class="set-input" value={it.value} onChange={(e) => set(it.key, (e.target as HTMLSelectElement).value)}>
+                      {(it.options ?? []).map((o) => (
+                        <option value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                    {it.input && <SettingNumber item={it} onSet={(value) => set(it.key, value)} />}
+                  </span>
                 ) : (
                   <button
                     class={`set-toggle${it.value === 'true' ? ' on' : ''}`}
@@ -6136,6 +6139,60 @@ export function SettingsBody({
         </div>
       )}
     </div>
+  )
+}
+
+// SettingNumber is the typed field beside a numeric setting's suggestions
+// (TKT-01MABQ3RD46KPH282C2BATQYXP). It holds only what you type: a blur or
+// Enter sends a whole number inside the item's bounds, and anything else shows
+// why and sends nothing. The daemon validates again, and the new value comes
+// back through the dropdown, which lists a value no suggestion names.
+export function SettingNumber({ item, onSet }: { item: SettingItem; onSet: (value: string) => void }) {
+  const input = item.input!
+  const [draft, setDraft] = useState('')
+  const [problem, setProblem] = useState('')
+  const commit = () => {
+    const raw = draft.trim()
+    if (raw === '') {
+      setProblem('')
+      return
+    }
+    const n = Number(raw)
+    if (!Number.isInteger(n) || n < input.min || n > input.max) {
+      setProblem(t('Enter a whole number from %d to %d.', input.min, input.max))
+      return
+    }
+    setProblem('')
+    setDraft('')
+    if (String(n) !== item.value) onSet(String(n))
+  }
+  return (
+    <span class="set-number">
+      {/* 🔑 A text box, not type="number": a number box reports "" for text
+          it cannot parse, which would read as an empty field and refuse
+          nothing. This one hands every keystroke to commit's own check. */}
+      <input
+        class="set-input set-number-input"
+        type="text"
+        inputMode="numeric"
+        value={draft}
+        placeholder={t('custom')}
+        aria-label={t('%s: a custom value', item.label)}
+        aria-invalid={problem !== ''}
+        title={t('A whole number from %d to %d', input.min, input.max)}
+        onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        }}
+      />
+      {input.unit && <span class="set-unit">{input.unit}</span>}
+      {problem && (
+        <span class="set-problem" role="alert">
+          {problem}
+        </span>
+      )}
+    </span>
   )
 }
 

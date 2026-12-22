@@ -306,6 +306,8 @@ in the agent's state directory, next to its session file.
 
 Opens a dialog with every setting. `up`/`down` to navigate, `enter` or `space` to flip a checkbox or open an enum's option picker, `esc` to close. Persisted changes are written to `$TERVA_HOME/config.json`; no restart needed.
 
+A numeric setting lists suggested values and ends its option picker with a **custom…** row that names the allowed range. Pick it, type a whole number, and press `enter` to set it, or `esc` to go back to the list. A number outside the range is refused with the range shown. The web Settings pane shows the same range as a number field beside the suggestions. The Stage lengths take 64 to 131072 tokens. The sub-agent stall report and the idle reaper take 1 to 10080 minutes (one week), and their **off** stays a suggestion in the list.
+
 Most of the dialog is a **generic rendering of the daemon's settings surface**, the same single source the web panel's Settings pane renders (`packages/agent/workspace/workspace_settings.go`), so a setting added there shows up in both without a TUI change. Each row carries its own hint about when it bites: *applies live*, *applies to new sessions* (the tool set and system prompt are baked at session construction), or *per-session, not saved*.
 
 From the daemon surface:
