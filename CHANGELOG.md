@@ -11,6 +11,22 @@ its changes are listed here and nowhere else.
 Versions before v0.104.0 predate this release flow and are not
 itemised; v0.104.0 is the first curated release.
 
+## [v0.144.3](https://github.com/terva-sh/terva/releases/tag/v0.144.3) — 2026-12-20
+
+### Features
+
+- doctor: report how much disk terva state uses
+- models: refresh a provider's model list while terva runs
+- stage: configurable output caps for the writing tools, as a default and per card
+- stage: switch chats and pick who you are without leaving the scene
+- swarm: sub-agent event logs stay cheap to start from
+
+### Fixes
+
+- core: send at most four tool_progress events a second per tool call
+- deps: update klauspost/compress to v1.20.2
+- provider: one output cap for an unknown model, and no stale cap after a swap
+
 ## [v0.144.2](https://github.com/terva-sh/terva/releases/tag/v0.144.2) — 2026-12-09
 
 ### Fixes
