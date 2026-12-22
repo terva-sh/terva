@@ -150,6 +150,25 @@ export function CardSheet(props: {
       .catch((e: unknown) => setError(errText(e)))
   }
 
+  // Pin or clear the model Suggest drafts with in this card's chats
+  // (TKT-01MABSBZRGWG3HP3P05KF0FMGJ). The picker's default row clears it.
+  const setCardSuggestModel = (provider: string, model: string) => {
+    setError('')
+    client
+      .send('cardmodel.set_suggest_model', { card: card.id, provider, model })
+      .then(() => client.send<DefaultForResult>('models.default_for', { card: card.id }).then(setCardDefault))
+      .catch((e: unknown) => setError(errText(e)))
+  }
+  // What clearing the card's pin falls back to: the Stage-wide pin, asked
+  // for without a card, since a card's own pin hides it in the card's answer.
+  const [stageSuggest, setStageSuggest] = useState<{ provider: string; model: string } | null>(null)
+  useEffect(() => {
+    client
+      .send<DefaultForResult>('models.default_for', {})
+      .then((r) => setStageSuggest(r.suggest_source === 'stage' && r.suggest_model ? { provider: r.suggest_provider ?? '', model: r.suggest_model } : null))
+      .catch(() => setStageSuggest(null))
+  }, [card.id])
+
   // Set or clear this card's default model. Empty strings clear it (fall back to
   // the workspace default); the picker's Default row fires exactly that. Refetch
   // so the picker reflects what the daemon now resolves.
@@ -264,6 +283,24 @@ export function CardSheet(props: {
               currentProvider={cardDefault?.source === 'card' ? cardDefault.provider : undefined}
               currentModel={cardDefault?.source === 'card' ? cardDefault.model : undefined}
               defaultLabel={t('Workspace default')}
+            />
+          </div>
+        )}
+        {cardModelSupported && (
+          <div class="stage-cardsheet__defmodel">
+            <span class="stage-cardsheet__defmodel-label">
+              {t('Suggest model')}
+              <Hint text={t("The model Suggest drafts with in this card's chats: your line, a character's line, and a narrator beat. Unset uses the Stage-wide Suggest pin, then the session model. The Suggest sheet can still pick another for one draft.")} />
+            </span>
+            <ModelPick
+              client={client}
+              sessionId=""
+              onSelect={setCardSuggestModel}
+              currentProvider={cardDefault?.suggest_source === 'card' ? cardDefault.suggest_provider : undefined}
+              currentModel={cardDefault?.suggest_source === 'card' ? cardDefault.suggest_model : undefined}
+              defaultLabel={stageSuggest ? t('Stage-wide Suggest pin') : t('Session model')}
+              defaultProvider={stageSuggest?.provider}
+              defaultModel={stageSuggest?.model}
             />
           </div>
         )}

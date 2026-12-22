@@ -77,6 +77,8 @@ func TestEveryStringConfigFieldIsClassified(t *testing.T) {
 		"endpoints.*.authStyle":               "which header carries the key (x-api-key or bearer) — the NAME of a header, never its value",
 		"advisor.model":                       "a model id",
 		"advisor.provider":                    "a provider id",
+		"stage_suggest_model.model":           "a model id",
+		"stage_suggest_model.provider":        "a provider id",
 		"advisor.reasoning":                   "an effort word",
 		"escalation.model":                    "a model id",
 		"escalation.provider":                 "a provider id",

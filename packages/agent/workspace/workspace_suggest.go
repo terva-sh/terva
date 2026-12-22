@@ -47,8 +47,9 @@ func (w *Workspace) SuggestReply(ctx context.Context, sess string, p ctrlproto.S
 		// before /login). Nothing to draft against.
 		return ctrlproto.SuggestResult{}, ctrlproto.Errorf(ctrlproto.CodeBadRequest, "%s", i18n.T("not logged in"))
 	}
-	// Default to the session's live client + model; a per-generation override
-	// (Phase 7) resolves a fresh client for the chosen model instead.
+	// Default to the session's live client + model. A per-generation override
+	// (Phase 7) resolves a fresh client for the chosen model instead, and
+	// without one a pinned Suggest model does (workspace_suggestmodel.go).
 	_, model := s.currentModel()
 	if strings.TrimSpace(p.Model) != "" {
 		oc, om, err := w.overrideClient(s.argsSnapshot(), p.Provider, p.Model)
@@ -56,6 +57,8 @@ func (w *Workspace) SuggestReply(ctx context.Context, sess string, p ctrlproto.S
 			return ctrlproto.SuggestResult{}, err
 		}
 		cl, model = oc, om
+	} else if pc, pm, ok := w.suggestClient(s); ok {
+		cl, model = pc, pm
 	}
 
 	// The character card, if this session has one — richer voice/context than the

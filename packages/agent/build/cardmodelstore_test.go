@@ -124,7 +124,7 @@ func TestCardModelStoreSettersDoNotLoseEachOther(t *testing.T) {
 	const id = "alice-abc123"
 	for i := 1; i <= 50; i++ {
 		var wg sync.WaitGroup
-		wg.Add(3)
+		wg.Add(4)
 		go func() {
 			defer wg.Done()
 			if err := NewCardModelStore().Set(id, "openai", "gpt-x"); err != nil {
@@ -143,9 +143,15 @@ func TestCardModelStoreSettersDoNotLoseEachOther(t *testing.T) {
 				t.Error(err)
 			}
 		}()
+		go func() {
+			defer wg.Done()
+			if err := NewCardModelStore().SetSuggestModel(id, "zai", "glm-x"); err != nil {
+				t.Error(err)
+			}
+		}()
 		wg.Wait()
 		got, _, err := NewCardModelStore().Get(id)
-		if err != nil || got.Model != "gpt-x" || got.MaxTokens != 600 || got.UserPersona != "kira" {
+		if err != nil || got.Model != "gpt-x" || got.MaxTokens != 600 || got.UserPersona != "kira" || got.SuggestModel != "glm-x" {
 			t.Fatalf("round %d lost a field: %+v err=%v", i, got, err)
 		}
 		if err := NewCardModelStore().Delete(id); err != nil {

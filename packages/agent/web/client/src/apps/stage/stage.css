@@ -4045,6 +4045,30 @@ button:disabled {
 .stage-doctor__steerbox {
   margin-top: 0.2rem;
 }
+/* Pin the sheet's pick, or clear a pin (TKT-01MABSBZRGWG3HP3P05KF0FMGJ). */
+.stage-suggest__pin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+}
+.stage-suggest__pin:empty {
+  display: none;
+}
+.stage-suggest__pinbtn {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--stage-line);
+  background: var(--stage-surface-2);
+  color: var(--stage-fg);
+  cursor: pointer;
+}
+.stage-suggest__pinbtn:hover {
+  border-color: var(--stage-accent);
+  color: var(--stage-accent);
+}
 .stage-suggest__model .stage-modelpick,
 .stage-doctor__model .stage-modelpick {
   margin-top: 0;

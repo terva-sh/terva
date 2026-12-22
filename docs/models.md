@@ -376,6 +376,15 @@ that character speaks: a voiced line for the card, and Suggest when it drafts
 that card's line. It wins over the Stage default. Clear the field to inherit
 again.
 
+Suggest drafts with the session model unless you pin another. In the Suggest
+sheet, pick a model and press **Pin for this card** or **Pin for every chat**;
+the card sheet's **Suggest model** sets the card's pin too. A draft uses, in
+order: the model the sheet picked for that draft, the card's pin, the
+Stage-wide pin (`stage_suggest_model` in the user configuration), then the
+session model. A pin whose model has no usable credential falls through to the
+next. The pin covers every Suggest draft: your line, a character's line, and a
+narrator beat.
+
 A reply that stops at its cap says so. Suggest marks the draft as cut off, a
 voiced line raises a notice, and the doctors, Next scene and Realize refuse
 with the cap named.

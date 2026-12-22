@@ -44,11 +44,17 @@ type CardModel struct {
 	// UserPersona is the ref of the saved user persona a new chat with this
 	// card opens as. Empty means the global default applies.
 	UserPersona string `json:"user_persona,omitempty"`
+	// SuggestProvider and SuggestModel pin the model Suggest drafts with in
+	// this card's chats. Empty means the Stage-wide pin, then the session
+	// model, applies.
+	SuggestProvider string `json:"suggest_provider,omitempty"`
+	SuggestModel    string `json:"suggest_model,omitempty"`
 }
 
 // empty reports whether doc carries nothing worth a file.
 func (doc CardModel) empty() bool {
-	return doc.Provider == "" && doc.Model == "" && doc.MaxTokens <= 0 && doc.UserPersona == ""
+	return doc.Provider == "" && doc.Model == "" && doc.MaxTokens <= 0 && doc.UserPersona == "" &&
+		doc.SuggestProvider == "" && doc.SuggestModel == ""
 }
 
 // ErrInvalidCardID marks a card id the store refuses: empty, or one that would
@@ -149,6 +155,19 @@ func (s *CardModelStore) SetUserPersona(cardID, ref string) error {
 		doc = CardModel{} // as in Set
 	}
 	doc.UserPersona = ref
+	return s.write(cardID, doc)
+}
+
+// SetSuggestModel writes the model Suggest drafts with in the card's chats, or
+// clears it when both fields are empty. The other fields are kept.
+func (s *CardModelStore) SetSuggestModel(cardID, provider, model string) error {
+	cardModelMu.Lock()
+	defer cardModelMu.Unlock()
+	doc, _, err := s.Get(cardID)
+	if err != nil {
+		doc = CardModel{} // as in Set
+	}
+	doc.SuggestProvider, doc.SuggestModel = provider, model
 	return s.write(cardID, doc)
 }
 

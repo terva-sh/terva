@@ -712,6 +712,14 @@ func (r *recorder) CardUserPersonaSet(_ context.Context, p CardUserPersonaSetPar
 	r.note("CardUserPersonaSet", "", p)
 	return nil
 }
+func (r *recorder) CardSuggestModelSet(_ context.Context, p CardSuggestModelSetParams) error {
+	r.note("CardSuggestModelSet", "", p)
+	return nil
+}
+func (r *recorder) SuggestDefaultSet(_ context.Context, p SuggestDefaultSetParams) error {
+	r.note("SuggestDefaultSet", "", p)
+	return nil
+}
 func (r *recorder) CardModelSet(_ context.Context, p CardModelSetParams) error {
 	r.note("CardModelSet", "", p)
 	return nil
@@ -852,6 +860,8 @@ func dispatchCases() []dispatchCase {
 		{MethodCardModelSet, CardModelSetParams{Card: "card-cm", Provider: "openai", Model: "gpt-5.6"}, "CardModelSet", CardModelSetParams{Card: "card-cm", Provider: "openai", Model: "gpt-5.6"}},
 		{MethodCardMaxTokensSet, CardMaxTokensSetParams{Card: "card-cm", MaxTokens: 600}, "CardMaxTokensSet", CardMaxTokensSetParams{Card: "card-cm", MaxTokens: 600}},
 		{MethodCardUserPersonaSet, CardUserPersonaSetParams{Card: "card-cm", Ref: "kira"}, "CardUserPersonaSet", CardUserPersonaSetParams{Card: "card-cm", Ref: "kira"}},
+		{MethodCardSuggestModelSet, CardSuggestModelSetParams{Card: "card-cm", Provider: "p", Model: "m"}, "CardSuggestModelSet", CardSuggestModelSetParams{Card: "card-cm", Provider: "p", Model: "m"}},
+		{MethodSuggestDefaultSet, SuggestDefaultSetParams{Provider: "p", Model: "m"}, "SuggestDefaultSet", SuggestDefaultSetParams{Provider: "p", Model: "m"}},
 		{MethodSessionGroupDelete, SessionGroupDeleteParams{ID: "sg-del"}, "SessionGroupDelete", SessionGroupDeleteParams{ID: "sg-del"}},
 
 		// --- directed authorship: the if-chain's trailing arm was PostLine ---

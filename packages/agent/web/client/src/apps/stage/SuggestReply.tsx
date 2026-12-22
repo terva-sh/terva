@@ -1,7 +1,7 @@
 import { errText } from '../../platform/ctrlproto/errors'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ClientLike } from '../../platform/ctrlproto/client'
-import type { SuggestTurn, SuggestResult } from '../../platform/ctrlproto/types'
+import type { DefaultForResult, SuggestTurn, SuggestResult } from '../../platform/ctrlproto/types'
 import { t } from '../../i18n'
 import { Markdown } from '../../ui/Markdown'
 import { useAutoGrow } from './autogrow'
@@ -42,6 +42,8 @@ export function SuggestReply(props: {
   // that it inherits.
   defaultProvider?: string
   defaultModel?: string
+  // The chat's card, whose pinned Suggest model wins over the Stage-wide pin.
+  card?: string
   // The scene line this is drafting against, quoted inside the sheet. The sheet
   // covers the transcript and dims what is left of it, so without this the
   // message you are answering is the one thing you cannot see while answering.
@@ -80,6 +82,33 @@ export function SuggestReply(props: {
   // A per-generation model override (Phase 7): empty = the session's own model.
   const [ovProvider, setOvProvider] = useState('')
   const [ovModel, setOvModel] = useState('')
+  // The pinned Suggest model (TKT-01MABSBZRGWG3HP3P05KF0FMGJ): what a draft
+  // uses when this sheet picks none. Empty model means the session model.
+  const [pin, setPin] = useState<{ provider: string; model: string; source: string }>({ provider: '', model: '', source: '' })
+  const loadPin = () =>
+    client
+      .send<DefaultForResult>('models.default_for', props.card ? { card: props.card } : {})
+      .then((r) => setPin({ provider: r.suggest_provider ?? '', model: r.suggest_model ?? '', source: r.suggest_source ?? '' }))
+      .catch(() => {})
+  useEffect(() => {
+    void loadPin()
+  }, [props.card])
+  // Pin the model this sheet picked, or clear a pin with empty strings. The
+  // sheet's pick then has nothing left to override, so it resets.
+  const savePin = (scope: 'card' | 'stage', provider: string, model: string) => {
+    setError('')
+    const sent =
+      scope === 'card'
+        ? client.send('cardmodel.set_suggest_model', { card: props.card ?? '', provider, model })
+        : client.send('models.set_suggest_default', { provider, model })
+    sent
+      .then(() => loadPin())
+      .then(() => {
+        setOvProvider('')
+        setOvModel('')
+      })
+      .catch((e: unknown) => setError(errText(e)))
+  }
   // Directed authorship (Phase 6): whose line to draft, and — for a Character —
   // who they are (a walk-on need not be in the cast).
   const [target, setTarget] = useState<Target>('user')
@@ -366,10 +395,40 @@ export function SuggestReply(props: {
                 setOvProvider(p)
                 setOvModel(m)
               }}
-              defaultLabel={t('Session model')}
-              defaultProvider={props.defaultProvider}
-              defaultModel={props.defaultModel}
+              defaultLabel={
+                pin.source === 'card'
+                  ? t('Pinned for this card')
+                  : pin.source === 'stage'
+                    ? t('Pinned for Suggest')
+                    : t('Session model')
+              }
+              defaultProvider={pin.model ? pin.provider : props.defaultProvider}
+              defaultModel={pin.model ? pin.model : props.defaultModel}
             />
+            <div class="stage-suggest__pin">
+              {ovModel ? (
+                <>
+                  {props.card && (
+                    <button class="stage-suggest__pinbtn" onClick={() => savePin('card', ovProvider, ovModel)}>
+                      {t('📌 Pin for this card')}
+                    </button>
+                  )}
+                  <button class="stage-suggest__pinbtn" onClick={() => savePin('stage', ovProvider, ovModel)}>
+                    {t('📌 Pin for every chat')}
+                  </button>
+                </>
+              ) : (
+                pin.model && (
+                  <button
+                    class="stage-suggest__pinbtn"
+                    title={pin.source === 'card' ? t('Drafts in this card’s chats go back to the Stage pin or the session model') : t('Drafts go back to the session model')}
+                    onClick={() => savePin(pin.source === 'card' ? 'card' : 'stage', '', '')}
+                  >
+                    {pin.source === 'card' ? t('Unpin for this card') : t('Unpin for every chat')}
+                  </button>
+                )
+              )}
+            </div>
           </div>
         )}
 

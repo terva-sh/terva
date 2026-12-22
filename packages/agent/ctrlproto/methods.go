@@ -421,6 +421,11 @@ const (
 	// cardmodel.set_user_persona names the saved user persona a new chat with
 	// the card opens as.
 	MethodCardUserPersonaSet Method = "cardmodel.set_user_persona" // params CardUserPersonaSetParams
+	// cardmodel.set_suggest_model pins the model Suggest drafts with in one
+	// card's chats.
+	MethodCardSuggestModelSet Method = "cardmodel.set_suggest_model" // params CardSuggestModelSetParams
+	// models.set_suggest_default pins the Stage-wide Suggest model.
+	MethodSuggestDefaultSet Method = "models.set_suggest_default" // params SuggestDefaultSetParams
 
 	// Directed authorship (optional; served only by a DirectController). Posts an
 	// approved character/narrator line INTO the transcript — the commit half of
@@ -529,6 +534,7 @@ func (m Method) Group() Group {
 		MethodCardGroupsList, MethodCardGroupSave, MethodCardGroupDelete, MethodCardGroupSetMembers,
 		MethodSessionGroupsList, MethodSessionGroupSave, MethodSessionGroupDelete, MethodSessionGroupSetMembers,
 		MethodModelDefaultFor, MethodCardModelSet, MethodCardMaxTokensSet, MethodCardUserPersonaSet,
+		MethodCardSuggestModelSet, MethodSuggestDefaultSet,
 		MethodUserPersonasList, MethodUserPersonaSave, MethodUserPersonaDelete, MethodUserPersonaSetDefault, MethodUserLineLengthSet:
 		return GroupControl
 	case MethodReplayControl, MethodReplayState:

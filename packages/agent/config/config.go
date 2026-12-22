@@ -305,6 +305,11 @@ type Config struct {
 	// StageOutputCap, which turns an unset or out-of-range value into 0.
 	StageOutputCaps *StageOutputCaps `json:"stage_output_caps,omitempty"`
 
+	// StageSuggestModel pins the model Stage's Suggest drafts with, in every
+	// chat whose card pins none. User layer only, like StageOutputCaps: a
+	// cloned repository must not choose where drafts spend.
+	StageSuggestModel *ModelPin `json:"stage_suggest_model,omitempty"`
+
 	// Raati configures the deliberation primitive: the opt-in
 	// raati_convene agent tool and the level-2 seat bindings. User
 	// layer only, for the same reason as SwarmTiers.
@@ -1034,6 +1039,13 @@ type AdvisorConfig struct {
 	Reasoning string `json:"reasoning,omitempty"`
 	MaxUses   int    `json:"max_uses,omitempty"`
 	MaxTokens int    `json:"max_tokens,omitempty"`
+}
+
+// ModelPin names one model by provider and id. An empty Provider lets the
+// catalog resolve the id.
+type ModelPin struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
 }
 
 // StageOutputCaps is the user-layer block of Stage writing-tool caps. Each

@@ -13,9 +13,11 @@ const MODELS: ModelInfo[] = [
 // A client that answers the three fetches CardSheet fires on open, plus the
 // picker's models.list. `defaultFor` drives the card's resolved default (or an
 // Error to simulate an old daemon without the verb).
-function stub(defaultFor: DefaultForResult | Error) {
+// `noCard`, when given, answers a models.default_for that names no card: the
+// Stage-wide Suggest pin the card sheet reads separately.
+function stub(defaultFor: DefaultForResult | Error, noCard?: DefaultForResult) {
   return fakeClient({
-    respond: (method: Verb) => {
+    respond: (method: Verb, params: unknown) => {
       switch (method) {
         case 'cards.get':
           return { id: 'c1', name: 'Kobeni', raw: { data: {} } }
@@ -25,6 +27,7 @@ function stub(defaultFor: DefaultForResult | Error) {
           return { models: MODELS }
         case 'models.default_for':
           if (defaultFor instanceof Error) throw defaultFor
+          if (noCard && !(params as { card?: string }).card) return noCard
           return defaultFor
         case 'cardmodel.set':
           return {}
@@ -42,6 +45,29 @@ const card = { id: 'c1', name: 'Kobeni', greetings: 1 }
 afterEach(cleanup)
 
 const SELECT_TITLE = 'Pick a model for this run'
+
+// The second picker pins the model Suggest drafts with in this card's chats
+// (TKT-01MABSBZRGWG3HP3P05KF0FMGJ).
+describe('CardSheet Suggest model row', () => {
+  it('names the Stage pin it would fall back to while the card pins its own', async () => {
+    const stage = { provider: 'openai', model: 'gpt-5.5', source: 'workspace' as const, suggest_provider: 'openai', suggest_model: 'gpt-5.5', suggest_source: 'stage' }
+    render(<CardSheet client={stub({ ...stage, suggest_provider: 'zai', suggest_model: 'glm-5.2', suggest_source: 'card' }, stage)} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
+    fireEvent.click(await waitFor(() => screen.getAllByTitle(SELECT_TITLE)[1]))
+    await waitFor(() => expect(screen.getAllByText('Stage-wide Suggest pin').length).toBeGreaterThan(0))
+    expect(screen.queryByText('Session model')).toBeNull()
+  })
+
+  it('names the Stage pin it inherits, and pins a model for the card', async () => {
+    const client = stub({ provider: 'openai', model: 'gpt-5.5', source: 'workspace', suggest_provider: 'openai', suggest_model: 'gpt-5.5', suggest_source: 'stage' })
+    render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
+    await waitFor(() => expect(screen.getByText('Stage-wide Suggest pin')).toBeTruthy())
+    fireEvent.click(screen.getAllByTitle(SELECT_TITLE)[1])
+    await waitFor(() => expect(screen.getByText('glm-5.2')).toBeTruthy())
+    fireEvent.click(screen.getByText('glm-5.2').closest('.stage-modelpick__row')!)
+    expect(client.last('cardmodel.set_suggest_model')?.params).toEqual({ card: 'c1', provider: 'zai', model: 'glm-5.2' })
+    expect(client.sent('cardmodel.set').length).toBe(0)
+  })
+})
 
 describe('CardSheet default model row', () => {
   it('shows the card’s own default as the active pick', async () => {
@@ -63,7 +89,7 @@ describe('CardSheet default model row', () => {
     const client = stub({ provider: 'openai', model: 'gpt-5.5', source: 'workspace' })
     render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
     await waitFor(() => expect(screen.getByText('Workspace default')).toBeTruthy())
-    fireEvent.click(screen.getByTitle(SELECT_TITLE)) // open the list
+    fireEvent.click(screen.getAllByTitle(SELECT_TITLE)[0]) // the default-model picker
     await waitFor(() => expect(screen.getByText('glm-5.2')).toBeTruthy())
     fireEvent.click(screen.getByText('glm-5.2').closest('.stage-modelpick__row')!)
     const cmd = client.last('cardmodel.set')
@@ -74,7 +100,7 @@ describe('CardSheet default model row', () => {
     const client = stub({ provider: 'openai', model: 'gpt-5.5', source: 'card' })
     render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
     await waitFor(() => expect(screen.getByText('gpt-5.5')).toBeTruthy())
-    fireEvent.click(screen.getByTitle(SELECT_TITLE)) // open the list
+    fireEvent.click(screen.getAllByTitle(SELECT_TITLE)[0]) // the default-model picker
     // The inherit row (defaultLabel) clears the pref — empty strings on the wire.
     await waitFor(() => expect(screen.getByText('Workspace default')).toBeTruthy())
     fireEvent.click(screen.getByText('Workspace default').closest('.stage-modelpick__row')!)
@@ -85,7 +111,7 @@ describe('CardSheet default model row', () => {
     const client = stub(new Error('unsupported'))
     render(<CardSheet client={client} card={card} busy={false} onClose={() => {}} onStart={() => {}} />)
     // Wait until the (failing) resolve has been attempted, then assert it left no row.
-    await waitFor(() => expect(client.sent('models.default_for').length).toBe(1))
+    await waitFor(() => expect(client.sent('models.default_for').some((c) => (c.params as { card?: string }).card === 'c1')).toBe(true))
     await waitFor(() => expect(screen.getByText('Kobeni')).toBeTruthy()) // sheet still rendered
     expect(screen.queryByText('Default model')).toBeNull()
   })

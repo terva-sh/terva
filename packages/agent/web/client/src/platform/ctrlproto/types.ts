@@ -70,6 +70,7 @@ export type Verb =
   | 'cardgroups.set_members'
   | 'cardmodel.set'
   | 'cardmodel.set_max_tokens'
+  | 'cardmodel.set_suggest_model'
   | 'cardmodel.set_user_persona'
   | 'cards.delete'
   | 'cards.doctor'
@@ -121,6 +122,7 @@ export type Verb =
   | 'models.reasoning'
   | 'models.refresh'
   | 'models.set_default'
+  | 'models.set_suggest_default'
   | 'models.switch'
   | 'models.tiers'
   | 'models.tiers.reset'
@@ -616,6 +618,12 @@ export interface CardRevisionView {
   raw: unknown
 }
 
+export interface CardSuggestModelSetParams {
+  card: string
+  provider?: string
+  model?: string
+}
+
 export interface CardSummary {
   id: string
   name: string
@@ -849,6 +857,9 @@ export interface DefaultForResult {
   max_tokens?: number
   max_tokens_source?: string
   user_persona?: string
+  suggest_provider?: string
+  suggest_model?: string
+  suggest_source?: string
 }
 
 export interface DirectTurnParams {
@@ -2112,6 +2123,11 @@ export interface StatusResult {
   details?: unknown
 }
 
+export interface SuggestDefaultSetParams {
+  provider?: string
+  model?: string
+}
+
 export interface SuggestParams {
   history?: SuggestTurn[]
   note?: string
@@ -3250,6 +3266,7 @@ export interface VerbParams {
   'cardgroups.set_members': CardGroupSetMembersParams
   'cardmodel.set': CardModelSetParams
   'cardmodel.set_max_tokens': CardMaxTokensSetParams
+  'cardmodel.set_suggest_model': CardSuggestModelSetParams
   'cardmodel.set_user_persona': CardUserPersonaSetParams
   'cards.delete': CardDeleteParams
   'cards.doctor': DoctorParams
@@ -3301,6 +3318,7 @@ export interface VerbParams {
   'models.reasoning': ReasoningSetParams
   'models.refresh': ModelsRefreshParams
   'models.set_default': SetDefaultParams
+  'models.set_suggest_default': SuggestDefaultSetParams
   'models.switch': ModelSwitchParams
   'models.tiers': ModelTiersParams
   'models.tiers.reset': ModelTiersResetParams
@@ -3450,6 +3468,7 @@ export interface VerbResults {
   'cardgroups.set_members': Group
   'cardmodel.set': void
   'cardmodel.set_max_tokens': void
+  'cardmodel.set_suggest_model': void
   'cardmodel.set_user_persona': void
   'cards.delete': void
   'cards.doctor': DoctorResult
@@ -3501,6 +3520,7 @@ export interface VerbResults {
   'models.reasoning': void
   'models.refresh': ModelsRefreshResult
   'models.set_default': void
+  'models.set_suggest_default': void
   'models.switch': void
   'models.tiers': ModelTiersView
   'models.tiers.reset': void

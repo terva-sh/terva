@@ -719,6 +719,7 @@ export function Chat(props: {
           roster={info?.cast ?? {}}
           defaultProvider={info?.provider}
           defaultModel={info?.model}
+          card={info?.card}
           onClose={() => setSuggestOpen(false)}
           onUse={(text) => setDraft(text)}
         />

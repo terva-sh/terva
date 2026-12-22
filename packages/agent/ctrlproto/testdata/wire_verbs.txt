@@ -18,6 +18,7 @@ cardgroups.save	params=CardGroupSaveParams	result=GroupView
 cardgroups.set_members	params=CardGroupSetMembersParams	result=GroupView
 cardmodel.set	params=CardModelSetParams	result=-
 cardmodel.set_max_tokens	params=CardMaxTokensSetParams	result=-
+cardmodel.set_suggest_model	params=CardSuggestModelSetParams	result=-
 cardmodel.set_user_persona	params=CardUserPersonaSetParams	result=-
 cards.delete	params=CardDeleteParams	result=-
 cards.doctor	params=DoctorParams	result=DoctorResult
@@ -69,6 +70,7 @@ models.params.set	params=ModelParamsSetParams	result=-
 models.reasoning	params=ReasoningSetParams	result=-
 models.refresh	params=ModelsRefreshParams	result=ModelsRefreshResult
 models.set_default	params=SetDefaultParams	result=-
+models.set_suggest_default	params=SuggestDefaultSetParams	result=-
 models.switch	params=ModelSwitchParams	result=-
 models.tiers	params=ModelTiersParams	result=ModelTiersView
 models.tiers.reset	params=ModelTiersResetParams	result=-

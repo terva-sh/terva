@@ -18,6 +18,7 @@ cardgroups.save	control
 cardgroups.set_members	control
 cardmodel.set	control
 cardmodel.set_max_tokens	control
+cardmodel.set_suggest_model	control
 cardmodel.set_user_persona	control
 cards.delete	control
 cards.doctor	control
@@ -69,6 +70,7 @@ models.params.set	control
 models.reasoning	control
 models.refresh	control
 models.set_default	control
+models.set_suggest_default	control
 models.switch	control
 models.tiers	control
 models.tiers.reset	control

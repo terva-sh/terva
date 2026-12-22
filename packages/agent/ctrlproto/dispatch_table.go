@@ -653,6 +653,12 @@ var dispatch = map[Method]handler{
 	MethodCardUserPersonaSet: act(noCardModel, func(c CardModelController, ctx context.Context, f Frame, p CardUserPersonaSetParams) error {
 		return c.CardUserPersonaSet(ctx, p)
 	}),
+	MethodCardSuggestModelSet: act(noCardModel, func(c CardModelController, ctx context.Context, f Frame, p CardSuggestModelSetParams) error {
+		return c.CardSuggestModelSet(ctx, p)
+	}),
+	MethodSuggestDefaultSet: act(noCardModel, func(c CardModelController, ctx context.Context, f Frame, p SuggestDefaultSetParams) error {
+		return c.SuggestDefaultSet(ctx, p)
+	}),
 
 	// ------------------------------------------------------------ directed authorship
 

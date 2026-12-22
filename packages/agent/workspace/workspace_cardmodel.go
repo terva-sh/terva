@@ -112,6 +112,11 @@ func (w *Workspace) defaultReachable(p string) bool {
 func (w *Workspace) ModelDefaultFor(_ context.Context, p ctrlproto.DefaultForParams) (ctrlproto.DefaultForResult, error) {
 	prov, model, source := w.effectiveDefaultModel(p.Card, p.World)
 	res := ctrlproto.DefaultForResult{Provider: prov, Model: model, Source: source}
+	// The pin a draft would use, not merely the first one stored: a pin
+	// with no usable credential falls through, and the sheet must not name it.
+	if pin, _, _, ok := w.usablePin(w.args, p.Card, nil); ok {
+		res.SuggestProvider, res.SuggestModel, res.SuggestSource = pin.provider, pin.model, pin.source
+	}
 	if card := strings.TrimSpace(p.Card); card != "" {
 		res.MaxTokens, res.MaxTokensSource = answerRoom(toolVoice, card)
 		if up, ok := w.cardUserPersona(card); ok {

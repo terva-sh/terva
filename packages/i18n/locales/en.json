@@ -925,6 +925,7 @@
   "stuck across %d different failing loops this turn — the nudges aren't breaking it": "stuck across %d different failing loops this turn — the nudges aren't breaking it",
   "stuck on %s ×%d (the same call, repeated)": "stuck on %s ×%d (the same call, repeated)",
   "stuck on %s ×%d: %q": "stuck on %s ×%d: %q",
+  "suggest: the %s pin %s/%s is unusable, trying the next: %v": "suggest: the %s pin %s/%s is unusable, trying the next: %v",
   "summarize and replace the transcript to free up context": "summarize and replace the transcript to free up context",
   "swarm tiers are set in your user config.json (swarm_tiers), not from this surface": "swarm tiers are set in your user config.json (swarm_tiers), not from this surface",
   "swarm_idle_reap_minutes must be a whole number of minutes, from 0 to %d": "swarm_idle_reap_minutes must be a whole number of minutes, from 0 to %d",

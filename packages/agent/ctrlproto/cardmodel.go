@@ -32,6 +32,12 @@ type CardModelController interface {
 	// card opens as, or clears it with an empty ref. Its own verb for the
 	// reason CardMaxTokensSet is.
 	CardUserPersonaSet(ctx context.Context, p CardUserPersonaSetParams) error
+	// CardSuggestModelSet pins the model Suggest drafts with in the card's
+	// chats, or clears it with both fields empty.
+	CardSuggestModelSet(ctx context.Context, p CardSuggestModelSetParams) error
+	// SuggestDefaultSet pins the model Suggest drafts with in every chat whose
+	// card pins none, or clears it with both fields empty.
+	SuggestDefaultSet(ctx context.Context, p SuggestDefaultSetParams) error
 }
 
 // DefaultForParams names the context to resolve a default for. Both fields are
@@ -70,6 +76,35 @@ type DefaultForResult struct {
 	// open as, when the card names one that still exists. Empty means the
 	// global default applies.
 	UserPersona string `json:"user_persona,omitempty"`
+	// SuggestProvider and SuggestModel are the model a Suggest draft uses
+	// when the sheet picks none, and SuggestSource names the pin it came
+	// from: a SuggestSource value. All three are empty when Suggest uses the
+	// session model.
+	SuggestProvider string `json:"suggest_provider,omitempty"`
+	SuggestModel    string `json:"suggest_model,omitempty"`
+	SuggestSource   string `json:"suggest_source,omitempty"`
+}
+
+// The pins a Suggest model resolves through, highest first. No pin means the
+// session model.
+const (
+	SuggestSourceCard  = "card"  // the card's own Suggest model
+	SuggestSourceStage = "stage" // the Stage-wide stage_suggest_model
+)
+
+// CardSuggestModelSetParams pins the model Suggest drafts with in one card's
+// chats. Both fields empty clear it.
+type CardSuggestModelSetParams struct {
+	Card     string `json:"card"`
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+}
+
+// SuggestDefaultSetParams pins the Stage-wide Suggest model. Both fields
+// empty clear it.
+type SuggestDefaultSetParams struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
 }
 
 // The rungs a Stage output cap resolves through, highest first.

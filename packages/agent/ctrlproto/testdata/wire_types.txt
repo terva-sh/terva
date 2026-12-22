@@ -180,6 +180,10 @@ CardRevisionView
 	fields	[]string	omitempty
 	portrait	bool	omitempty
 	raw	json.RawMessage
+CardSuggestModelSetParams
+	card	string
+	provider	string	omitempty
+	model	string	omitempty
 CardSummary
 	id	string
 	name	string
@@ -356,6 +360,9 @@ DefaultForResult
 	max_tokens	int	omitempty
 	max_tokens_source	string	omitempty
 	user_persona	string	omitempty
+	suggest_provider	string	omitempty
+	suggest_model	string	omitempty
+	suggest_source	string	omitempty
 DirectTurnParams
 	text	string
 DoctorDecision
@@ -1266,6 +1273,9 @@ Snapshot
 StatusResult
 	text	string
 	details	json.RawMessage	omitempty
+SuggestDefaultSetParams
+	provider	string	omitempty
+	model	string	omitempty
 SuggestParams
 	history	[]SuggestTurn	omitempty
 	note	string	omitempty

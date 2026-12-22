@@ -122,6 +122,14 @@ func (s *Service) CardUserPersonaSet(ctx context.Context, p ctrlproto.CardUserPe
 	return s.c.Call(ctx, "", ctrlproto.MethodCardUserPersonaSet, p, nil)
 }
 
+func (s *Service) CardSuggestModelSet(ctx context.Context, p ctrlproto.CardSuggestModelSetParams) error {
+	return s.c.Call(ctx, "", ctrlproto.MethodCardSuggestModelSet, p, nil)
+}
+
+func (s *Service) SuggestDefaultSet(ctx context.Context, p ctrlproto.SuggestDefaultSetParams) error {
+	return s.c.Call(ctx, "", ctrlproto.MethodSuggestDefaultSet, p, nil)
+}
+
 // --- CardsController (cards.go) ---
 
 var _ ctrlproto.CardsController = (*Service)(nil)

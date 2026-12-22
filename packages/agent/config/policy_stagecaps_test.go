@@ -44,6 +44,9 @@ func TestStageOutputCapIgnoresTheProjectLayer(t *testing.T) {
 	if hasStageCapsField(pc) {
 		t.Fatal("ProjectConfig grew a stage_output_caps field; a cloned repository could then raise spend")
 	}
+	if hasJSONField(pc, "stage_suggest_model") {
+		t.Fatal("ProjectConfig grew a stage_suggest_model field; a cloned repository could then choose where drafts spend")
+	}
 }
 
 func TestSetStageOutputCapClearsTheEmptyBlock(t *testing.T) {
@@ -64,10 +67,13 @@ func TestSetStageOutputCapClearsTheEmptyBlock(t *testing.T) {
 }
 
 // hasStageCapsField reports whether pc's type carries the block's JSON key.
-func hasStageCapsField(pc ProjectConfig) bool {
+func hasStageCapsField(pc ProjectConfig) bool { return hasJSONField(pc, "stage_output_caps") }
+
+// hasJSONField reports whether ProjectConfig has a field with the JSON name.
+func hasJSONField(pc ProjectConfig, name string) bool {
 	t := reflect.TypeOf(pc)
 	for i := 0; i < t.NumField(); i++ {
-		if strings.Split(t.Field(i).Tag.Get("json"), ",")[0] == "stage_output_caps" {
+		if strings.Split(t.Field(i).Tag.Get("json"), ",")[0] == name {
 			return true
 		}
 	}
