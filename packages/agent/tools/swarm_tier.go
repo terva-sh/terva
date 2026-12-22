@@ -90,8 +90,8 @@ var swarmTierFamilies = map[string]map[string]tierFamily{
 	// states the expected pick so the next silent move is loud.
 	"anthropic": {
 		"weak":   {match: []string{"haiku"}, reasoning: "high"},
-		"medium": {match: []string{"claude-opus-5-5", "claude-opus-5", "opus"}, reasoning: "low"},
-		"strong": {match: []string{"claude-opus-5-5", "claude-opus-5", "opus"}, reasoning: "high"},
+		"medium": {match: []string{"claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "opus"}, reasoning: "low"},
+		"strong": {match: []string{"claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "opus"}, reasoning: "high"},
 		"cheap":  {match: []string{"haiku"}, reasoning: "minimum"},
 	},
 	// Copilot serves the same Anthropic families under its own ids. Left as a

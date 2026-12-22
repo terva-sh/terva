@@ -43,7 +43,7 @@ The defaults apply when you have not selected a model:
 | Entry point or provider | Default | Endpoint |
 |---|---|---|
 | Provider SDK fallback | `claude-sonnet-5-5` | Anthropic Messages |
-| CLI `anthropic` | `claude-opus-5-5` | Anthropic Messages |
+| CLI `anthropic` | `claude-opus-5-6` | Anthropic Messages |
 | `openai` | `gpt-5.2` | OpenAI Chat Completions |
 | `openai-responses` and `openai-codex` | `gpt-6-sol` | Their respective Responses backends |
 | `openrouter` | `anthropic/claude-sonnet-5.5` | OpenRouter Chat Completions |
@@ -56,6 +56,14 @@ GPT-5.2 costs $1.75 per million input tokens and $14 per million output tokens.
 GPT-5 costs $1.25 and $10, respectively.
 OpenRouter's public model list independently confirms its Sonnet 5.5 seed.
 That seed has a one-million-token context and no long-context surcharge.
+
+Claude Opus 5.6 became the `anthropic` default on December 21, 2026, the day
+it was released. It costs the same as Opus 5.5: $4 per million input tokens
+and $20 per million output tokens. It is a Covered Model, so Anthropic requires
+30-day data retention for it. An organization on zero data retention without
+that setting gets a 400 error on Opus 5.6. Such an organization can select
+`claude-opus-5-5` with `--model`, which still answers. Claude Sonnet 5.6 is in
+the catalog at the Sonnet 5.5 price, $2 and $10, but it is not a default.
 
 These default changes preserve explicit selections of models that remain available.
 Models with future retirement dates remain in this catalog update.
@@ -900,6 +908,8 @@ Anthropic is the one provider where the setting also changes what is *sent*, and
 Reasoning never crosses providers. Each block records which wire it came from, and each provider replays only its own, so a `/model` switch mid-session leaves the earlier turns' reasoning in the transcript for you to read while sending none of it onward. That matters in both directions: one vendor's opaque payload is meaningless to another and is rejected outright, and Anthropic's readable thinking is the model's unabridged deliberation, which has no business being replayed to a different vendor as that model's own prior words. A block from a provider terva does not recognize is replayed nowhere, which is also what keeps a session written by a newer terva safe to open in an older one.
 
 What goes back is the provider's own opaque half, never the readable one. Gemini is the clearest case: it seals a text-only answer with a trailing thought signature, and terva returns that signature and leaves the thought summary in the transcript, where it costs nothing to re-send and buys the model nothing.
+
+Some Anthropic models check each replayed block against everything sent before it: the system prompt, the tools, and the earlier messages. Opus 5.6, Sonnet 5.6, Fable 5.2 and Mythos 5.1 and 5.2 reject a request whose block no longer matches. The error says the block "is bound to a different conversation". terva still changes that prefix during a session. The date line in the system prompt changes at midnight, and lazy tools, MCP servers, edits and compaction change the tools or earlier turns. So on those models terva asks Anthropic to drop a block that no longer matches (`prefix_mismatch_behavior: "drop_block"`, beta `thinking-binding-controls-2026-08-01`). The turn then continues without that reasoning, and the dropped block is not billed. The setting goes to Anthropic's API and to Anthropic-compatible endpoints that you configure. Built-in third parties that reuse the same wire do not get it. The Claude subscription login cannot send the extra beta header. So on those models it sends back no earlier thinking at all, and each turn starts without the reasoning of the turns before it.
 
 Two kinds of Anthropic block are kept regardless of the setting, because neither contains anything to withhold: blocks Anthropic redacted itself, and the signed-but-textless blocks that **adaptive-thinking models** (Opus 4.7+, Sonnet 5, Fable 5 and 5.1) produce. Adaptive models do not stream their reasoning at all: they think, sign the result, and send no readable text, so the block is pure replay state and keeping it costs nothing in privacy while preserving the form Anthropic asks for. Adaptive models are also the only Anthropic models that report a separate thinking-token count, which is what the reasoning figure in `/usage` reflects for them; budget-thinking models fold thinking into their output tokens with no breakdown.
 

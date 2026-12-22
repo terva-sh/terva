@@ -65,7 +65,8 @@ var providerSpecs = []providerSpec{
 		// default for every provider that names none. Anthropic's best
 		// default is not automatically anyone else's, and moving the
 		// catalog's first row to change one provider would change them all.
-		defaultModel: "claude-opus-5-5",
+		// claude-opus-5-6 since 2026-12-21 (TKT-01MADDSHCQ330YNTBZK7MXW6HT).
+		defaultModel: "claude-opus-5-6",
 		envHint:      "ANTHROPIC",
 		// ANTHROPIC_OAUTH_TOKEN is handled specially in
 		// ResolveCredentialFull (it yields method "oauth"); the

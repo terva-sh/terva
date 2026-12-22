@@ -103,6 +103,14 @@ type anthropicClient struct {
 	// exist at the endpoint level rather than per request.
 	noCache bool
 
+	// prefixBinding allows the drop_block opt-out (see strictPrefixCheck).
+	// Only the first-party API-key client and operator-configured
+	// Anthropic-compatible endpoints set it, because both stand in for
+	// Anthropic's own API. A built-in third party that reuses this wire
+	// (kimi, minimax, fireworks, vercel, copilot) never gets the field or
+	// the beta, and neither does OAuth, whose headers must match the CLI.
+	prefixBinding bool
+
 	http *http.Client
 
 	// name overrides the default "anthropic" identity. Anthropic-Messages-
@@ -129,10 +137,11 @@ func NewAnthropic(apiKey, baseURL string, opts ...ClientOption) Client {
 		baseURL = anthropicDefaultBaseURL
 	}
 	return &anthropicClient{
-		cred:    StaticCredential(apiKey),
-		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    &http.Client{Timeout: 0},
-		host:    applyClientOptions(opts),
+		cred:          StaticCredential(apiKey),
+		baseURL:       strings.TrimRight(baseURL, "/"),
+		prefixBinding: true,
+		http:          &http.Client{Timeout: 0},
+		host:          applyClientOptions(opts),
 	}
 }
 
@@ -281,12 +290,97 @@ type anthThinking struct {
 	// BudgetTokens is only sent for Type=="enabled". Adaptive models
 	// reject it (400), so it is omitted for them.
 	BudgetTokens int `json:"budget_tokens,omitempty"`
+	// BlockBinding is sent only to strictPrefixCheck models, and only
+	// beside anthropicThinkingBindingBeta. See strictPrefixCheck.
+	BlockBinding *anthBlockBinding `json:"block_binding,omitempty"`
+}
+
+// anthBlockBinding picks what the API does with a replayed thinking block
+// whose prefix changed: "error" (a 400) or "drop_block".
+type anthBlockBinding struct {
+	PrefixMismatchBehavior string `json:"prefix_mismatch_behavior"`
+}
+
+// anthropicThinkingBindingBeta enables thinking.block_binding. Without it the
+// field is unknown, and the API rejects the request.
+const anthropicThinkingBindingBeta = "thinking-binding-controls-2026-08-01"
+
+// strictPrefixCheck reports whether a model rejects, by default, a replayed
+// thinking block whose prefix changed. The prefix is everything before the
+// block: system, tools and earlier messages. The API answers 400 "bound to a
+// different conversation".
+//
+// 🚨 terva replays signed thinking by default, and its requests are not
+// append-only yet. The date line in the system prompt flips at midnight, lazy
+// tools and MCP servers change the tool list, and compaction and edits rewrite
+// earlier turns. On these models each of those would fail every later turn
+// until the stale block left the window. drop_block makes the API drop that
+// block unbilled and answer without its reasoning, which the 5.5 models
+// already did on their own.
+//
+// 🔑 This is a stopgap, chosen on purpose. Anthropic's docs advise against
+// drop_block as a blanket setting, because each drop loses reasoning the turn
+// paid for. TKT-01MADDSSDE62XDZZJC5X0GQC0V makes the requests append-only,
+// and then this goes away.
+//
+// The list is exact versions rather than families. The Anthropic docs list
+// these five as "400 error". The 5.5 models and Fable 5.1 are "possible 400",
+// and Opus 5 and older run no check. An older model is not promised to accept
+// the field, and a 400 on every turn costs more than a stray drop saves. So a
+// marker matches only at a version boundary: "mythos-5-1" matches
+// "claude-mythos-5-1" and "claude-mythos-5-1-low", but not "claude-mythos-5-10".
+func strictPrefixCheck(id string) bool {
+	l := strings.ToLower(id)
+	for _, marker := range []string{
+		"opus-5-6", "opus-5.6",
+		"sonnet-5-6", "sonnet-5.6",
+		"fable-5-2", "fable-5.2",
+		"mythos-5-2", "mythos-5.2",
+		"mythos-5-1", "mythos-5.1",
+	} {
+		for from := 0; ; {
+			i := strings.Index(l[from:], marker)
+			if i < 0 {
+				break
+			}
+			end := from + i + len(marker)
+			if end == len(l) || !strings.ContainsRune("0123456789.", rune(l[end])) {
+				return true
+			}
+			from = end
+		}
+	}
+	return false
 }
 
 // anthOutputConfig carries the effort knob used by adaptive-thinking
 // models to control reasoning depth ("low"|"medium"|"high"|"xhigh").
 type anthOutputConfig struct {
 	Effort string `json:"effort,omitempty"`
+}
+
+// mergeAnthropicBeta adds each value in add to h's anthropic-beta header,
+// unless that value is already there. Anthropic reads the header as a
+// comma-separated list.
+func mergeAnthropicBeta(h http.Header, add []string) {
+	if len(add) == 0 {
+		return
+	}
+	var have []string
+	seen := map[string]bool{}
+	for _, v := range strings.Split(h.Get("anthropic-beta"), ",") {
+		if v = strings.TrimSpace(v); v != "" && !seen[v] {
+			seen[v] = true
+			have = append(have, v)
+		}
+	}
+	for _, v := range add {
+		if !seen[v] {
+			seen[v] = true
+			have = append(have, v)
+		}
+	}
+	h.Set("anthropic-beta", strings.Join(have, ","))
 }
 
 type anthRequest struct {
@@ -299,6 +393,10 @@ type anthRequest struct {
 	Thinking     *anthThinking     `json:"thinking,omitempty"`
 	OutputConfig *anthOutputConfig `json:"output_config,omitempty"`
 	Stream       bool              `json:"stream"`
+
+	// betas lists anthropic-beta values that this body needs. Stream merges
+	// them into the header. They do not go on the wire as JSON.
+	betas []string
 }
 
 // usesAdaptiveThinking reports whether a model only supports the
@@ -453,6 +551,25 @@ func (c *anthropicClient) buildRequest(req Request) (*anthRequest, error) {
 		}
 	}
 
+	// Strict prefix-check models get drop_block on every request, not only
+	// on requests that replay a block. The thinking object is part of the
+	// cache key, so a field that came and went would cost a cache rewrite.
+	// These models think on every turn, so an explicit adaptive here is the
+	// same as an absent thinking field.
+	//
+	// ⚠️ The OAuth path cannot carry the beta: its headers must match the
+	// official CLI, and one more beta would be the drift that header block
+	// warns about. It replays no thinking to these models instead (see
+	// dropReplay below). A built-in third party gets neither, because it does
+	// not serve these models.
+	if c.prefixBinding && adaptive && strictPrefixCheck(req.Model) {
+		if out.Thinking == nil {
+			out.Thinking = &anthThinking{Type: "adaptive"}
+		}
+		out.Thinking.BlockBinding = &anthBlockBinding{PrefixMismatchBehavior: "drop_block"}
+		out.betas = append(out.betas, anthropicThinkingBindingBeta)
+	}
+
 	// 🪤 Anthropic refuses a temperature beside enabled thinking: "`temperature`
 	// may only be set to 1 when thinking is enabled" (http 400). The !adaptive
 	// guard above catches one shape of this, where the model rejects sampling
@@ -515,6 +632,14 @@ func (c *anthropicClient) buildRequest(req Request) (*anthRequest, error) {
 	// request-scoped user turn. All operate on the generic message list and never
 	// mutate history.
 	req.Messages = ensureLeadingUserTurn(mergeAdjacentSameRole(RepairOrphanedToolResults(req.Messages)))
+	// 🚨 OAuth to a strict prefix-check model replays no thinking at all. The
+	// OAuth request cannot ask for drop_block (see above), so a replayed block
+	// whose prefix changed would be a 400 on every later turn. The API allows
+	// leaving out every thinking block, and terva already sent assistant
+	// turns without them before it captured thinking (b37f92b20). The cost is
+	// the earlier turns' reasoning, on every turn. The append-only work in
+	// TKT-01MADDSSDE62XDZZJC5X0GQC0V lifts this.
+	dropReplay := c.oauth && strictPrefixCheck(req.Model)
 	for _, msg := range req.Messages {
 		renameTools := c.oauth
 		switch msg.Role {
@@ -531,7 +656,7 @@ func (c *anthropicClient) buildRequest(req Request) (*anthRequest, error) {
 		case RoleAssistant:
 			out.Messages = append(out.Messages, anthMessage{
 				Role:    "assistant",
-				Content: convertAnthContent(filterAnthAssistantContent(msg.Content), renameTools),
+				Content: convertAnthContent(filterAnthAssistantContent(msg.Content, dropReplay), renameTools),
 			})
 		}
 	}
@@ -650,10 +775,15 @@ func anthropicThinkingBudget(m Model, level string) int {
 	return budget
 }
 
-func filterAnthAssistantContent(blocks []Content) []Content {
+// filterAnthAssistantContent removes what an assistant turn may not carry
+// back to Anthropic: images always, and reasoning when dropReasoning is set.
+func filterAnthAssistantContent(blocks []Content, dropReasoning bool) []Content {
 	filtered := make([]Content, 0, len(blocks))
 	for _, b := range blocks {
 		if _, ok := b.(ImageBlock); ok {
+			continue
+		}
+		if _, ok := b.(ReasoningBlock); ok && dropReasoning {
 			continue
 		}
 		filtered = append(filtered, b)
@@ -843,6 +973,9 @@ func (c *anthropicClient) Stream(ctx context.Context, req Request) (<-chan Event
 		for k, v := range c.headers {
 			httpReq.Header.Set(k, v)
 		}
+		// After the operator's headers, so that an operator beta is kept and
+		// the body's beta is added to it. A Set would replace one of them.
+		mergeAnthropicBeta(httpReq.Header, wire.betas)
 		return httpReq, nil
 	}
 

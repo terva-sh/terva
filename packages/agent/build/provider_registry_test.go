@@ -107,8 +107,8 @@ func TestProviderRegistryDefaultModel(t *testing.T) {
 	// anthropic names its own default, so it must NOT track the global one.
 	// Asserting the id rather than "not the global" is what would catch the
 	// default being dropped back to a fall-through.
-	if got := DefaultModelForProvider("anthropic"); got != "claude-opus-5-5" {
-		t.Errorf("anthropic default = %q, want claude-opus-5-5", got)
+	if got := DefaultModelForProvider("anthropic"); got != "claude-opus-5-6" {
+		t.Errorf("anthropic default = %q, want claude-opus-5-6", got)
 	}
 	// Both Responses routes default to GPT-6 Sol. Plain openai stays on
 	// GPT-5.2 because GPT-6 tool calls require Responses.

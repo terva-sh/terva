@@ -235,6 +235,16 @@ var anthropicCacheRateExceptions = map[string]cacheRateRule{
 		read: 0.05, write: 1.25,
 		why: "published $0.20 cache read against a $4 base, half the standard multiplier",
 	},
+	// The 5.6 pair keeps the 5.5 cache pricing; footnote 2 of the pricing
+	// page names all four models together.
+	"anthropic/claude-opus-5-6": {
+		read: 0.05, write: 1.25,
+		why: "published $0.20 cache read against a $4 base, the 5.5/5.6 exception",
+	},
+	"anthropic/claude-sonnet-5-6": {
+		read: 0.05, write: 1.25,
+		why: "published $0.10 cache read against a $2 base, the 5.5/5.6 exception",
+	},
 
 	// Claude 3 Haiku predates the multiplier scheme. Anthropic published $0.03
 	// per MTok for a read and $0.30 for a write against a $0.25 base, which is

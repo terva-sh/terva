@@ -374,6 +374,30 @@ var catalog = []Model{
 		ContextWindow: 1000000, MaxOutput: 128000, Reasoning: true, AdaptiveThinking: true,
 		PriceInput: 10, PriceOutput: 50, PriceCacheRead: 0.25, PriceCacheWrite: 12.5,
 	},
+	// Opus 5.6 and Sonnet 5.6 (2026-12-21) keep the 5.5 prices exactly,
+	// cache pair included: reads at 0.05x base and 5-minute writes at 1.25x.
+	// Both are adaptive-only. Thinking cannot be turned off, and a budget, a
+	// sampling param or a forced tool_choice is a 400.
+	//
+	// 🔑 The change that matters to terva is the prefix check. A replayed
+	// thinking block whose system, tools or earlier messages changed is a hard
+	// 400 on these two, where 5.5 only might 400. strictPrefixCheck in
+	// anthropic.go opts them into drop_block. TKT-01MADDSSDE62XDZZJC5X0GQC0V
+	// is the real fix.
+	//
+	// Opus 5.6 is the anthropic default (provider_registry.go). It is a
+	// Covered Model: a zero-data-retention org without 30-day retention gets a
+	// 400 on it, where Opus 5.5 still answers.
+	{
+		Provider: "anthropic", ID: "claude-opus-5-6", DisplayName: "Claude Opus 5.6",
+		ContextWindow: 1000000, MaxOutput: 128000, Reasoning: true, AdaptiveThinking: true,
+		PriceInput: 4, PriceOutput: 20, PriceCacheRead: 0.2, PriceCacheWrite: 5,
+	},
+	{
+		Provider: "anthropic", ID: "claude-sonnet-5-6", DisplayName: "Claude Sonnet 5.6",
+		ContextWindow: 1000000, MaxOutput: 128000, Reasoning: true, AdaptiveThinking: true,
+		PriceInput: 2, PriceOutput: 10, PriceCacheRead: 0.1, PriceCacheWrite: 2.5,
+	},
 	// Opus 5.5 succeeds Opus 5 in the same tier and undercuts it: $4/$20
 	// against Opus 5's $5/$25. Everything else about the shape is the same —
 	// 1M context, 128K output, the same tokenizer.

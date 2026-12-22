@@ -24,8 +24,8 @@ import "testing"
 func TestAnthropicTierRungsResolveToTheirPin(t *testing.T) {
 	const (
 		wantWeak   = "claude-haiku-4-5"
-		wantMedium = "claude-opus-5-5"
-		wantStrong = "claude-opus-5-5"
+		wantMedium = "claude-opus-5-6"
+		wantStrong = "claude-opus-5-6"
 	)
 
 	for _, tc := range []struct {

@@ -210,8 +210,11 @@ func NewAnthropicCompatOpts(name, apiKey, baseURL string, o AnthropicCompatOptio
 		bearerAuth: o.BearerAuth,
 		noCache:    o.DisableCaching,
 		headers:    o.headers(),
-		http:       &http.Client{Timeout: 0},
-		host:       applyClientOptions(opts),
+		// An operator endpoint stands in for Anthropic's API, so it gets the
+		// prefix-check opt-out. cpa-api accepted it live on 2026-12-21.
+		prefixBinding: true,
+		http:          &http.Client{Timeout: 0},
+		host:          applyClientOptions(opts),
 	}
 }
 
